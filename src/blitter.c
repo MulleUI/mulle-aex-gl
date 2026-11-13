@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: fixed mask32/mask8 blitting to use the replicated mask value and initialized imask, simplified 565-to-alpha conversion, and removed unused code (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

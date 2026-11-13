@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: made situs length and initialization helpers const-correct (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: set shader stage flags, defined fragment precision high, and validated the main() signature after compilation (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

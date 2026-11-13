@@ -13,9 +13,16 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: removed restrict qualifiers from sampler register-bank indirections for compiler compatibility (2026). */
+
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED
 #include <stdint.h>
+#endif
+
+#ifndef STRING_H_INCLUDED
+#define STRING_H_INCLUDED
+#include <string.h>
 #endif
 
 #ifndef SL_REG_ALLOC_H_INCLUDED
@@ -46,11 +53,28 @@ static void sl_reg_move_f_reg_to_reg(struct sl_execution *exec,
   float * restrict dst = dst_reg_bank[dst_reg];
   float * restrict * restrict src_reg_bank = exec->float_regs_;
   const float * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    float * restrict dst_row = dst + row;
-    const float * restrict src_row = src + row;
+    /* A contiguous run of the chain (chain value 1 for consecutive rows) is a
+     * straight copy of adjacent floats: the register banks are columnar, so
+     * src[ row..row+k] and dst[ row..row+k] are contiguous. Copy the whole run
+     * in one go instead of walking it one float at a time. This is the common
+     * case for full fragment blocks. */
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      /* chain[ r] == 1 links r to r + 1, so the run of active rows is the
+       * inclusive range [row, end] where end is the first row whose chain
+       * value is not 1. Bounded by 256 because row is a uint8_t chain index. */
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      memcpy(dst + row, src + row, (end - (size_t) row + 1) * sizeof(float));
+      if (end + 1 >= num_rows) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = *src_row;
+    dst[row] = src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;

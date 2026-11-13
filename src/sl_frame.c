@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: removed unused locals from function matching (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -25,7 +27,7 @@
 
 #ifndef DIAGS_H_INCLUDED
 #define DIAGS_H_INCLUDED
-#include "pp/diags.h"
+#include "diags.h"
 #endif
 
 #ifndef SL_TYPES_H_INCLUDED

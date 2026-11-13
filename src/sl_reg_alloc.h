@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added a guarded <stddef.h> include (2026). */
+
 #ifndef SL_REG_ALLOC_H
 #define SL_REG_ALLOC_H
 

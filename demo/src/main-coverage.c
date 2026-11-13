@@ -1,3 +1,5 @@
+/* Modified by Nat: ported the upstream renderbmp triangle-coverage demo to the SDL3 demo harness and public GLES2 API (2026). */
+
 #include <SDL3/SDL.h>
 
 #include <stdio.h>

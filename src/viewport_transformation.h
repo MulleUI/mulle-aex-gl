@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added a guarded <stddef.h> include (2026). */
+
 #ifndef VIEWPORT_TRANSFORMATION_H
 #define VIEWPORT_TRANSFORMATION_H
 

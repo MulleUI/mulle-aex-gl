@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: completed the third operand of the vector dFdx builtin (2026). */
+
 #ifndef MATH_H_INCLUDED
 #define MATH_H_INCLUDED
 #include <math.h>
@@ -21,6 +23,7 @@
 #ifndef BUILTINS_H_INCLUDED
 #define BUILTINS_H_INCLUDED
 #include "builtins.h"
+#include "aex_simd_math.h"
 #endif
 
 #ifndef SL_EXPR_H_INCLUDED
@@ -335,11 +338,13 @@ void builtin_sin_f_runtime(struct sl_execution *exec, int exec_chain, struct sl_
   float *restrict opd_column = FLOAT_REG_PTR(x->children_[0], 0);
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) sinf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_sinf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_sinf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
 #include "sl_unop_snippet_inc.h"
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_sin_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -348,7 +353,8 @@ void builtin_sin_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl
   float * restrict opd_column;
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) sinf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_sinf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_sinf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 0);
   opd_column = FLOAT_REG_PTR(x->children_[0], 0);
@@ -363,6 +369,7 @@ void builtin_sin_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl
 
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_sin_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -371,7 +378,8 @@ void builtin_sin_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl
   float *restrict opd_column;
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) sinf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_sinf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_sinf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 0);
   opd_column = FLOAT_REG_PTR(x->children_[0], 0);
@@ -392,6 +400,7 @@ void builtin_sin_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl
 
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_sin_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -400,7 +409,8 @@ void builtin_sin_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl
   float *restrict opd_column;
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) sinf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_sinf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_sinf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 0);
   opd_column = FLOAT_REG_PTR(x->children_[0], 0);
@@ -427,6 +437,7 @@ void builtin_sin_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl
 
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_sin_f_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -436,7 +447,7 @@ void builtin_sin_f_eval(struct sl_type_base *tb, const struct sl_expr *x, struct
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_float(r, sinf(opd.v_.f_));
+  sl_expr_temp_init_float(r, aex_sinf(opd.v_.f_));
 }
 
 void builtin_sin_v2_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -446,7 +457,7 @@ void builtin_sin_v2_eval(struct sl_type_base *tb, const struct sl_expr *x, struc
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_vec2(r, sinf(opd.v_.v_[0]), sinf(opd.v_.v_[1]));
+  sl_expr_temp_init_vec2(r, aex_sinf(opd.v_.v_[0]), aex_sinf(opd.v_.v_[1]));
 }
 
 void builtin_sin_v3_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -456,7 +467,7 @@ void builtin_sin_v3_eval(struct sl_type_base *tb, const struct sl_expr *x, struc
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_vec3(r, sinf(opd.v_.v_[0]), sinf(opd.v_.v_[1]), sinf(opd.v_.v_[2]));
+  sl_expr_temp_init_vec3(r, aex_sinf(opd.v_.v_[0]), aex_sinf(opd.v_.v_[1]), aex_sinf(opd.v_.v_[2]));
 }
 
 void builtin_sin_v4_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -466,7 +477,7 @@ void builtin_sin_v4_eval(struct sl_type_base *tb, const struct sl_expr *x, struc
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_vec4(r, sinf(opd.v_.v_[0]), sinf(opd.v_.v_[1]), sinf(opd.v_.v_[2]), sinf(opd.v_.v_[3]));
+  sl_expr_temp_init_vec4(r, aex_sinf(opd.v_.v_[0]), aex_sinf(opd.v_.v_[1]), aex_sinf(opd.v_.v_[2]), aex_sinf(opd.v_.v_[3]));
 }
 
 void builtin_cos_f_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -475,11 +486,13 @@ void builtin_cos_f_runtime(struct sl_execution *exec, int exec_chain, struct sl_
   float *restrict opd_column = FLOAT_REG_PTR(x->children_[0], 0);
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) cosf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_cosf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_cosf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
 #include "sl_unop_snippet_inc.h"
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_cos_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -488,7 +501,8 @@ void builtin_cos_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl
   float * restrict opd_column;
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) cosf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_cosf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_cosf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 0);
   opd_column = FLOAT_REG_PTR(x->children_[0], 0);
@@ -503,6 +517,7 @@ void builtin_cos_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl
 
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_cos_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -511,7 +526,8 @@ void builtin_cos_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl
   float *restrict opd_column;
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) cosf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_cosf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_cosf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 0);
   opd_column = FLOAT_REG_PTR(x->children_[0], 0);
@@ -532,6 +548,7 @@ void builtin_cos_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl
 
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_cos_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -540,7 +557,8 @@ void builtin_cos_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl
   float *restrict opd_column;
   uint8_t row = exec_chain;
 
-#define UNOP_SNIPPET_OPERATOR(opd) cosf(opd)
+#define UNOP_SNIPPET_OPERATOR(opd) aex_cosf(opd)
+#define UNOP_SNIPPET_OPERATOR_8(result, opd) aex_cosf8((result), (opd))
 #define UNOP_SNIPPET_TYPE float
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 0);
   opd_column = FLOAT_REG_PTR(x->children_[0], 0);
@@ -567,6 +585,7 @@ void builtin_cos_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl
 
 #undef UNOP_SNIPPET_OPERATOR
 #undef UNOP_SNIPPET_TYPE
+#undef UNOP_SNIPPET_OPERATOR_8
 }
 
 void builtin_cos_f_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -576,7 +595,7 @@ void builtin_cos_f_eval(struct sl_type_base *tb, const struct sl_expr *x, struct
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_float(r, cosf(opd.v_.f_));
+  sl_expr_temp_init_float(r, aex_cosf(opd.v_.f_));
 }
 
 void builtin_cos_v2_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -586,8 +605,8 @@ void builtin_cos_v2_eval(struct sl_type_base *tb, const struct sl_expr *x, struc
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_vec2(r, cosf(opd.v_.v_[0]), 
-                            cosf(opd.v_.v_[1]));
+  sl_expr_temp_init_vec2(r, aex_cosf(opd.v_.v_[0]), 
+                            aex_cosf(opd.v_.v_[1]));
 }
 
 void builtin_cos_v3_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -597,9 +616,9 @@ void builtin_cos_v3_eval(struct sl_type_base *tb, const struct sl_expr *x, struc
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_vec3(r, cosf(opd.v_.v_[0]), 
-                            cosf(opd.v_.v_[1]), 
-                            cosf(opd.v_.v_[2]));
+  sl_expr_temp_init_vec3(r, aex_cosf(opd.v_.v_[0]), 
+                            aex_cosf(opd.v_.v_[1]), 
+                            aex_cosf(opd.v_.v_[2]));
 }
 
 void builtin_cos_v4_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -609,10 +628,10 @@ void builtin_cos_v4_eval(struct sl_type_base *tb, const struct sl_expr *x, struc
     sl_expr_temp_cleanup(&opd);
     return;
   }
-  sl_expr_temp_init_vec4(r, cosf(opd.v_.v_[0]), 
-                            cosf(opd.v_.v_[1]), 
-                            cosf(opd.v_.v_[2]), 
-                            cosf(opd.v_.v_[3]));
+  sl_expr_temp_init_vec4(r, aex_cosf(opd.v_.v_[0]), 
+                            aex_cosf(opd.v_.v_[1]), 
+                            aex_cosf(opd.v_.v_[2]), 
+                            aex_cosf(opd.v_.v_[3]));
 }
 
 void builtin_tan_f_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -1206,7 +1225,7 @@ void builtin_atan_ff_runtime(struct sl_execution *exec, int exec_chain, struct s
   float *restrict right_column = FLOAT_REG_PTR(x->children_[1], 0);
   uint8_t row = exec_chain;
 
-#define BINOP_SNIPPET_OPERATOR(y, x) atanf(y/x)
+#define BINOP_SNIPPET_OPERATOR(y, x) atan2f(y, x)
 #define BINOP_SNIPPET_TYPE float
 #include "sl_binop_snippet_inc.h"
 #undef BINOP_SNIPPET_OPERATOR
@@ -1220,7 +1239,7 @@ void builtin_atan_v2v2_runtime(struct sl_execution *exec, int exec_chain, struct
   float *restrict right_column;
   uint8_t row = exec_chain;
 
-#define BINOP_SNIPPET_OPERATOR(y, x) atanf(y/x)
+#define BINOP_SNIPPET_OPERATOR(y, x) atan2f(y, x)
 #define BINOP_SNIPPET_TYPE float
   left_column = FLOAT_REG_PTR(x->children_[0], 0);
   right_column = FLOAT_REG_PTR(x->children_[1], 0);
@@ -1246,7 +1265,7 @@ void builtin_atan_v3v3_runtime(struct sl_execution *exec, int exec_chain, struct
   float *restrict right_column;
   uint8_t row = exec_chain;
 
-#define BINOP_SNIPPET_OPERATOR(y, x) atanf(y/x)
+#define BINOP_SNIPPET_OPERATOR(y, x) atan2f(y, x)
 #define BINOP_SNIPPET_TYPE float
   left_column = FLOAT_REG_PTR(x->children_[0], 0);
   right_column = FLOAT_REG_PTR(x->children_[1], 0);
@@ -1279,7 +1298,7 @@ void builtin_atan_v4v4_runtime(struct sl_execution *exec, int exec_chain, struct
   float *restrict right_column;
   uint8_t row = exec_chain;
 
-#define BINOP_SNIPPET_OPERATOR(y, x) atanf(y/x)
+#define BINOP_SNIPPET_OPERATOR(y, x) atan2f(y, x)
 #define BINOP_SNIPPET_TYPE float
   left_column = FLOAT_REG_PTR(x->children_[0], 0);
   right_column = FLOAT_REG_PTR(x->children_[1], 0);
@@ -1325,7 +1344,7 @@ void builtin_atan_ff_eval(struct sl_type_base *tb, const struct sl_expr *x, stru
     sl_expr_temp_cleanup(&opd1);
     return;
   }
-  sl_expr_temp_init_float(r, atanf(opd0.v_.f_/opd1.v_.f_));
+  sl_expr_temp_init_float(r, atan2f(opd0.v_.f_, opd1.v_.f_));
 }
 
 void builtin_atan_v2v2_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -1341,8 +1360,8 @@ void builtin_atan_v2v2_eval(struct sl_type_base *tb, const struct sl_expr *x, st
     sl_expr_temp_cleanup(&opd1);
     return;
   }
-  sl_expr_temp_init_vec2(r, atanf(opd0.v_.v_[0]/opd1.v_.v_[0]),
-                            atanf(opd0.v_.v_[1]/opd1.v_.v_[1]));
+  sl_expr_temp_init_vec2(r, atan2f(opd0.v_.v_[0], opd1.v_.v_[0]),
+                            atan2f(opd0.v_.v_[1], opd1.v_.v_[1]));
 }
 
 void builtin_atan_v3v3_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -1358,9 +1377,9 @@ void builtin_atan_v3v3_eval(struct sl_type_base *tb, const struct sl_expr *x, st
     sl_expr_temp_cleanup(&opd1);
     return;
   }
-  sl_expr_temp_init_vec3(r, atanf(opd0.v_.v_[0]/opd1.v_.v_[0]),
-                            atanf(opd0.v_.v_[1]/opd1.v_.v_[1]),
-                            atanf(opd0.v_.v_[2]/opd1.v_.v_[2]));
+  sl_expr_temp_init_vec3(r, atan2f(opd0.v_.v_[0], opd1.v_.v_[0]),
+                            atan2f(opd0.v_.v_[1], opd1.v_.v_[1]),
+                            atan2f(opd0.v_.v_[2], opd1.v_.v_[2]));
 }
 
 void builtin_atan_v4v4_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_expr_temp *r) {
@@ -1376,10 +1395,10 @@ void builtin_atan_v4v4_eval(struct sl_type_base *tb, const struct sl_expr *x, st
     sl_expr_temp_cleanup(&opd1);
     return;
   }
-  sl_expr_temp_init_vec4(r, atanf(opd0.v_.v_[0]/opd1.v_.v_[0]),
-                            atanf(opd0.v_.v_[1]/opd1.v_.v_[1]),
-                            atanf(opd0.v_.v_[2]/opd1.v_.v_[2]),
-                            atanf(opd0.v_.v_[3]/opd1.v_.v_[3]));
+  sl_expr_temp_init_vec4(r, atan2f(opd0.v_.v_[0], opd1.v_.v_[0]),
+                            atan2f(opd0.v_.v_[1], opd1.v_.v_[1]),
+                            atan2f(opd0.v_.v_[2], opd1.v_.v_[2]),
+                            atan2f(opd0.v_.v_[3], opd1.v_.v_[3]));
 }
 
 
@@ -4963,9 +4982,9 @@ void builtin_mix_v4v4f_eval(struct sl_type_base *tb, const struct sl_expr *x, st
     return;
   }
   sl_expr_temp_init_vec4(r, aex_mixf(opd0.v_.v_[0], opd1.v_.v_[0], opd2.v_.f_),
-                            aex_mixf(opd0.v_.v_[1], opd1.v_.v_[0], opd2.v_.f_),
-                            aex_mixf(opd0.v_.v_[2], opd1.v_.v_[0], opd2.v_.f_),
-                            aex_mixf(opd0.v_.v_[3], opd1.v_.v_[0], opd2.v_.f_));
+                            aex_mixf(opd0.v_.v_[1], opd1.v_.v_[1], opd2.v_.f_),
+                            aex_mixf(opd0.v_.v_[2], opd1.v_.v_[2], opd2.v_.f_),
+                            aex_mixf(opd0.v_.v_[3], opd1.v_.v_[3], opd2.v_.f_));
 }
 
 void builtin_step_ff_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {

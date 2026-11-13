@@ -418,6 +418,435 @@ static int   check_binding_queries( void)
 }
 
 
+/* fix/cube-framebuffer: glFramebufferTexture2D must attach the named texture,
+ * not the cube map currently bound to the active texture unit. The attached
+ * cube has storage; the bound cube deliberately does not. A driver that uses
+ * the binding fails completeness instead of attaching the named texture. */
+static int   check_cube_framebuffer_attachment( void)
+{
+   gl_es2_uint   cube_texture;
+   gl_es2_uint   bound_texture;
+   gl_es2_uint   framebuffer;
+   gl_es2_enum   status;
+   int           i;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &cube_texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, cube_texture);
+   for( i = 0; i < 6; i++)
+      aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0,
+                             GL_ES2_RGBA, W, H, 0,
+                             GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   /* Bind an empty cube map: the attachment must ignore this binding. */
+   aex_gl_es2_GenTextures( 1, &bound_texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, bound_texture);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER, GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X,
+                                    cube_texture, 0);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "cube framebuffer is incomplete (0x%04x), expected complete\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "cube framebuffer attachment raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &bound_texture);
+   aex_gl_es2_DeleteTextures( 1, &cube_texture);
+   return( 0);
+}
+
+
+static int   check_framebuffer_attachment_cube_face_query( void)
+{
+   gl_es2_uint   texture;
+   gl_es2_uint   cube_texture;
+   gl_es2_uint   framebuffer;
+   gl_es2_int    face;
+   int           i;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, 2, 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 0);
+
+   face = -1;
+   aex_gl_es2_GetFramebufferAttachmentParameteriv(
+      GL_ES2_FRAMEBUFFER, GL_ES2_COLOR_ATTACHMENT0,
+      GL_ES2_FRAMEBUFFER_ATTACHMENT_CUBE_MAP_FACE, &face);
+   if( face != GL_ES2_NONE)
+   {
+      fprintf( stderr,
+               "2D attachment reported cube face 0x%04x, expected NONE\n",
+               (unsigned int) face);
+      return( 1);
+   }
+
+   aex_gl_es2_GenTextures( 1, &cube_texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, cube_texture);
+   for( i = 0; i < 6; i++)
+      aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0,
+                             GL_ES2_RGBA, 2, 2, 0,
+                             GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_Z,
+                                    cube_texture, 0);
+   face = -1;
+   aex_gl_es2_GetFramebufferAttachmentParameteriv(
+      GL_ES2_FRAMEBUFFER, GL_ES2_COLOR_ATTACHMENT0,
+      GL_ES2_FRAMEBUFFER_ATTACHMENT_CUBE_MAP_FACE, &face);
+   if( face != GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_Z)
+   {
+      fprintf( stderr,
+               "cube attachment reported face 0x%04x, expected 0x%04x\n",
+               (unsigned int) face,
+               (unsigned int) GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_Z);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "cube face query raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   aex_gl_es2_DeleteTextures( 1, &cube_texture);
+   return( 0);
+}
+
+
+static int   check_framebuffer_attachment_level_2d( void)
+{
+   gl_es2_uint     texture;
+   gl_es2_uint     dest_texture;
+   gl_es2_uint     framebuffer;
+   gl_es2_enum     status;
+   unsigned char   pixel[ 4];
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 1, GL_ES2_RGBA, W / 2, H / 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 1);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "level-1 2D attachment is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 1.0f, 0.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   read_pixel( 0, 0, pixel);
+   if( pixel[ 0] != 255 || pixel[ 1] != 0 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "level-1 clear gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   aex_gl_es2_GenTextures( 1, &dest_texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, dest_texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, W / 2, H / 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   aex_gl_es2_CopyTexSubImage2D( GL_ES2_TEXTURE_2D, 0, 0, 0, 0, 0,
+                                 W / 2, H / 2);
+
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, dest_texture, 0);
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "level-0 destination is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   read_pixel( 0, 0, pixel);
+   if( pixel[ 0] != 255 || pixel[ 1] != 0 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "level-1 copy gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "level-1 2D attachment raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   aex_gl_es2_DeleteTextures( 1, &dest_texture);
+   return( 0);
+}
+
+
+static int   check_framebuffer_attachment_level_cube( void)
+{
+   gl_es2_uint     texture;
+   gl_es2_uint     framebuffer;
+   gl_es2_enum     status;
+   unsigned char   pixel[ 4];
+   int             i;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, texture);
+   for( i = 0; i < 6; i++)
+      aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X + i, 1,
+                             GL_ES2_RGBA, W / 2, H / 2, 0,
+                             GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_Y,
+                                    texture, 1);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "level-1 cube attachment is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 0.0f, 1.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   read_pixel( 0, 0, pixel);
+   if( pixel[ 0] != 0 || pixel[ 1] != 255 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "level-1 cube clear gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "level-1 cube attachment raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   return( 0);
+}
+
+
+static int   check_copy_tex_image_level( void)
+{
+   gl_es2_uint     texture;
+   gl_es2_uint     dest_texture;
+   gl_es2_uint     framebuffer;
+   gl_es2_enum     status;
+   unsigned char   pixel[ 4];
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 1, GL_ES2_RGBA, W / 2, H / 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 1);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "level-1 copy source is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 1.0f, 0.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+
+   aex_gl_es2_GenTextures( 1, &dest_texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, dest_texture);
+   aex_gl_es2_CopyTexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA,
+                              0, 0, W / 2, H / 2, 0);
+
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, dest_texture, 0);
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "CopyTexImage2D destination is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   read_pixel( 0, 0, pixel);
+   if( pixel[ 0] != 255 || pixel[ 1] != 0 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "CopyTexImage2D level copy gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "CopyTexImage2D level check raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   aex_gl_es2_DeleteTextures( 1, &dest_texture);
+   return( 0);
+}
+
+
+static int   check_delete_bound_texture_2d( void)
+{
+   gl_es2_uint   texture;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, 2, 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_MIN_FILTER,
+                             GL_ES2_NEAREST);
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr,
+               "deleting a bound 2D texture left an invalid binding\n");
+      return( 1);
+   }
+
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, 2, 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr,
+               "default 2D texture is unusable after deleting the binding\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   return( 0);
+}
+
+
+static int   check_delete_bound_texture_cube( void)
+{
+   gl_es2_uint   texture;
+   int           i;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, texture);
+   for( i = 0; i < 6; i++)
+      aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0,
+                             GL_ES2_RGBA, 2, 2, 0,
+                             GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_CUBE_MAP,
+                             GL_ES2_TEXTURE_MIN_FILTER, GL_ES2_NEAREST);
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr,
+               "deleting a bound cube texture left an invalid binding\n");
+      return( 1);
+   }
+
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X, 0,
+                          GL_ES2_RGBA, 2, 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr,
+               "default cube texture is unusable after deleting the binding\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_CUBE_MAP, 0);
+   return( 0);
+}
+
+
 /* fix/sampler2d-linear-repeat: repeat only masked non-negative coordinates.
  * Negative S/T clamped to the first column/row, for both filter paths.
  *
@@ -694,16 +1123,461 @@ static int   check_detach_after_link( void)
 }
 
 
+static void   set_solid_texture( gl_es2_uint texture, unsigned char r,
+                                 unsigned char g, unsigned char b)
+{
+   unsigned char   texels[ 2 * 2 * 4];
+   int             i;
+
+   for( i = 0; i < 4; i++)
+   {
+      texels[ i * 4 + 0] = r;
+      texels[ i * 4 + 1] = g;
+      texels[ i * 4 + 2] = b;
+      texels[ i * 4 + 3] = 255;
+   }
+
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_MIN_FILTER,
+                             GL_ES2_LINEAR);
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_MAG_FILTER,
+                             GL_ES2_LINEAR);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, 2, 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, texels);
+}
+
+
+/* fix/sampler2d-chain-early-exit: the 4-fragment fast path masked the chain
+ * value inside the assignment, which also cleared the delta byte. The loop
+ * then stopped after the first 4-fragment block and the remaining rows kept
+ * their stale texture result.
+ *
+ * Seed every fragment with red, then draw a blue texture whose stipple removes
+ * the first and last two fragment rows. The sampler chain starts at row 12
+ * (12 % 8 == 4), forcing the 4-fragment path. Without the fix, the rows after
+ * the first block still contain the red texel. */
+static int   check_sampler_chain( void)
+{
+   static const char   *fragment_source =
+      "#version 100\n"
+      "precision mediump float;\n"
+      "uniform sampler2D uSampler;\n"
+      "uniform float uStipple;\n"
+      "varying vec2 vUV;\n"
+      "void main()\n"
+      "{\n"
+      "   if( uStipple > 0.5)\n"
+      "      if( gl_FragCoord.x < 6.0 &&\n"
+      "          (gl_FragCoord.y < 2.0 || gl_FragCoord.y >= 62.0))\n"
+      "         discard;\n"
+      "   gl_FragColor = texture2D( uSampler, vUV);\n"
+      "}\n";
+   static const float   uvs[ 8] =
+      { 0.0f, 0.0f,  1.0f, 0.0f,  0.0f, 1.0f,  1.0f, 1.0f };
+   unsigned char   pixels[ W * H * 4];
+   unsigned char   *p;
+   gl_es2_int      sampler_location;
+   gl_es2_int      stipple_location;
+   gl_es2_uint     blue_texture;
+   gl_es2_uint     red_texture;
+   int             blue;
+   int             red;
+   int             x;
+   int             y;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   if( build_program( textured_vertex_source, fragment_source))
+      return( 1);
+
+   sampler_location = aex_gl_es2_GetUniformLocation( g_program, "uSampler");
+   stipple_location = aex_gl_es2_GetUniformLocation( g_program, "uStipple");
+   if( sampler_location < 0 || stipple_location < 0)
+   {
+      fprintf( stderr, "uSampler or uStipple uniform not found\n");
+      return( 1);
+   }
+   aex_gl_es2_Uniform1i( sampler_location, 0);
+
+   aex_gl_es2_PixelStorei( GL_ES2_UNPACK_ALIGNMENT, 1);
+   aex_gl_es2_GenTextures( 1, &red_texture);
+   aex_gl_es2_GenTextures( 1, &blue_texture);
+   set_solid_texture( red_texture, 255, 0, 0);
+   set_solid_texture( blue_texture, 0, 0, 255);
+
+   use_positions( quad);
+   aex_gl_es2_EnableVertexAttribArray( 1);
+   aex_gl_es2_VertexAttribPointer( 1, 2, GL_ES2_FLOAT, GL_ES2_FALSE, 0, uvs);
+
+   aex_gl_es2_ClearColor( 0.0f, 0.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+
+   /* Seed every fragment row with red. */
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, red_texture);
+   aex_gl_es2_Uniform1f( stipple_location, 0.0f);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLE_STRIP, 0, 4);
+
+   /* The stipple removes the first and last two fragment rows, so the sampler
+    * chain starts at row 12 (12 % 8 == 4). The 4-fragment fast path must
+    * continue sampling past row 19. */
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, blue_texture);
+   aex_gl_es2_Uniform1f( stipple_location, 1.0f);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLE_STRIP, 0, 4);
+
+   aex_gl_es2_ReadPixels( 0, 0, W, H, GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE,
+                          pixels);
+
+   red  = 0;
+   blue = 0;
+   for( y = 0; y < H; y++)
+      for( x = 0; x < W; x++)
+      {
+         /* Skip the red fragments that the second pass discarded. */
+         if( x < 6 && (y < 2 || y >= H - 2))
+            continue;
+
+         p = &pixels[ (y * W + x) * 4];
+         if( p[ 0] > 128 && p[ 1] < 64 && p[ 2] < 64)
+            red++;
+         if( p[ 2] > 128 && p[ 0] < 64)
+            blue++;
+      }
+
+   if( red)
+   {
+      fprintf( stderr,
+               "%d of %d sampled pixels kept the stale red texel\n",
+               red, W * H);
+      return( 1);
+   }
+
+   if( blue < (W * H) / 2)
+   {
+      fprintf( stderr, "only %d of %d pixels sampled the blue texel\n",
+               blue, W * H);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "sampler chain check raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_DeleteTextures( 1, &red_texture);
+   aex_gl_es2_DeleteTextures( 1, &blue_texture);
+   return( 0);
+}
+
+
+/* Querying GL_FRAMEBUFFER_ATTACHMENT_CUBE_MAP_FACE on a non-cube attachment
+ * (a renderbuffer, or a 2D texture) must raise INVALID_ENUM, not hand back an
+ * uninitialized/garbage face. GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL on a 2D
+ * attachment must report the level that was actually attached, not level 0. */
+static int   check_framebuffer_attachment_query_kind_and_level( void)
+{
+   gl_es2_uint   texture;
+   gl_es2_uint   renderbuffer;
+   gl_es2_uint   framebuffer;
+   gl_es2_int    value;
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+
+   /* renderbuffer attachment: cube face query is INVALID_ENUM */
+   aex_gl_es2_GenRenderbuffers( 1, &renderbuffer);
+   aex_gl_es2_BindRenderbuffer( GL_ES2_RENDERBUFFER, renderbuffer);
+   aex_gl_es2_RenderbufferStorage( GL_ES2_RENDERBUFFER, GL_ES2_RGBA8, W, H);
+   aex_gl_es2_FramebufferRenderbuffer( GL_ES2_FRAMEBUFFER,
+                                       GL_ES2_COLOR_ATTACHMENT0,
+                                       GL_ES2_RENDERBUFFER, renderbuffer);
+   (void) aex_gl_es2_GetError();
+   value = -1;
+   aex_gl_es2_GetFramebufferAttachmentParameteriv(
+      GL_ES2_FRAMEBUFFER, GL_ES2_COLOR_ATTACHMENT0,
+      GL_ES2_FRAMEBUFFER_ATTACHMENT_CUBE_MAP_FACE, &value);
+   if( aex_gl_es2_GetError() != GL_ES2_INVALID_ENUM)
+   {
+      fprintf( stderr,
+               "cube face query on a renderbuffer did not raise INVALID_ENUM\n");
+      return( 1);
+   }
+
+   /* 2D texture attached at level 2: cube face is NONE, level query is 2 */
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 2, GL_ES2_RGBA, W / 4, H / 4, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 2);
+   (void) aex_gl_es2_GetError();
+   value = -1;
+   aex_gl_es2_GetFramebufferAttachmentParameteriv(
+      GL_ES2_FRAMEBUFFER, GL_ES2_COLOR_ATTACHMENT0,
+      GL_ES2_FRAMEBUFFER_ATTACHMENT_CUBE_MAP_FACE, &value);
+   if( value != GL_ES2_NONE)
+   {
+      fprintf( stderr, "2D level-2 attachment reported cube face 0x%04x\n",
+               (unsigned int) value);
+      return( 1);
+   }
+   value = -1;
+   aex_gl_es2_GetFramebufferAttachmentParameteriv(
+      GL_ES2_FRAMEBUFFER, GL_ES2_COLOR_ATTACHMENT0,
+      GL_ES2_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL, &value);
+   if( value != 2)
+   {
+      fprintf( stderr, "2D attachment reported texture level %d, expected 2\n",
+               (int) value);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "attachment kind/level query raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_BindRenderbuffer( GL_ES2_RENDERBUFFER, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   aex_gl_es2_DeleteRenderbuffers( 1, &renderbuffer);
+   return( 0);
+}
+
+
+/* CopyTexSubImage2D must copy from the mip level the read framebuffer names,
+ * not from level 0. The source is a level-1 attachment cleared red; the copy
+ * lands in a level-0 destination that must read back red. This is the SubImage
+ * analogue of the CopyTexImage2D level check. */
+static int   check_copy_tex_sub_image_level( void)
+{
+   gl_es2_uint     texture;
+   gl_es2_uint     dest_texture;
+   gl_es2_uint     framebuffer;
+   gl_es2_enum     status;
+   unsigned char   pixel[ 4];
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 1, GL_ES2_RGBA, W / 2, H / 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 1);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "level-1 subimage copy source is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 1.0f, 0.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+
+   aex_gl_es2_GenTextures( 1, &dest_texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, dest_texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, W / 2, H / 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   aex_gl_es2_CopyTexSubImage2D( GL_ES2_TEXTURE_2D, 0, 0, 0, 0, 0,
+                                 W / 2, H / 2);
+
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, dest_texture, 0);
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "subimage copy destination is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   read_pixel( 0, 0, pixel);
+   if( pixel[ 0] != 255 || pixel[ 1] != 0 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "level-1 subimage copy gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "level-1 subimage copy raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   aex_gl_es2_DeleteTextures( 1, &dest_texture);
+   return( 0);
+}
+
+
+/* Clear must write all four channels into the mip level the attachment names.
+ * A level-1 attachment cleared to opaque green must read back 0,255,0,255; the
+ * pre-fix code looked at level 0's format, which is undefined here, and left
+ * the alpha channel (and possibly more) uncleared. */
+static int   check_clear_level_attachment( void)
+{
+   gl_es2_uint     texture;
+   gl_es2_uint     framebuffer;
+   gl_es2_enum     status;
+   unsigned char   pixel[ 4];
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 1, GL_ES2_RGBA, W / 2, H / 2, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 1);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr,
+               "level-1 clear attachment is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 0.0f, 1.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   read_pixel( 0, 0, pixel);
+   if( pixel[ 0] != 0 || pixel[ 1] != 255 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "level-1 clear gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "level-1 clear raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   return( 0);
+}
+
+
+static int   check_rgb_render_target( void)
+{
+   gl_es2_uint     texture;
+   gl_es2_uint     framebuffer;
+   gl_es2_enum     status;
+   unsigned char   pixel[ 4];
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   if( build_program( solid_vertex_source, solid_fragment_source))
+      return( 1);
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGB, W, H, 0,
+                          GL_ES2_RGB, GL_ES2_UNSIGNED_BYTE, NULL);
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+   aex_gl_es2_FramebufferTexture2D( GL_ES2_FRAMEBUFFER,
+                                    GL_ES2_COLOR_ATTACHMENT0,
+                                    GL_ES2_TEXTURE_2D, texture, 0);
+
+   status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+   if( status != GL_ES2_FRAMEBUFFER_COMPLETE)
+   {
+      fprintf( stderr, "RGB framebuffer is incomplete (0x%04x)\n",
+               (unsigned int) status);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 0.0f, 0.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   aex_gl_es2_Uniform4f( g_color_location, 1.0f, 0.0f, 0.0f, 1.0f);
+   draw_quad();
+   read_pixel( W / 2, H / 2, pixel);
+
+   if( pixel[ 0] != 255 || pixel[ 1] != 0 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "RGB render target gave %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "RGB render target raised an error\n");
+      return( 1);
+   }
+
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, 0);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, 0);
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   aex_gl_es2_DeleteTextures( 1, &texture);
+   return( 0);
+}
+
+
 static int   (*regression_checks[])( void) =
 {
    check_unorm8_rounding,
    check_blend_masked_subtract,
    check_depth32_clear,
    check_binding_queries,
+   check_cube_framebuffer_attachment,
+   check_framebuffer_attachment_cube_face_query,
+   check_framebuffer_attachment_level_2d,
+   check_framebuffer_attachment_level_cube,
+   check_copy_tex_image_level,
+   check_delete_bound_texture_2d,
+   check_delete_bound_texture_cube,
    check_sampler_repeat,
    check_stencil_clear_attachment,
    check_stencil_fragment_rmw,
-   check_detach_after_link
+   check_detach_after_link,
+   check_sampler_chain,
+   check_framebuffer_attachment_query_kind_and_level,
+   check_copy_tex_sub_image_level,
+   check_clear_level_attachment,
+   check_rgb_render_target
 };
 
 #if ! defined( AEX_REGRESSION_HEADLESS)
@@ -712,7 +1586,7 @@ static int   (*regression_checks[])( void) =
  * pass/fail color. */
 static const int   regression_check_has_frame[] =
 {
-   1, 1, 0, 0, 1, 1, 1, 1
+   1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1
 };
 #endif
 
@@ -722,10 +1596,22 @@ static const char   *regression_check_names[] =
    "masked subtract keeps destination",
    "32-bit depth clear and blitter fill",
    "framebuffer/renderbuffer binding queries",
+   "cube framebuffer uses the named texture",
+   "framebuffer attachment reports cube face",
+   "level-1 2D framebuffer attachment",
+   "level-1 cube framebuffer attachment",
+   "CopyTexImage2D uses the source mip level",
+   "deleting a bound 2D texture restores the default",
+   "deleting a bound cube texture restores the default",
    "negative repeat sampling",
    "stencil clear from stencil attachment",
    "stencil ops read-modify-write per fragment",
-   "draw after detach and delete shaders"
+   "draw after detach and delete shaders",
+   "texture2D chain keeps sampling past the first block",
+   "attachment query reports kind and level correctly",
+   "CopyTexSubImage2D uses the source mip level",
+   "clear writes the attached mip level",
+   "RGB render target preserves pixel layout"
 };
 
 #define NUM_REGRESSION_CHECKS ((int) (sizeof( regression_checks) / \

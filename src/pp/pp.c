@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: replaced the bundled preprocessor pipeline with a mulle-cpp-engine adapter while keeping the GLSL keyword/operator tables and token conversion (2026). */
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

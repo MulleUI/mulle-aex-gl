@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: removed unused locals from the triangle and line clipping paths (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

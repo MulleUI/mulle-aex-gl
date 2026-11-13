@@ -1,3 +1,5 @@
+# Modified by Nat: new mulle-sde/CMake build definition for the fork, replacing the upstream Visual Studio project files (2026).
+
 #
 # You rarely need to edit this file. To add or remove files in your
 # project edit the "src" folders contents and run `mulle-sde reflect`

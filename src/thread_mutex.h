@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: replaced the hand-rolled native mutex storage with mulle-core's mulle_thread_mutex_t (2026). */
+
 #ifndef THREAD_MUTEX_H
 #define THREAD_MUTEX_H
 

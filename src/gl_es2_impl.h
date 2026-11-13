@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added GL_ES2_FRAMEBUFFER_BINDING and GL_ES2_RENDERBUFFER_BINDING constants for GetIntegerv (2026). */
+
 #ifndef GL_ES2_IMPL_H
 #define GL_ES2_IMPL_H
 
@@ -305,6 +307,7 @@ extern "C" {
 
 #define GL_ES2_PACK_ALIGNMENT   0x0D05
 #define GL_ES2_UNPACK_ALIGNMENT 0x0CF5
+#define GL_ES2_UNPACK_PREMULTIPLY_ALPHA_WEBGL 0x9240
 
 #define GL_ES2_UNSIGNED_SHORT_5_6_5   0x8363
 #define GL_ES2_UNSIGNED_SHORT_4_4_4_4 0x8033

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added <stdint.h>, disabled unused debug helpers, and removed an empty loop (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -40,7 +42,7 @@
 
 #ifndef SITUS_H_INCLUDED
 #define SITUS_H_INCLUDED
-#include "pp/situs.h"
+#include "situs.h"
 #endif
 
 #ifndef SYM_TABLE_H_INCLUDED

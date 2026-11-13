@@ -19,8 +19,15 @@ define to `CFLAGS` for the same command:
 mulle-sde -DCFLAGS="-DAEX_SHOW_ORIGINAL_BUG" test run 88-regressions/regressions.c
 ```
 
-The fixed build prints `headless GLES2 regressions OK`; the bug build prints
-`8 of 8 regression checks failed`.
+The current tree reports `headless GLES2 regressions OK`: all 20 checks pass,
+including the framebuffer-attachment checks (2D/renderbuffer attachments report
+the cube face as `NONE`, level-N attachments use their level for dimensions,
+format, clear and copy, `CopyTexImage2D`/`CopyTexSubImage2D` use the source mip
+level, deleting a bound texture restores the default binding, attachment
+queries report the attached level, and RGB render targets keep a usable pixel
+layout for drawing and readback). The `AEX_SHOW_ORIGINAL_BUG` build reports
+the original switch-guarded failures; the framebuffer-attachment fixes are not
+behind the switch, so those checks pass in both builds.
 
 * run specific test with `mulle-sde test run <testfile>`
 * rerun only failed tests with `mulle-sde test rerun`

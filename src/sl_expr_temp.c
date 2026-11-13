@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: removed an unused local from array temporary initialization (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -1029,7 +1031,7 @@ int sl_expr_temp_div(struct sl_expr_temp *dst, const struct sl_expr_temp *left, 
 
 int sl_expr_temp_mul(struct sl_expr_temp *dst, const struct sl_expr_temp *left, const struct sl_expr_temp *right) {
   struct sl_expr_temp tmp;
-  float m[16];
+  float m[16] = { 0 };
   int row, col;
   if (left->kind_ == right->kind_) {
     switch (left->kind_) {

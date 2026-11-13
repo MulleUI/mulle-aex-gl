@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: fixed masked blend stores to preserve destination bits and corrected reverse-subtract alpha weighting; AEX_SHOW_ORIGINAL_BUG reproduces the old behaviour (2026). */
+
 #include <stdio.h>
 
 #ifndef BLEND_H_INCLUDED

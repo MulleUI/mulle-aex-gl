@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: added a forward declaration for struct ireg_registry (2026). */
+
 #ifndef IR_H
 #define IR_H
 

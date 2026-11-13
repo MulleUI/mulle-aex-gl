@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added round-to-nearest UNORM8 conversion and rewrote stencil operations as per-fragment read-modify-write with correct fail/pass masks (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -135,6 +137,11 @@ static uint8_t aex_float_to_unorm8( float c) {
  * performance. */
 #define EMIT_TRIANGLE_BY_TRIANGLE 0
 
+/* A point is expanded into six rows after the vertex shader has run once.
+ * Keep the batch small enough that the expanded rows fit into the execution
+ * register slab. */
+#define PRIMITIVE_ASSEMBLY_MAX_POINTS_PER_BATCH (PRIMITIVE_ASSEMBLY_MAX_ROWS / 6)
+
 void primitive_assembly_init(struct primitive_assembly *pa) {
   pa->num_rows_ = 0;
   pa->num_cols_ = 0;
@@ -145,6 +152,10 @@ void primitive_assembly_init(struct primitive_assembly *pa) {
   pa->index_at_ = 0;
   pa->continue_at_ = 0;
   pa->continue_from_fragments_ = 0;
+  pa->point_left_ = 0.0f;
+  pa->point_top_ = 0.0f;
+  pa->point_width_ = 0.0f;
+  pa->point_height_ = 0.0f;
 }
 
 
@@ -188,9 +199,11 @@ int primitive_assembly_elements_u8(struct primitive_assembly *pa, struct attrib_
   switch (pa->continue_at_) {
     case 0:
       if (pam == PAM_POINTS) {
+        /* Points are emitted one vertex at a time. After the vertex shader
+         * runs, primitive assembly expands each output row into six corners. */
         for (;;) {
-          while ((pa->index_at_ < num_indices) && 
-                  (pa->num_vertex_indices_ < (sizeof(pa->vertex_indices_)/sizeof(*pa->vertex_indices_)))) {
+          while ((pa->index_at_ < num_indices) &&
+                 (pa->num_vertex_indices_ < PRIMITIVE_ASSEMBLY_MAX_POINTS_PER_BATCH)) {
             pa->vertex_indices_[pa->num_vertex_indices_++] = indices[pa->index_at_++];
           }
           while (pa->num_vertex_indices_) {
@@ -376,9 +389,11 @@ int primitive_assembly_elements_u16(struct primitive_assembly *pa, struct attrib
   switch (pa->continue_at_) {
     case 0:
       if (pam == PAM_POINTS) {
+        /* Points are emitted one vertex at a time. After the vertex shader
+         * runs, primitive assembly expands each output row into six corners. */
         for (;;) {
-          while ((pa->index_at_ < num_indices) && 
-                  (pa->num_vertex_indices_ < (sizeof(pa->vertex_indices_)/sizeof(*pa->vertex_indices_)))) {
+          while ((pa->index_at_ < num_indices) &&
+                 (pa->num_vertex_indices_ < PRIMITIVE_ASSEMBLY_MAX_POINTS_PER_BATCH)) {
             pa->vertex_indices_[pa->num_vertex_indices_++] = indices[pa->index_at_++];
           }
           while (pa->num_vertex_indices_) {
@@ -564,9 +579,11 @@ int primitive_assembly_elements_u32(struct primitive_assembly *pa, struct attrib
   switch (pa->continue_at_) {
     case 0:
       if (pam == PAM_POINTS) {
+        /* Points are emitted one vertex at a time. After the vertex shader
+         * runs, primitive assembly expands each output row into six corners. */
         for (;;) {
-          while ((pa->index_at_ < num_indices) && 
-                  (pa->num_vertex_indices_ < (sizeof(pa->vertex_indices_)/sizeof(*pa->vertex_indices_)))) {
+          while ((pa->index_at_ < num_indices) &&
+                 (pa->num_vertex_indices_ < PRIMITIVE_ASSEMBLY_MAX_POINTS_PER_BATCH)) {
             pa->vertex_indices_[pa->num_vertex_indices_++] = indices[pa->index_at_++];
           }
           while (pa->num_vertex_indices_) {
@@ -752,9 +769,11 @@ int primitive_assembly_elements_arrayed(struct primitive_assembly *pa, struct at
       pa->end_index_ = pa->index_at_ + num_elements;
       pa->start_index_ = pa->index_at_;
       if (pam == PAM_POINTS) {
+        /* Points are emitted one vertex at a time. After the vertex shader
+         * runs, primitive assembly expands each output row into six corners. */
         for (;;) {
           while ((pa->index_at_ < pa->end_index_) &&
-                 (pa->num_vertex_indices_ < (sizeof(pa->vertex_indices_)/sizeof(*pa->vertex_indices_)))) {
+                 (pa->num_vertex_indices_ < PRIMITIVE_ASSEMBLY_MAX_POINTS_PER_BATCH)) {
             pa->vertex_indices_[pa->num_vertex_indices_++] = (uint32_t)pa->index_at_++;
           }
           while (pa->num_vertex_indices_) {
@@ -1249,6 +1268,52 @@ int primitive_assembly_gather_attribs(struct primitive_assembly *pa, struct attr
   return !!pa->num_rows_;
 }
 
+/* The vertex shader runs once per point. Expand each output row into the six
+ * rows that the triangle path needs for a point square. Walk backwards so the
+ * source rows are still intact when they are copied to higher row indices. */
+static void primitive_assembly_expand_point_rows(struct primitive_assembly *pa,
+                                                  struct sl_shader *vertex_shader,
+                                                  struct attrib_routing *ar,
+                                                  struct sl_variable *vgl_Position,
+                                                  struct sl_variable *vgl_PointSize) {
+  size_t point_index;
+  size_t num_points = pa->num_rows_;
+
+  if (!num_points) return;
+
+  for (point_index = num_points; point_index-- > 0; ) {
+    size_t source_row = point_index;
+    size_t dest_row = point_index * 6;
+    size_t corner;
+    int component;
+    size_t route_index;
+
+    for (corner = 0; corner < 6; ++corner) {
+      size_t row = dest_row + corner;
+
+      for (component = 0; component < 4; ++component) {
+        int reg = vgl_Position->reg_alloc_.v_.regs_[component];
+        if (reg != SL_REG_NONE) {
+          vertex_shader->exec_.float_regs_[reg][row] = vertex_shader->exec_.float_regs_[reg][source_row];
+        }
+      }
+      if (vgl_PointSize) {
+        int reg = vgl_PointSize->reg_alloc_.v_.regs_[0];
+        if (reg != SL_REG_NONE) {
+          vertex_shader->exec_.float_regs_[reg][row] = vertex_shader->exec_.float_regs_[reg][source_row];
+        }
+      }
+      for (route_index = 0; route_index < ar->num_attribs_routed_; ++route_index) {
+        int reg = ar->attribs_routed_[route_index].from_source_reg_;
+        if (reg != SL_REG_NONE) {
+          vertex_shader->exec_.float_regs_[reg][row] = vertex_shader->exec_.float_regs_[reg][source_row];
+        }
+      }
+    }
+  }
+  pa->num_rows_ = num_points * 6;
+}
+
 int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                                           struct attrib_set *as,
                                           struct sl_shader *vertex_shader,
@@ -1299,10 +1364,14 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                                           const void *indices) {
   int r;
   struct sl_variable *vgl_Position = NULL;
+  struct sl_variable *vgl_PointSize = NULL;
   struct sl_function *vmain = NULL;
   struct sl_variable *fgl_FragCoord = NULL;
+  struct sl_variable *fgl_PointCoord = NULL;
 
   float *v0 = NULL, *v1 = NULL, *v2 = NULL;
+  float point_left = 0.0f, point_top = 0.0f;
+  float point_width = 0.0f, point_height = 0.0f;
   int32_t offset_factor_f8 = 0;
   int32_t offset_units_f8 = 0;
 
@@ -1317,6 +1386,9 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
   int orientation = 0;
   rasterizer_early_zbuf_func_t early_z_zbuf_func = REZF_ALWAYS;
 
+  vgl_PointSize = sl_compilation_unit_find_variable(&vertex_shader->cu_, "gl_PointSize");
+  fgl_PointCoord = sl_compilation_unit_find_variable(&fragment_shader->cu_, "gl_PointCoord");
+
   if (pa->continue_from_fragments_) {
     vgl_Position = pa->vgl_Position_;
     vmain = pa->vmain_;
@@ -1325,6 +1397,10 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
     v0 = pa->v0_;
     v1 = pa->v1_;
     v2 = pa->v2_;
+    point_left = pa->point_left_;
+    point_top = pa->point_top_;
+    point_width = pa->point_width_;
+    point_height = pa->point_height_;
     offset_factor_f8 = pa->offset_factor_f8_;
     offset_units_f8 = pa->offset_units_f8_;
     sx0 = pa->sx0_;
@@ -1392,6 +1468,14 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
   offset_factor_f8 = (int32_t)(offset_factor * 256.f);
   offset_units_f8 = (int32_t)(offset_units * 256.f);
 
+  if (mode == PAM_POINTS) {
+    /* Points are expanded to triangles but are not polygons: culling and
+     * polygon offset do not apply to them. */
+    permitted_orientations = RASTERIZER_BOTH;
+    offset_factor_f8 = 0;
+    offset_units_f8 = 0;
+  }
+
   for (;;) {
     if (indices) {
       switch (index_type) {
@@ -1428,12 +1512,12 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
       /* Run vertex shader */
       sl_exec_run(&vertex_shader->exec_, vmain, 0);
 
+      if (mode == PAM_POINTS) {
+        primitive_assembly_expand_point_rows(pa, vertex_shader, ar, vgl_Position, vgl_PointSize);
+      }
+
       for (pa_row_index = 0; pa_row_index < pa->num_rows_; /* advancement depends on mode */) {
         switch (mode) {
-          case PAM_POINTS:
-            // XXX: Handle points..
-            pa_row_index++;
-            break;
           case PAM_LINES:
           case PAM_LINE_STRIP:
           case PAM_LINE_LOOP: {
@@ -2065,10 +2149,18 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
             }
             break;
           }
+          case PAM_POINTS:
+            /* Points arrive as one vertex per point; their output rows were
+             * expanded to six corners above, then use the triangle path. */
+            /* fall through */
           case PAM_TRIANGLES:
           case PAM_TRIANGLE_STRIP:
           case PAM_TRIANGLE_FAN: {
             float *iv0, *iv1, *iv2;
+            int is_point = (mode == PAM_POINTS);
+            float point_dx = 0.0f, point_dy = 0.0f;
+            float point_center_x = 0.0f, point_center_y = 0.0f, point_center_w = 1.0f;
+            size_t point_corner = 0;
             iv0 = cs->input_varyings_;
             iv1 = iv0 + cs->num_varyings_;
             iv2 = iv1 + cs->num_varyings_;
@@ -2086,6 +2178,57 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
             iv2[CLIPPING_STAGE_IDX_Y] = (vertex_shader->exec_.float_regs_[vgl_Position->reg_alloc_.v_.regs_[1]])[pa_row_index + 2];
             iv2[CLIPPING_STAGE_IDX_Z] = (vertex_shader->exec_.float_regs_[vgl_Position->reg_alloc_.v_.regs_[2]])[pa_row_index + 2];
             iv2[CLIPPING_STAGE_IDX_W] = (vertex_shader->exec_.float_regs_[vgl_Position->reg_alloc_.v_.regs_[3]])[pa_row_index + 2];
+
+            if (is_point) {
+              static const float point_offsets[6][2] = {
+                { -1.0f, -1.0f }, {  1.0f, -1.0f }, { -1.0f,  1.0f },
+                {  1.0f, -1.0f }, {  1.0f,  1.0f }, { -1.0f,  1.0f }
+              };
+              float point_size = 1.0f;
+              int point_size_reg = vgl_PointSize ? vgl_PointSize->reg_alloc_.v_.regs_[0] : SL_REG_NONE;
+
+              if (point_size_reg != SL_REG_NONE) {
+                point_size = vertex_shader->exec_.float_regs_[point_size_reg][pa_row_index];
+              }
+              if (!(point_size >= 1.0f)) {
+                point_size = 1.0f;
+              }
+              /* Matches GL_ES2_IMPL_MAX_POINT_SIZE in gl_es2_context.h. */
+              if (point_size > 1024.0f) {
+                point_size = 1024.0f;
+              }
+              point_center_x = iv0[CLIPPING_STAGE_IDX_X];
+              point_center_y = iv0[CLIPPING_STAGE_IDX_Y];
+              point_center_w = iv0[CLIPPING_STAGE_IDX_W];
+              point_left = 0.0f;
+              point_top = 0.0f;
+              point_width = 0.0f;
+              point_height = 0.0f;
+              if ((point_center_w > 0.0f) && vp_width && vp_height) {
+                float ndc_x = point_center_x / point_center_w;
+                float ndc_y = point_center_y / point_center_w;
+                float half_w = (float)vp_width / 2.0f;
+                float half_h = (float)vp_height / 2.0f;
+                float center_x = (float)vp_x + half_w + half_w * ndc_x;
+                float center_y = (float)screen_height - ((float)vp_y + half_h + half_h * ndc_y);
+
+                point_left = center_x - 0.5f * point_size;
+                point_top = center_y - 0.5f * point_size;
+                point_width = point_size;
+                point_height = point_size;
+              }
+              if (vp_width && vp_height) {
+                point_dx = point_size / (float)vp_width;
+                point_dy = point_size / (float)vp_height;
+              }
+              point_corner = pa_row_index % 6;
+              iv0[CLIPPING_STAGE_IDX_X] += point_offsets[point_corner + 0][0] * point_dx * iv0[CLIPPING_STAGE_IDX_W];
+              iv0[CLIPPING_STAGE_IDX_Y] += point_offsets[point_corner + 0][1] * point_dy * iv0[CLIPPING_STAGE_IDX_W];
+              iv1[CLIPPING_STAGE_IDX_X] += point_offsets[point_corner + 1][0] * point_dx * iv1[CLIPPING_STAGE_IDX_W];
+              iv1[CLIPPING_STAGE_IDX_Y] += point_offsets[point_corner + 1][1] * point_dy * iv1[CLIPPING_STAGE_IDX_W];
+              iv2[CLIPPING_STAGE_IDX_X] += point_offsets[point_corner + 2][0] * point_dx * iv2[CLIPPING_STAGE_IDX_W];
+              iv2[CLIPPING_STAGE_IDX_Y] += point_offsets[point_corner + 2][1] * point_dy * iv2[CLIPPING_STAGE_IDX_W];
+            }
 
             size_t attrib_route_index;
             for (attrib_route_index = 0; attrib_route_index < ar->num_attribs_routed_; ++attrib_route_index) {
@@ -2218,6 +2361,26 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                       }
                     }
 
+                    if ((mode == PAM_POINTS) && fgl_PointCoord &&
+                        (point_width > 0.0f) && (point_height > 0.0f)) {
+                      int point_coord_x_reg = fgl_PointCoord->reg_alloc_.v_.regs_[0];
+                      int point_coord_y_reg = fgl_PointCoord->reg_alloc_.v_.regs_[1];
+
+                      if ((point_coord_x_reg != SL_REG_NONE) &&
+                          (point_coord_y_reg != SL_REG_NONE)) {
+                        float * restrict pcx = fragment_shader->exec_.float_regs_[point_coord_x_reg];
+                        float * restrict pcy = fragment_shader->exec_.float_regs_[point_coord_y_reg];
+
+                        for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
+                          float frag_x = 0.5f + (float)((int32_t *)fragbuf->column_data_[FB_IDX_X_COORD])[frag_row];
+                          float frag_y = 0.5f + (float)((int32_t *)fragbuf->column_data_[FB_IDX_Y_COORD])[frag_row];
+
+                          pcx[frag_row] = (frag_x - point_left) / point_width;
+                          pcy[frag_row] = (frag_y - point_top) / point_height;
+                        }
+                      }
+                    }
+
                     if (ar->num_attribs_routed_) {
                       float * restrict actual_w = (float * restrict)fragbuf->column_data_[FB_IDX_W];
                       float *restrict oow = fragment_shader->exec_.float_regs_[frag_coord_w_reg];
@@ -2288,6 +2451,10 @@ return_for_continuation:
   pa->v0_ = v0;
   pa->v1_ = v1;
   pa->v2_ = v2;
+  pa->point_left_ = point_left;
+  pa->point_top_ = point_top;
+  pa->point_width_ = point_width;
+  pa->point_height_ = point_height;
   pa->offset_factor_f8_ = offset_factor_f8;
   pa->offset_units_f8_ = offset_units_f8;
   pa->sx0_ = sx0;

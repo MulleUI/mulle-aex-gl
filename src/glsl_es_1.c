@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: rewrote the GLSL ES 1.00 parser as a hand-written recursive-descent parser ported from grammar/glsl_es_1.cbrt, removing the Carburetta runtime dependency (2026). */
+
 /*
  * Recursive descent parser for GLSL ES 1.00.
  *
@@ -48,17 +50,17 @@
 
 #ifndef PP_TOKENS_H_INCLUDED
 #define PP_TOKENS_H_INCLUDED
-#include "pp/pp_tokens.h"
+#include "pp_tokens.h"
 #endif
 
 #ifndef SITUS_H_INCLUDED
 #define SITUS_H_INCLUDED
-#include "pp/situs.h"
+#include "situs.h"
 #endif
 
 #ifndef DIAGS_H_INCLUDED
 #define DIAGS_H_INCLUDED
-#include "pp/diags.h"
+#include "diags.h"
 #endif
 
 #ifndef SL_EXPR_H_INCLUDED

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: removed unused locals and a stray statement, and reworded the build #error (2026). */
+
 #ifndef STRING_H_INCLUDED
 #define STRING_H_INCLUDED
 #include <string.h>
@@ -399,8 +401,8 @@ static int divrems128by64(int64_t numhi, int64_t numlo, int64_t den, int64_t *rh
     den = -den;
     is_neg ^= 1;
   }
-  int64_t result_hi, result_lo;
-  int64_t remainder;
+  int64_t result_hi = 0, result_lo = 0;
+  int64_t remainder = 0;
   int r = divremu128by64((uint64_t)numhi, (uint64_t)numlo, (uint64_t)den, (uint64_t *)&result_hi, (uint64_t *)&result_lo, (uint64_t *)&remainder);
   if (is_neg) {
     // Two's complement negation.
@@ -688,7 +690,13 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
         orientation = RASTERIZER_CLOCKWISE;
       }
       else {
-        // Clockwise not permitted, reject.
+        // Clockwise not permitted, reject. The return is load bearing: without
+        // it the triangle is rasterized anyway with whatever `orientation`
+        // held from the previous triangle -- 0 on the first draw of a context,
+        // which skips the counter-clockwise sign correction and leaves only
+        // the outline of the triangle (measured in MulleGraphicsWebGLJS
+        // test/102-gltf).
+        return 0;
       }
     }
     else {

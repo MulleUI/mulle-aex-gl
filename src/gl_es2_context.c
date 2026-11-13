@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -142,9 +145,11 @@ void gl_es2_framebuffer_attachment_raw_ptr(struct gl_es2_framebuffer_attachment 
       break;
     case gl_es2_faot_texture: {
       struct sampler_2d *s2d = gl_es2_framebuffer_attachment_get_texture_sampler_2d(fa);
-      if (s2d->num_maps_) {
-        *prawptr = s2d->mipmaps_[0].bitmap_;
-        *pstride = s2d->mipmaps_[0].num_bytes_per_bitmap_row_;
+      /* The attachment names a specific mip level; use that level's map, not
+       * level 0, which may be undefined when only a higher level was given. */
+      if (s2d && s2d->num_maps_ && (unsigned) fa->level_ < (unsigned) s2d->num_maps_) {
+        *prawptr = s2d->mipmaps_[fa->level_].bitmap_;
+        *pstride = s2d->mipmaps_[fa->level_].num_bytes_per_bitmap_row_;
       }
       else {
         *prawptr = NULL;
@@ -171,48 +176,36 @@ struct sampler_2d *gl_es2_framebuffer_attachment_get_texture_sampler_2d(struct g
   return gl_es2_texture_get_sampler_2d_for_cube_map_face(tex, fa->cube_map_face_);
 }
 
+static int gl_es2_framebuffer_attachment_get_dims(struct gl_es2_framebuffer_attachment *fa, int *pwidth, int *pheight) {
+  switch (fa->kind_) {
+    case gl_es2_faot_none:
+      return 0;
+    case gl_es2_faot_renderbuffer:
+      *pwidth = fa->v_.rb_->width_;
+      *pheight = fa->v_.rb_->height_;
+      return 1;
+    case gl_es2_faot_texture: {
+      struct sampler_2d *s2d = gl_es2_framebuffer_attachment_get_texture_sampler_2d(fa);
+      /* Dimensions come from the level the attachment names. A level whose map
+       * is undefined (or out of range) has no usable dimensions. */
+      if (s2d && s2d->num_maps_ && (unsigned) fa->level_ < (unsigned) s2d->num_maps_) {
+        *pwidth = s2d->mipmaps_[fa->level_].width_;
+        *pheight = s2d->mipmaps_[fa->level_].height_;
+      }
+      else {
+        *pwidth = *pheight = 0;
+      }
+      return 1;
+    }
+  }
+  return 0;
+}
+
 int gl_es2_framebuffer_get_dims(struct gl_es2_framebuffer *fb, int *pwidth, int *pheight) {
   int width, height;
-  if (fb->color_attachment0_.kind_ == gl_es2_faot_renderbuffer) {
-    width = fb->color_attachment0_.v_.rb_->width_;
-    height = fb->color_attachment0_.v_.rb_->height_;
-  }
-  else if (fb->color_attachment0_.kind_ == gl_es2_faot_texture) {
-    if (fb->color_attachment0_.v_.tex_->texture_2d_.num_maps_) {
-      width = fb->color_attachment0_.v_.tex_->texture_2d_.mipmaps_[0].width_;
-      height = fb->color_attachment0_.v_.tex_->texture_2d_.mipmaps_[0].height_;
-    }
-    else {
-      width = height = 0;
-    }
-  }
-  else if (fb->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
-    width = fb->depth_attachment_.v_.rb_->width_;
-    height = fb->depth_attachment_.v_.rb_->height_;
-  }
-  else if (fb->depth_attachment_.kind_ == gl_es2_faot_texture) {
-    if (fb->depth_attachment_.v_.tex_->texture_2d_.num_maps_) {
-      width = fb->depth_attachment_.v_.tex_->texture_2d_.mipmaps_[0].width_;
-      height = fb->depth_attachment_.v_.tex_->texture_2d_.mipmaps_[0].height_;
-    }
-    else {
-      width = height = 0;
-    }
-  }
-  else if (fb->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer) {
-    width = fb->stencil_attachment_.v_.rb_->width_;
-    height = fb->stencil_attachment_.v_.rb_->height_;
-  }
-  else if (fb->stencil_attachment_.kind_ == gl_es2_faot_texture) {
-    if (fb->stencil_attachment_.v_.tex_->texture_2d_.num_maps_) {
-      width = fb->stencil_attachment_.v_.tex_->texture_2d_.mipmaps_[0].width_;
-      height = fb->stencil_attachment_.v_.tex_->texture_2d_.mipmaps_[0].height_;
-    }
-    else {
-      width = height = 0;
-    }
-  }
-  else {
+  if (!gl_es2_framebuffer_attachment_get_dims(&fb->color_attachment0_, &width, &height) &&
+      !gl_es2_framebuffer_attachment_get_dims(&fb->depth_attachment_, &width, &height) &&
+      !gl_es2_framebuffer_attachment_get_dims(&fb->stencil_attachment_, &width, &height)) {
     /* No attachments */
     *pwidth = *pheight = 0;
     return 0;
@@ -239,44 +232,17 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
   }
 
   int have_zero_dim = 0;
-  if (fb->color_attachment0_.kind_ == gl_es2_faot_renderbuffer) {
-    have_zero_dim = have_zero_dim || !fb->color_attachment0_.v_.rb_->width_;
-    have_zero_dim = have_zero_dim || !fb->color_attachment0_.v_.rb_->height_;
+  int attachment_width;
+  int attachment_height;
+
+  if (gl_es2_framebuffer_attachment_get_dims(&fb->color_attachment0_, &attachment_width, &attachment_height)) {
+    have_zero_dim = have_zero_dim || !attachment_width || !attachment_height;
   }
-  else if (fb->color_attachment0_.kind_ == gl_es2_faot_texture) {
-    if (fb->color_attachment0_.v_.tex_->texture_2d_.num_maps_) {
-      have_zero_dim = have_zero_dim || !fb->color_attachment0_.v_.tex_->texture_2d_.mipmaps_[0].width_;
-      have_zero_dim = have_zero_dim || !fb->color_attachment0_.v_.tex_->texture_2d_.mipmaps_[0].height_;
-    }
-    else {
-      have_zero_dim = 1;
-    }
+  if (gl_es2_framebuffer_attachment_get_dims(&fb->depth_attachment_, &attachment_width, &attachment_height)) {
+    have_zero_dim = have_zero_dim || !attachment_width || !attachment_height;
   }
-  if (fb->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
-    have_zero_dim = have_zero_dim || !fb->depth_attachment_.v_.rb_->width_;
-    have_zero_dim = have_zero_dim || !fb->depth_attachment_.v_.rb_->height_;
-  }
-  else if (fb->depth_attachment_.kind_ == gl_es2_faot_texture) {
-    if (fb->depth_attachment_.v_.tex_->texture_2d_.num_maps_) {
-      have_zero_dim = have_zero_dim || !fb->depth_attachment_.v_.tex_->texture_2d_.mipmaps_[0].width_;
-      have_zero_dim = have_zero_dim || !fb->depth_attachment_.v_.tex_->texture_2d_.mipmaps_[0].height_;
-    }
-    else {
-      have_zero_dim = 1;
-    }
-  }
-  if (fb->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer) {
-    have_zero_dim = have_zero_dim || !fb->stencil_attachment_.v_.rb_->width_;
-    have_zero_dim = have_zero_dim || !fb->stencil_attachment_.v_.rb_->height_;
-  }
-  else if (fb->stencil_attachment_.kind_ == gl_es2_faot_texture) {
-    if (fb->stencil_attachment_.v_.tex_->texture_2d_.num_maps_) {
-      have_zero_dim = have_zero_dim || !fb->stencil_attachment_.v_.tex_->texture_2d_.mipmaps_[0].width_;
-      have_zero_dim = have_zero_dim || !fb->stencil_attachment_.v_.tex_->texture_2d_.mipmaps_[0].height_;
-    }
-    else {
-      have_zero_dim = 1;
-    }
+  if (gl_es2_framebuffer_attachment_get_dims(&fb->stencil_attachment_, &attachment_width, &attachment_height)) {
+    have_zero_dim = have_zero_dim || !attachment_width || !attachment_height;
   }
 
   if (have_zero_dim) {
@@ -286,35 +252,17 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
 
   int not_same_dims = 0;
 
-  if (fb->color_attachment0_.kind_ == gl_es2_faot_renderbuffer) {
-    not_same_dims = not_same_dims || (width != fb->color_attachment0_.v_.rb_->width_);
-    not_same_dims = not_same_dims || (height != fb->color_attachment0_.v_.rb_->height_);
+  if (gl_es2_framebuffer_attachment_get_dims(&fb->color_attachment0_, &attachment_width, &attachment_height)) {
+    not_same_dims = not_same_dims || (width != attachment_width);
+    not_same_dims = not_same_dims || (height != attachment_height);
   }
-  else if (fb->color_attachment0_.kind_ == gl_es2_faot_texture) {
-    if (fb->color_attachment0_.v_.tex_->texture_2d_.num_maps_) {
-      not_same_dims = not_same_dims || (width != fb->color_attachment0_.v_.tex_->texture_2d_.mipmaps_[0].width_);
-      not_same_dims = not_same_dims || (height != fb->color_attachment0_.v_.tex_->texture_2d_.mipmaps_[0].height_);
-    }
+  if (gl_es2_framebuffer_attachment_get_dims(&fb->depth_attachment_, &attachment_width, &attachment_height)) {
+    not_same_dims = not_same_dims || (width != attachment_width);
+    not_same_dims = not_same_dims || (height != attachment_height);
   }
-  if (fb->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
-    not_same_dims = not_same_dims || (width != fb->depth_attachment_.v_.rb_->width_);
-    not_same_dims = not_same_dims || (height != fb->depth_attachment_.v_.rb_->height_);
-  }
-  else if (fb->depth_attachment_.kind_ == gl_es2_faot_texture) {
-    if (fb->depth_attachment_.v_.tex_->texture_2d_.num_maps_) {
-      not_same_dims = not_same_dims || (width != fb->depth_attachment_.v_.tex_->texture_2d_.mipmaps_[0].width_);
-      not_same_dims = not_same_dims || (height != fb->depth_attachment_.v_.tex_->texture_2d_.mipmaps_[0].height_);
-    }
-  }
-  if (fb->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer) {
-    not_same_dims = not_same_dims || (width != fb->stencil_attachment_.v_.rb_->width_);
-    not_same_dims = not_same_dims || (height != fb->stencil_attachment_.v_.rb_->height_);
-  }
-  else if (fb->stencil_attachment_.kind_ == gl_es2_faot_texture) {
-    if (fb->stencil_attachment_.v_.tex_->texture_2d_.num_maps_) {
-      not_same_dims = not_same_dims || (width != fb->stencil_attachment_.v_.tex_->texture_2d_.mipmaps_[0].width_);
-      not_same_dims = not_same_dims || (height != fb->stencil_attachment_.v_.tex_->texture_2d_.mipmaps_[0].height_);
-    }
+  if (gl_es2_framebuffer_attachment_get_dims(&fb->stencil_attachment_, &attachment_width, &attachment_height)) {
+    not_same_dims = not_same_dims || (width != attachment_width);
+    not_same_dims = not_same_dims || (height != attachment_height);
   }
 
   if (not_same_dims) {
@@ -328,9 +276,12 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
     format_ok = format_ok && (rb->format_ == gl_es2_renderbuffer_format_rgba32);
   }
   else if (fb->color_attachment0_.kind_ == gl_es2_faot_texture) {
-    struct gl_es2_texture *tex = fb->color_attachment0_.v_.tex_;
-    format_ok = format_ok && ((tex->texture_2d_.num_maps_ && tex->texture_2d_.mipmaps_[0].components_ == s2d_rgb) ||
-                              (tex->texture_2d_.num_maps_ && tex->texture_2d_.mipmaps_[0].components_ == s2d_rgba));
+    struct sampler_2d *s2d = gl_es2_framebuffer_attachment_get_texture_sampler_2d(&fb->color_attachment0_);
+    int level = fb->color_attachment0_.level_;
+    format_ok = format_ok && s2d && s2d->num_maps_ &&
+                (unsigned) level < (unsigned) s2d->num_maps_ &&
+                (s2d->mipmaps_[level].components_ == s2d_rgb ||
+                 s2d->mipmaps_[level].components_ == s2d_rgba);
   }
   if (fb->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
     struct gl_es2_renderbuffer *rb = fb->depth_attachment_.v_.rb_;
@@ -440,7 +391,7 @@ void gl_es2_renderbuffer_cleanup(struct gl_es2_renderbuffer *rb) {
 
 int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_renderbuffer_format format, uint32_t width, uint32_t height) {
   size_t num_bytes_per_row;
-  size_t num_bytes_per_pixel;
+  size_t num_bytes_per_pixel = 0;
   switch (format) { 
     case gl_es2_renderbuffer_format_rgba32:
       num_bytes_per_pixel = 4;
@@ -719,6 +670,7 @@ void gl_es2_ctx_init(struct gl_es2_context *c) {
 
   c->pack_alignment_ = 4;
   c->unpack_alignment_ = 4;
+  c->unpack_premultiply_alpha_ = 0;
 
   c->is_stencil_test_enabled_ = 0;
   c->is_polygon_offset_fill_enabled_ = 0;
@@ -1028,4 +980,3 @@ GL_ES2_DECL_SPEC int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(context_init)(i
   gl_es2_ctx_release(c);
   return r;
 }
-

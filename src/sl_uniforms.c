@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: disabled an unused free helper, removed unused locals, and fixed a void-pointer cast (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -322,7 +325,7 @@ static int sl_uniform_get_ra_location_info(struct sl_reg_alloc *ra, size_t locat
       if (aligned_field_offset < field_offset) return SL_ERR_OVERFLOW;
       aligned_field_offset = aligned_field_offset & ~(field_alignment - 1);
 
-      size_t num_locations_for_field;
+      size_t num_locations_for_field = 0;
       r = sl_uniform_get_reg_alloc_num_indices(ra->v_.comp_.fields_ + n, &num_locations_for_field);
 
       if (num_locations_for_field > locations_remaining) {

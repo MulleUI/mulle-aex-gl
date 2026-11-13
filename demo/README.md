@@ -58,15 +58,17 @@ The scene then reports the original failures instead of PASS: truncated unorm8
 colors (`254` instead of `255`), masked subtract clobbering the destination,
 the 32-bit depth clear writing `0x00008000`, the binding queries returning
 `-1`, negative repeat sampling landing on the first column, the stencil-only
-clear raising an error, and the detach-after-link draw crashing. Rebuild without the define to get the fixed behaviour back.
+clear raising an error, the detach-after-link draw crashing, and the 4-fragment
+sampler chain stopping early and leaving stale texel rows. Rebuild without the define to get the fixed behaviour back.
 
-Verified against a standalone build of the sources with the define: seven of
-the eight checks fail. The stencil read-modify-write check cannot discriminate:
-the engine starts a new fragment batch for each primitive, so both overlapping
-triangles invert from a value the previous triangle already wrote either way.
-Reproducing that failure needs overlapping fragments inside a single batch,
-which this engine does not produce, so the extra per-fragment stencil
-re-evaluation from `fix/stencil-fragment-rmw` is commented out in
+Verified against a standalone build of the sources with the define: all nine
+checks fail. The stencil read-modify-write check cannot isolate its own fix:
+pre-fix it fails because the stencil-only clear did not take, and in the fixed
+tree the engine starts a new fragment batch for each primitive, so both
+overlapping triangles invert from a value the previous triangle already wrote
+either way. Reproducing that failure needs overlapping fragments inside a
+single batch, which this engine does not produce, so the extra per-fragment
+stencil re-evaluation from `fix/stencil-fragment-rmw` is commented out in
 `src/primitive_assembly.c` and the branch is dropped as a non-bug. The check
 stays as coverage for the stencil operation sequence.
 

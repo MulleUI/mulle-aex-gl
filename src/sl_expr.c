@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added a dedicated register-allocation path for struct constructors and removed unused code (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -45,7 +47,7 @@
 
 #ifndef DIAGS_H_INCLUDED
 #define DIAGS_H_INCLUDED
-#include "pp/diags.h"
+#include "diags.h"
 #endif
 
 void sl_expr_init(struct sl_expr *x) {

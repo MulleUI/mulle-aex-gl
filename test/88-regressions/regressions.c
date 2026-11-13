@@ -14,14 +14,28 @@
  *    mulle-sde test run 88-regressions/regressions.c
  *    mulle-sde -DCFLAGS="-DAEX_SHOW_ORIGINAL_BUG" test run 88-regressions/regressions.c
  *
- * The first command prints "headless GLES2 regressions OK" for the fixed
- * tree. The second reports "8 of 8 regression checks failed" instead:
- * truncated unorm8 colours (254 instead of 255), masked subtract clobbering the
- * destination, the 32-bit depth clear writing 0x00008000, the binding queries
- * returning -1, negative repeat sampling landing on the first column, the
- * stencil-only clear raising an error, and the detach-after-link draw crashing
- * with SIGSEGV. The stencil read-modify-write check cannot distinguish the
- * switch, because a batch never contains overlapping fragments in this engine.
+ * The first command reports "headless GLES2 regressions OK" against the current
+ * tree: all 20 checks pass. The framebuffer-attachment bugs are fixed: a 2D or
+ * renderbuffer attachment reports NONE for the cube face instead of a garbage
+ * one, level-N 2D and cube attachments use the attached level for dimensions,
+ * format, clear and copy, CopyTexImage2D and CopyTexSubImage2D use the source
+ * mip level, deleting a bound 2D or cube texture restores the per-unit default
+ * binding, an attachment query reports the attached level, and RGB render
+ * targets keep a usable pixel layout for drawing and readback.
+ *
+ * The second command builds the pre-fix code behind the switch and reports
+ * the original failures: truncated unorm8 colours (254 instead of 255), masked
+ * subtract clobbering the destination, the 32-bit depth clear writing
+ * 0x00008000, the binding queries returning -1, negative repeat sampling
+ * landing on the first column, the stencil-only clear raising an error, the
+ * detach-after-link draw crashing with SIGSEGV, the 4-fragment sampler chain
+ * stopping early and leaving stale texels, cube framebuffer attachment
+ * using the bound texture instead of the named one, and RGB render targets
+ * drawing with the wrong pixel stride. The stencil
+ * read-modify-write check also fails, because the pre-fix stencil-only clear
+ * did not take; it still cannot isolate its own fix, since a batch never
+ * contains overlapping fragments in this engine. The framebuffer-attachment
+ * checks are plain fixes (not behind the switch), so they pass in both builds.
  * Rebuild without the define for the fixed behaviour; demo/README.md documents
  * the same switch for the SDL scene.
  */

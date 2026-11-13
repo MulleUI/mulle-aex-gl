@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: added forward declarations needed by the mulle-sde header layout (2026). */
+
 #ifndef PRIMITIVE_ASSEMBLY_H
 #define PRIMITIVE_ASSEMBLY_H
 
@@ -150,6 +153,9 @@ struct primitive_assembly {
   int primary_dimension_; /* primary dimension of line segment, zero for horizontal, non-zero for vertical */
   int last_orientation_;
   int32_t line_segment_triangulation_[3 * 3 * 4];
+
+  /* Point square in window coordinates, for gl_PointCoord during continuation. */
+  float point_left_, point_top_, point_width_, point_height_;
 
 };
 

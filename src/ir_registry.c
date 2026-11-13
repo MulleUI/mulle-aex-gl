@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added <limits.h> and adjusted element-container casts for the mulle-sde build (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

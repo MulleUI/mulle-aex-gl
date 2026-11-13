@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: reworked token feeding for the mulle-cpp-engine preprocessor, added macro definition support and per-stage shader flags, and delayed pushing user source until builtins are parsed (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -45,7 +47,7 @@
 
 #ifndef PP_TOKENS_H_INCLUDED
 #define PP_TOKENS_H_INCLUDED
-#include "pp/pp_tokens.h"
+#include "pp_tokens.h"
 #endif
 
 #ifndef PP_INPUT_FILE_H_INCLUDED

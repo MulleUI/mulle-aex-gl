@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added forward declarations needed by the mulle-sde header layout (2026). */
+
 #ifndef BUILTINS_H
 #define BUILTINS_H
 

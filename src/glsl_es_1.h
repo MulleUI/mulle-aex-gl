@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added the recursive-descent parser's token-stack and parser API, replacing the Carburetta-generated interface (2026). */
+
 #ifndef GLSL_ES_1_H
 #define GLSL_ES_1_H
 

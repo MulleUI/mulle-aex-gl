@@ -1,3 +1,5 @@
+/* Modified by Nat: reimplemented the Windows-only mutex with mulle-core's mulle_thread_mutex_t (2026). */
+
 #include "thread_mutex.h"
 
 

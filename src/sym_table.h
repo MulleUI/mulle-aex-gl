@@ -23,7 +23,7 @@
 
 #ifndef SITUS_H_INCLUDED
 #define SITUS_H_INCLUDED
-#include "pp/situs.h"
+#include "situs.h"
 #endif
 
 #ifdef __cplusplus

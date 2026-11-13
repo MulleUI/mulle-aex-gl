@@ -1,3 +1,5 @@
+/* Modified by Nat: reimplemented the Windows-only thread context with mulle-core TLS and once primitives for cross-platform builds (2026). */
+
 #include <stdint.h>
 #include <stdlib.h>
 

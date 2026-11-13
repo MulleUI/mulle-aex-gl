@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added a forward declaration for struct sl_type_base (2026). */
+
 #ifndef SL_EXPR_TEMP_H
 #define SL_EXPR_TEMP_H
 

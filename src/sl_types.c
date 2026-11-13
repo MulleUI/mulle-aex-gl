@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: disabled an unused helper and removed unused locals from qualified/array type construction (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

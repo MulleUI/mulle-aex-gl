@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added forward declarations for diags and the register allocator (2026). */
+
 #ifndef SL_EXPR_H
 #define SL_EXPR_H
 
@@ -23,7 +25,7 @@
 
 #ifndef SITUS_H_INCLUDED
 #define SITUS_H_INCLUDED
-#include "pp/situs.h"
+#include "situs.h"
 #endif
 
 #ifndef SL_EXPR_TEMP_H_INCLUDED

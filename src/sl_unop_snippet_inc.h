@@ -41,11 +41,16 @@ for (;;) {
     do {
       UNOP_SNIPPET_RESULT_TYPE *restrict result = result_column + row;
       const UNOP_SNIPPET_TYPE *restrict opd = opd_column + row;
+#ifdef UNOP_SNIPPET_OPERATOR_8
+      /* explicit wide kernel, for operators the compiler will not vectorize */
+      UNOP_SNIPPET_OPERATOR_8( result, opd);
+#else
       int n;
       /* Try to elicit 8-wise SIMD instructions from auto-vectorization, e.g. AVX's VMULPS ymm0, ymm1, ymm2 */
       for (n = 0; n < 8; n++) {
         result[n] = UNOP_SNIPPET_OPERATOR((opd[n]));
       }
+#endif
 
       delta = (chain & 0xFF00000000000000) >> 56;
       if (!delta) break;

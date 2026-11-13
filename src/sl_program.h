@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: added linked vertex/fragment/debug shader fields to struct sl_program (2026). */
+
 #ifndef SL_PROGRAM_H
 #define SL_PROGRAM_H
 

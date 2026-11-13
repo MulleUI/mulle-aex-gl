@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: kept linked shaders alive after detach, fixed 32-bit depth clear scaling, made stencil clear test the stencil attachment, added framebuffer/renderbuffer binding queries, removed duplicate main() validation, and made debug frame dumps honour AEX_DRAW_DUMP (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -62,6 +64,71 @@
 #define GL_ES2_LOG_H_INCLUDED
 #include "gl_es2_log.h"
 #endif
+
+#ifndef AEX_SIMD_ALPHA_H_INCLUDED
+#define AEX_SIMD_ALPHA_H_INCLUDED
+#include "aex_simd_alpha.h"
+#endif
+
+/* If UNPACK_PREMULTIPLY_ALPHA_WEBGL is on and the source has an alpha channel
+ * in 8-bit unorm form, return a malloc'd copy of the source image with every
+ * row premultiplied, laid out with the same src_stride. Otherwise return NULL
+ * and the caller keeps using the original pixels.
+ *
+ * The scratch is owned by the caller, which must free() it. Premultiply is a
+ * source transform, so doing it here and leaving blitter_blit_format untouched
+ * keeps the format-conversion table exactly as it was. */
+static void *premultiply_alpha_source(const struct gl_es2_context *c,
+                                      const void *pixels,
+                                      enum blitter_format src_format,
+                                      size_t src_stride,
+                                      size_t width, size_t height) {
+  size_t pixels_per_row;
+  size_t y;
+  unsigned char *scratch;
+
+  if (!c->unpack_premultiply_alpha_ || !pixels) return NULL;
+
+  /* Only formats that actually carry an alpha byte: RGBA (4) and
+   * luminance-alpha (2). RGB, alpha-only, luminance and the packed 16-bit
+   * formats are left alone. */
+  if (src_format == blit_format_rgba) {
+    pixels_per_row = width;
+  }
+  else if (src_format == blit_format_luminance_alpha) {
+    pixels_per_row = width;
+  }
+  else {
+    return NULL;
+  }
+
+  scratch = malloc(src_stride * height);
+  if (!scratch) return NULL;
+
+  if (src_format == blit_format_rgba) {
+    for (y = 0; y < height; ++y) {
+      aex_simd_premultiply_alpha(scratch + y * src_stride,
+                                 ((const unsigned char *)pixels) + y * src_stride,
+                                 pixels_per_row);
+    }
+  }
+  else {
+    /* luminance-alpha: (l,a) -> (l*a/255, a); premultiply with the RGBA kernel
+     * on a per-pixel basis would need a different layout, so do it scalar. */
+    for (y = 0; y < height; ++y) {
+      const unsigned char *s = ((const unsigned char *)pixels) + y * src_stride;
+      unsigned char *d = scratch + y * src_stride;
+      size_t x;
+      for (x = 0; x < pixels_per_row; ++x) {
+        unsigned a = s[x * 2 + 1];
+        d[x * 2 + 0] = (unsigned char)(((unsigned)s[x * 2 + 0] * a + 128) >> 8);
+        d[x * 2 + 1] = (unsigned char)a;
+      }
+    }
+  }
+
+  return scratch;
+}
 
 static void set_gl_err(gl_es2_enum error_code) {
   struct gl_es2_context *c = gl_es2_ctx_dont_lock();
@@ -231,8 +298,6 @@ static int stencil_op_gl_to_paso(gl_es2_enum gl_op, primitive_assembly_stencil_o
 }
 
 static int get_tex_target(gl_es2_enum target, struct gl_es2_texture *tex, struct sampler_2d **ps2d) {
-  struct gl_es2_context *c = gl_es2_ctx_dont_lock();
-  struct gl_es2_texture_unit *tu = &c->active_texture_units_[c->current_active_texture_unit_];
   struct sampler_2d *s2d = NULL;
   switch (target) {
     case GL_ES2_TEXTURE_2D:
@@ -245,7 +310,6 @@ static int get_tex_target(gl_es2_enum target, struct gl_es2_texture *tex, struct
     case GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_Y:
     case GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_Z:
     case GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_Z:
-      tex = tu->texture_cube_map_;
       if (tex->kind_ != gl_es2_texture_cube_map) break;
       switch (target) {
         case GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X: s2d = &tex->texture_cube_maps_[gl_es2_texture_cube_map_positive_x]; break;
@@ -1404,8 +1468,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
         }
       }
       else if (c->framebuffer_->color_attachment0_.kind_ == gl_es2_faot_texture) {
-        struct gl_es2_texture *tex = c->framebuffer_->color_attachment0_.v_.tex_;
-        switch (tex->texture_2d_.mipmaps_[0].components_) {
+        struct sampler_2d *s2d = gl_es2_framebuffer_attachment_get_texture_sampler_2d(&c->framebuffer_->color_attachment0_);
+        int level = c->framebuffer_->color_attachment0_.level_;
+        if (!s2d || !s2d->num_maps_ || (unsigned) level >= (unsigned) s2d->num_maps_) {
+          set_gl_err(GL_ES2_INVALID_FRAMEBUFFER_OPERATION);
+          gl_es2_ctx_release(c);
+          return;
+        }
+        switch (s2d->mipmaps_[level].components_) {
           case s2d_rgb:
             blitter_blit_apply_mask3x8(bitmap, stride, 
                                        c->red_mask_ ? 0xFF : 0x00, 
@@ -1716,7 +1786,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
       gl_es2_ctx_release(c);
       return;
     }
-    switch (src->mipmaps_[0].components_) {
+    int src_level = c->framebuffer_->color_attachment0_.level_;
+    if ((unsigned) src_level >= (unsigned) src->num_maps_) {
+      /* attachment level has no defined image */
+      set_gl_err(GL_ES2_INVALID_OPERATION);
+      gl_es2_ctx_release(c);
+      return;
+    }
+    switch (src->mipmaps_[src_level].components_) {
       case s2d_alpha:           src_format = blit_format_alpha; break;
       case s2d_luminance:       src_format = blit_format_alpha; break;
       case s2d_luminance_alpha: src_format = blit_format_luminance_alpha; break;
@@ -1932,7 +2009,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexSubImag
       gl_es2_ctx_release(c);
       return;
     }
-    switch (src->mipmaps_[0].components_) {
+    int src_level = c->framebuffer_->color_attachment0_.level_;
+    if ((unsigned) src_level >= (unsigned) src->num_maps_) {
+      /* attachment level has no defined image */
+      set_gl_err(GL_ES2_INVALID_OPERATION);
+      gl_es2_ctx_release(c);
+      return;
+    }
+    switch (src->mipmaps_[src_level].components_) {
       case s2d_alpha:           src_format = blit_format_alpha; break;
       case s2d_luminance:       src_format = blit_format_alpha; break;
       case s2d_luminance_alpha: src_format = blit_format_luminance_alpha; break;
@@ -2282,9 +2366,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(DeleteRenderbu
         struct gl_es2_renderbuffer *rb = NULL;
         rb = (struct gl_es2_renderbuffer *)not_find(&c->renderbuffer_not_, rb_name);
         if (rb) {
-          /* renderbuffer was bound & created before; release and free it */
+          /* renderbuffer was bound & created before; release and free it.
+           * Binding reverts to "no renderbuffer" (name 0), which for
+           * renderbuffers is a NULL pointer, matching BindRenderbuffer(0). */
           if (rb == c->renderbuffer_) {
-            c->renderbuffer_ = (struct gl_es2_renderbuffer *)not_find(&c->renderbuffer_not_, 0);
+            c->renderbuffer_ = NULL;
           }
           not_remove(&c->renderbuffer_not_, &rb->no_);
           gl_es2_renderbuffer_cleanup(rb);
@@ -2346,15 +2432,16 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(DeleteTextures
         struct gl_es2_texture *tex = NULL;
         tex = (struct gl_es2_texture *)not_find(&c->texture_not_, tex_name);
         if (tex) {
-          /* texture was bound & created before; release and free it */
-          struct gl_es2_texture *default_tex = (struct gl_es2_texture *)not_find(&c->texture_not_, 0);
+          /* texture was bound & created before; release and free it. A unit that
+           * had this texture bound reverts to its own default (name 0) texture,
+           * which is a per-unit field and not in texture_not_. */
           size_t m;
           for (m = 0; m < c->num_active_texture_units_; ++m) {
             if (c->active_texture_units_[m].texture_2d_ == tex) {
-              c->active_texture_units_[m].texture_2d_ = default_tex;
+              c->active_texture_units_[m].texture_2d_ = &c->active_texture_units_[m].default_texture_2d_;
             }
             else if (c->active_texture_units_[m].texture_cube_map_ == tex) {
-              c->active_texture_units_[m].texture_cube_map_ = default_tex;
+              c->active_texture_units_[m].texture_cube_map_ = &c->active_texture_units_[m].default_cube_map_;
             }
           }
           not_remove(&c->texture_not_, &tex->no_);
@@ -2720,9 +2807,10 @@ static void perform_draw(primitive_assembly_mode_t mode,
                                    c->is_polygon_offset_fill_enabled_ ? c->polygon_offset_units_ : 0.f,
                                    mode, num_elements, index_type, arrayed_starting_index, indices);
 
-  if (c->is_detailed_debug_frame_) {
-    char s[150];
-    sprintf(s, "C:\\temp\\aex-debug\\draw-%d.bmp", c->debug_frame_op_);
+  const char *aex_dump_dir = getenv("AEX_DRAW_DUMP");
+  if (aex_dump_dir) {
+    char s[1024];
+    snprintf(s, sizeof s, "%s/draw-%d.bmp", aex_dump_dir, c->debug_frame_op_);
     void *rgba_ptr = NULL;
     size_t rgba_stride;
     int bmp_width, bmp_height;
@@ -3492,6 +3580,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
     case GL_ES2_UNPACK_ALIGNMENT:
       data[0] = (gl_es2_boolean)((c->unpack_alignment_) ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
+    case GL_ES2_UNPACK_PREMULTIPLY_ALPHA_WEBGL:
+      data[0] = (gl_es2_boolean)((c->unpack_premultiply_alpha_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
     case GL_ES2_CURRENT_PROGRAM:
       data[0] = (gl_es2_boolean)((c->current_program_ && c->current_program_->no_.name_) ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
@@ -3712,6 +3803,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
     case GL_ES2_UNPACK_ALIGNMENT:
       data[0] = (float)c->unpack_alignment_;
       break;
+    case GL_ES2_UNPACK_PREMULTIPLY_ALPHA_WEBGL:
+      data[0] = (float)c->unpack_premultiply_alpha_;
+      break;
     case GL_ES2_CURRENT_PROGRAM:
       data[0] = (float)(c->current_program_ ? c->current_program_->no_.name_ : 0);
       break;
@@ -3863,6 +3957,12 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFramebuffer
           gl_es2_ctx_release(c);
           return;
         case gl_es2_faot_texture:
+          /* A 2D texture attachment has no cube face; report GL_NONE as the
+           * GLES2 spec requires. Only a cube-map attachment carries a face. */
+          if (fa->v_.tex_->kind_ != gl_es2_texture_cube_map) {
+            *params = GL_ES2_NONE;
+            break;
+          }
           switch (fa->cube_map_face_) {
             case gl_es2_cube_map_positive_x:
               *params = GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X;
@@ -4010,6 +4110,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       break;
     case GL_ES2_UNPACK_ALIGNMENT:
       data[0] = (gl_es2_int)c->unpack_alignment_;
+      break;
+    case GL_ES2_UNPACK_PREMULTIPLY_ALPHA_WEBGL:
+      data[0] = (gl_es2_int)c->unpack_premultiply_alpha_;
       break;
     case GL_ES2_CURRENT_PROGRAM:
       data[0] = (gl_es2_int)(c->current_program_ ? c->current_program_->no_.name_ : 0);
@@ -4450,18 +4553,18 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetShaderPreci
     case GL_ES2_LOW_FLOAT:
     case GL_ES2_MEDIUM_FLOAT:
     case GL_ES2_HIGH_FLOAT:
-      /* Filling in with the example 32 bit float from the spec.. */
+      /* IEEE 754 single: 23 mantissa bits, exponent range +-127. */
       range[0] = 127;
       range[1] = 127;
-      *precision = 0;
+      *precision = 23;
       break;
     case GL_ES2_LOW_INT:
     case GL_ES2_MEDIUM_INT:
     case GL_ES2_HIGH_INT:
-      /* Expanding the spec to 64 bit numbers.. */
-      range[0] = 63;
-      range[1] = 62;
-      *precision = 0;
+      /* The interpreter's int is a C int; 31 value bits and a sign bit. */
+      range[0] = 31;
+      range[1] = 31;
+      *precision = 31;
       break;
     default:
       set_gl_err(GL_ES2_INVALID_ENUM);
@@ -4565,8 +4668,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetTexParamete
         case s2d_nearest:                *params = (gl_es2_float)GL_ES2_NEAREST; break;
         case s2d_linear:                 *params = (gl_es2_float)GL_ES2_LINEAR; break;
         case s2d_nearest_mipmap_nearest: *params = (gl_es2_float)GL_ES2_NEAREST_MIPMAP_NEAREST; break;
-        case s2d_nearest_mipmap_linear:  *params = (gl_es2_float)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
-        case s2d_linear_mipmap_nearest:  *params = (gl_es2_float)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_nearest_mipmap_linear:  *params = (gl_es2_float)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_linear_mipmap_nearest:  *params = (gl_es2_float)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
         case s2d_linear_mipmap_linear:   *params = (gl_es2_float)GL_ES2_LINEAR_MIPMAP_LINEAR; break;
       }
       break;
@@ -4575,8 +4678,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetTexParamete
         case s2d_nearest:                *params = (gl_es2_float)GL_ES2_NEAREST; break;
         case s2d_linear:                 *params = (gl_es2_float)GL_ES2_LINEAR; break;
         case s2d_nearest_mipmap_nearest: *params = (gl_es2_float)GL_ES2_NEAREST_MIPMAP_NEAREST; break;
-        case s2d_nearest_mipmap_linear:  *params = (gl_es2_float)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
-        case s2d_linear_mipmap_nearest:  *params = (gl_es2_float)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_nearest_mipmap_linear:  *params = (gl_es2_float)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_linear_mipmap_nearest:  *params = (gl_es2_float)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
         case s2d_linear_mipmap_linear:   *params = (gl_es2_float)GL_ES2_LINEAR_MIPMAP_LINEAR; break;
       }
       break;
@@ -4633,8 +4736,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetTexParamete
         case s2d_nearest:                *params = (gl_es2_int)GL_ES2_NEAREST; break;
         case s2d_linear:                 *params = (gl_es2_int)GL_ES2_LINEAR; break;
         case s2d_nearest_mipmap_nearest: *params = (gl_es2_int)GL_ES2_NEAREST_MIPMAP_NEAREST; break;
-        case s2d_nearest_mipmap_linear:  *params = (gl_es2_int)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
-        case s2d_linear_mipmap_nearest:  *params = (gl_es2_int)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_nearest_mipmap_linear:  *params = (gl_es2_int)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_linear_mipmap_nearest:  *params = (gl_es2_int)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
         case s2d_linear_mipmap_linear:   *params = (gl_es2_int)GL_ES2_LINEAR_MIPMAP_LINEAR; break;
       }
       break;
@@ -4643,8 +4746,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetTexParamete
         case s2d_nearest:                *params = (gl_es2_int)GL_ES2_NEAREST; break;
         case s2d_linear:                 *params = (gl_es2_int)GL_ES2_LINEAR; break;
         case s2d_nearest_mipmap_nearest: *params = (gl_es2_int)GL_ES2_NEAREST_MIPMAP_NEAREST; break;
-        case s2d_nearest_mipmap_linear:  *params = (gl_es2_int)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
-        case s2d_linear_mipmap_nearest:  *params = (gl_es2_int)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_nearest_mipmap_linear:  *params = (gl_es2_int)GL_ES2_NEAREST_MIPMAP_LINEAR; break;
+        case s2d_linear_mipmap_nearest:  *params = (gl_es2_int)GL_ES2_LINEAR_MIPMAP_NEAREST; break;
         case s2d_linear_mipmap_linear:   *params = (gl_es2_int)GL_ES2_LINEAR_MIPMAP_LINEAR; break;
       }
       break;
@@ -5425,25 +5528,30 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(PixelStorei)(g
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_PixelStorei(c, pname, param);
 
-  switch (param) {
-    case 1:
-    case 2:
-    case 4:
-    case 8:
-      /* valid value */
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_VALUE);
-      gl_es2_ctx_release(c);
-      return;
-  }
-
   switch (pname) {
     case GL_ES2_PACK_ALIGNMENT:
-      c->pack_alignment_ = (int)param;
-      break;
     case GL_ES2_UNPACK_ALIGNMENT:
-      c->unpack_alignment_ = (int)param;
+      switch (param) {
+        case 1:
+        case 2:
+        case 4:
+        case 8:
+          /* valid alignment */
+          break;
+        default:
+          set_gl_err(GL_ES2_INVALID_VALUE);
+          gl_es2_ctx_release(c);
+          return;
+      }
+      if (pname == GL_ES2_PACK_ALIGNMENT) {
+        c->pack_alignment_ = (int)param;
+      }
+      else {
+        c->unpack_alignment_ = (int)param;
+      }
+      break;
+    case GL_ES2_UNPACK_PREMULTIPLY_ALPHA_WEBGL:
+      c->unpack_premultiply_alpha_ = (param != 0);
       break;
     default:
       set_gl_err(GL_ES2_INVALID_ENUM);
@@ -5582,7 +5690,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
       uint8_t *start_of_row_dst_ptr = dst_ptr;
       uint8_t *start_of_row_src_ptr = src_ptr;
       for (col = 0; col < width; ++col) {
-        uint32_t v;
+        uint32_t v = 0;
         switch (num_src_bytes) {
           case 1:
             v = *src_ptr++;
@@ -5629,7 +5737,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
     return;
   }
   size_t bytes_per_pixel = 0;
-  enum blitter_format blit_dst_format;
+  enum blitter_format blit_dst_format = blit_format_rgba;
   switch (type) {
     case GL_ES2_UNSIGNED_BYTE:
       switch (format) {
@@ -6149,8 +6257,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
       break;
     case GL_ES2_RGB:
     case GL_ES2_RGB8:
+#if ! defined( AEX_SHOW_ORIGINAL_BUG)
+      internal_components = s2d_rgba;
+      internal_blit_format = blit_format_rgba;
+#else
       internal_components = s2d_rgb;
       internal_blit_format = blit_format_rgb;
+#endif
       break;
     case GL_ES2_RGBA:
     case GL_ES2_RGBA8:
@@ -6234,10 +6347,16 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
   size_t src_downwards_stride = (size_t)-(intptr_t)src_stride;
 
   if (pixels) {
-    blitter_blit_format(s2d->mipmaps_[level].bitmap_, internal_blit_format, ((char *)pixels) + src_stride * (height - 1), src_blit_format,
+    void *premultiplied = premultiply_alpha_source(c, pixels, src_blit_format,
+                                                   src_stride, width, height);
+    const void *src = premultiplied ? premultiplied : pixels;
+
+    blitter_blit_format(s2d->mipmaps_[level].bitmap_, internal_blit_format, ((char *)src) + src_stride * (height - 1), src_blit_format,
                         s2d->mipmaps_[level].num_bytes_per_bitmap_row_, 0, 0,
                         src_downwards_stride,
                         0, 0, width, height);
+
+    free(premultiplied);
 
     //char s[50];
     //sprintf(s, "C:\\temp\\aex-debug\\tex%p.bmp", s2d);
@@ -6358,6 +6477,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexParameterf)
       }
       break;
     case GL_ES2_TEXTURE_MAX_LEVEL:
+      if ((int)param < 0) {
+        set_gl_err(GL_ES2_INVALID_VALUE);
+        gl_es2_ctx_release(c);
+        return;
+      }
       for (n = 0; n < num_s2ds; ++n) s2ds[n].max_mipmap_level_ = (int)param;
       break;
     default:
@@ -6490,6 +6614,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexParameterfv
       }
       break;
     case GL_ES2_TEXTURE_MAX_LEVEL:
+      if ((int)params[0] < 0) {
+        set_gl_err(GL_ES2_INVALID_VALUE);
+        gl_es2_ctx_release(c);
+        return;
+      }
       for (n = 0; n < num_s2ds; ++n) s2ds[n].max_mipmap_level_ = (int)params[0];
       break;
     default:
@@ -6616,6 +6745,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexParameteri)
       }
       break;
     case GL_ES2_TEXTURE_MAX_LEVEL:
+      if ((int)param < 0) {
+        set_gl_err(GL_ES2_INVALID_VALUE);
+        gl_es2_ctx_release(c);
+        return;
+      }
       for (n = 0; n < num_s2ds; ++n) s2ds[n].max_mipmap_level_ = (int)param;
       break;
     default:
@@ -6747,6 +6881,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexParameteriv
       }
       break;
     case GL_ES2_TEXTURE_MAX_LEVEL:
+      if ((int)params[0] < 0) {
+        set_gl_err(GL_ES2_INVALID_VALUE);
+        gl_es2_ctx_release(c);
+        return;
+      }
       for (n = 0; n < num_s2ds; ++n) s2ds[n].max_mipmap_level_ = (int)params[0];
       break;
     default:
@@ -6884,7 +7023,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexSubImage2D)
       return;
   }
 
-  enum blitter_format texture_blit_format;
+  enum blitter_format texture_blit_format = blit_format_rgba;
   switch (s2d->mipmaps_[level].components_) {
     case s2d_alpha:
       texture_blit_format = blit_format_alpha;
@@ -6906,7 +7045,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexSubImage2D)
   size_t src_stride = (src_bytes_per_pixel * width + c->unpack_alignment_ - 1) & ~(size_t)(c->unpack_alignment_ - 1);
   /* Invert the stride so it goes down the bitmap, and not up */
   size_t src_downwards_stride = (size_t)-(intptr_t)src_stride;
-  char *src_top_left = ((char *)pixels) + src_stride * (height - 1);
+  void *premultiplied = premultiply_alpha_source(c, pixels, src_blit_format,
+                                                 src_stride, width, height);
+  char *src_top_left = ((char *)(premultiplied ? premultiplied : pixels)) + src_stride * (height - 1);
 
   /* The bitmap is stored top-down; y is the bottom-left origin of GL. */
   size_t dst_y = (size_t)(s2d->mipmaps_[level].height_ - y - height);
@@ -6915,6 +7056,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexSubImage2D)
                       s2d->mipmaps_[level].num_bytes_per_bitmap_row_, x, dst_y,
                       src_downwards_stride,
                       0, 0, width, height);
+  free(premultiplied);
   gl_es2_ctx_release(c);
 }
 

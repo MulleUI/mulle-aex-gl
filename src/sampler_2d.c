@@ -47,11 +47,29 @@
 #include "blitter.h"
 #endif
 
+#ifndef AEX_SIMD_SAMPLE_H_INCLUDED
+#define AEX_SIMD_SAMPLE_H_INCLUDED
+#include "aex_simd_sample.h"
+#endif
+
 /* Texel address. Rows are allocated 8-byte aligned, so the pitch is
  * num_bytes_per_bitmap_row_ and not always width_ * bpp. */
 #define S2D_TEXEL(s2dm, bpp, s, t) \
   (((uint8_t * restrict)(s2dm)->bitmap_) + (s2dm)->num_bytes_per_bitmap_row_ * (size_t)(t) \
                                         + ((size_t)(bpp)) * (size_t)(s))
+
+/* Continuation test for the 4-fragment sampler chain fast path. The mask must
+ * apply only to the comparison, so that chain keeps the unmasked value of the
+ * last processed row and its delta survives. Masking inside the assignment
+ * zeroed the delta, which ended both the 4-fragment loop and the outer sampler
+ * chain after two blocks (BUGREPORT-gradient-lut-stale-texel.md). */
+#if ! defined( AEX_SHOW_ORIGINAL_BUG)
+#define S2D_TEX_CHAIN_CONTINUE4( chain, row, column) \
+   ((((chain) = *(uint32_t *)((column) + (row))) & 0xFFFFFF) == 0x010101)
+#else
+#define S2D_TEX_CHAIN_CONTINUE4( chain, row, column) \
+   (((chain) = (*(uint32_t *)((column) + (row))) & 0xFFFFFF) == 0x010101)
+#endif
 
 void sampler_2d_init(struct sampler_2d *s2d) {
   /* Defaults as per ES 2.0 v2.0.25 3.7.12 Texture State (p.84) */
@@ -134,6 +152,21 @@ void sampler_2d_update_completeness(struct sampler_2d *s2d) {
   }
   s2d->is_power_of_two_ = is_power_of_two((uint32_t)s2d->mipmaps_[0].width_) &&
                           is_power_of_two((uint32_t)s2d->mipmaps_[0].height_);
+
+  /* ES 2.0 v2.0.25 3.8.2: a non-power-of-two texture is only complete with
+   * CLAMP_TO_EDGE on both axes and a min filter that does not mipmap. The
+   * repeat masks that sampler_2d_update_level_repetition_masks() derives are
+   * Mersenne masks of the width, which are only meaningful for powers of two,
+   * and ES 2.0 provides no way to specify the mip chain of an NPOT texture. */
+  if (!s2d->is_power_of_two_) {
+    if ((s2d->wrap_s_ != s2d_clamp_to_edge) ||
+        (s2d->wrap_t_ != s2d_clamp_to_edge) ||
+        ((s2d->min_filter_ != s2d_nearest) &&
+         (s2d->min_filter_ != s2d_linear))) {
+      s2d->is_complete_ = 0;
+      return;
+    }
+  }
 
   if ((s2d->min_filter_ == s2d_nearest) ||
       (s2d->min_filter_ == s2d_linear)) {
@@ -1091,7 +1124,7 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
                 delta = (chain & 0xFF000000) >> 24;
                 if (!delta) break;
                 row += 3 + delta;
-              } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+              } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
             }
             else {
               do {
@@ -1128,6 +1161,22 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
         } /* end of if (locate_log2_mipmaps) */
         else /* if lg2 not needed */ {
           row = s2d->runtime_rows_;
+
+          /* Fast path for the 8-wide contiguous block: REPEAT on both axes +
+           * RGBA8 on a single level, with nearest or linear filtering. Here
+           * lg2 is not needed, so min and mag filters agree and are not
+           * mipmapped; the fast path applies when that common filter is
+           * nearest or linear. Matches texture2D() exactly, sampling all eight
+           * fragments with one vectorized index pass. */
+          int fastpath_mode = 0;
+          if ((s2d->wrap_s_ == s2d_repeat) &&
+              (s2d->wrap_t_ == s2d_repeat) &&
+              (s2d->mipmaps_[0].components_ == s2d_rgba)) {
+            if (s2d->min_filter_ == s2d_nearest)
+              fastpath_mode = 1;
+            else if (s2d->min_filter_ == s2d_linear)
+              fastpath_mode = 2;
+          }
           for (;;) {
             uint64_t chain;
             uint8_t delta;
@@ -1137,6 +1186,29 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
                 const float *restrict r_t = coord_column_t + row;
 
                 int frag_idx;
+                if (fastpath_mode) {
+                  float sampled[ 32];
+                  struct sampler_2d_map *l0 = &s2d->mipmaps_[ 0];
+                  if (fastpath_mode == 1)
+                    aex_simd_sample_nearest_rgba8( sampled, r_s, r_t,
+                                                   l0->width_, l0->height_,
+                                                   l0->repeat_mask_s_, l0->repeat_mask_t_,
+                                                   l0->num_bytes_per_bitmap_row_,
+                                                   (const uint8_t *) l0->bitmap_);
+                  else
+                    aex_simd_sample_bilinear_rgba8( sampled, r_s, r_t,
+                                                    l0->width_, l0->height_,
+                                                    l0->repeat_mask_s_, l0->repeat_mask_t_,
+                                                    l0->num_bytes_per_bitmap_row_,
+                                                    (const uint8_t *) l0->bitmap_);
+                  for (frag_idx = 0; frag_idx < 8; ++frag_idx) {
+                    red_column[row + frag_idx]   = sampled[frag_idx * 4 + 0];
+                    green_column[row + frag_idx] = sampled[frag_idx * 4 + 1];
+                    blue_column[row + frag_idx]  = sampled[frag_idx * 4 + 2];
+                    alpha_column[row + frag_idx] = sampled[frag_idx * 4 + 3];
+                  }
+                }
+                else
                 for (frag_idx = 0; frag_idx < 8; ++frag_idx) {
                   float rgba[4];
                   texture2D(rgba, s2d, r_s[frag_idx], r_t[frag_idx], 0.f);
@@ -1170,7 +1242,7 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
                 delta = (chain & 0xFF000000) >> 24;
                 if (!delta) break;
                 row += 3 + delta;
-              } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+              } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
             }
             else {
               do {
@@ -1233,7 +1305,7 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
               delta = (chain & 0xFF000000) >> 24;
               if (!delta) break;
               row += 3 + delta;
-            } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+            } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
           }
           else {
             do {
@@ -1457,7 +1529,7 @@ static void texture_2D_bias_lookup_impl(struct sampler_2d *sampler_chain,
                 delta = (chain & 0xFF000000) >> 24;
                 if (!delta) break;
                 row += 3 + delta;
-              } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+              } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
             }
             else {
               do {
@@ -1537,7 +1609,7 @@ static void texture_2D_bias_lookup_impl(struct sampler_2d *sampler_chain,
                 delta = (chain & 0xFF000000) >> 24;
                 if (!delta) break;
                 row += 3 + delta;
-              } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+              } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
             }
             else {
               do {
@@ -1600,7 +1672,7 @@ static void texture_2D_bias_lookup_impl(struct sampler_2d *sampler_chain,
               delta = (chain & 0xFF000000) >> 24;
               if (!delta) break;
               row += 3 + delta;
-            } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+            } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
           }
           else {
             do {
@@ -1715,7 +1787,7 @@ static void texture_2D_lod_lookup_impl(struct sampler_2d *sampler_chain,
                 delta = (chain & 0xFF000000) >> 24;
                 if (!delta) break;
                 row += 3 + delta;
-              } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+              } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
             }
             else {
               do {
@@ -1782,7 +1854,7 @@ static void texture_2D_lod_lookup_impl(struct sampler_2d *sampler_chain,
                 delta = (chain & 0xFF000000) >> 24;
                 if (!delta) break;
                 row += 3 + delta;
-              } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+              } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
             }
             else {
               do {
@@ -1845,7 +1917,7 @@ static void texture_2D_lod_lookup_impl(struct sampler_2d *sampler_chain,
               delta = (chain & 0xFF000000) >> 24;
               if (!delta) break;
               row += 3 + delta;
-            } while (!(row & 3) && ((chain = (*(uint32_t *)(tex_chain_column + row)) & 0xFFFFFF) == 0x010101));
+            } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, tex_chain_column));
           }
           else {
             do {
@@ -1944,7 +2016,7 @@ void builtin_texture2DProj_v3_runtime(struct sl_execution *exec, int exec_chain,
         delta = (chain & 0xFF000000) >> 24;
         if (!delta) break;
         row += 3 + delta;
-      } while (!(row & 3) && ((chain = (*(uint32_t *)(chain_column + row)) & 0xFFFFFF) == 0x010101));
+      } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, chain_column));
     }
     else {
       do {
@@ -2008,7 +2080,7 @@ void builtin_texture2DProj_v3_bias_runtime(struct sl_execution *exec, int exec_c
         delta = (chain & 0xFF000000) >> 24;
         if (!delta) break;
         row += 3 + delta;
-      } while (!(row & 3) && ((chain = (*(uint32_t *)(chain_column + row)) & 0xFFFFFF) == 0x010101));
+      } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, chain_column));
     }
     else {
       do {
@@ -2071,7 +2143,7 @@ void builtin_texture2DProj_v4_runtime(struct sl_execution *exec, int exec_chain,
         delta = (chain & 0xFF000000) >> 24;
         if (!delta) break;
         row += 3 + delta;
-      } while (!(row & 3) && ((chain = (*(uint32_t *)(chain_column + row)) & 0xFFFFFF) == 0x010101));
+      } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, chain_column));
     }
     else {
       do {
@@ -2135,7 +2207,7 @@ void builtin_texture2DProj_v4_bias_runtime(struct sl_execution *exec, int exec_c
         delta = (chain & 0xFF000000) >> 24;
         if (!delta) break;
         row += 3 + delta;
-      } while (!(row & 3) && ((chain = (*(uint32_t *)(chain_column + row)) & 0xFFFFFF) == 0x010101));
+      } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, chain_column));
     }
     else {
       do {
@@ -2214,7 +2286,7 @@ void builtin_texture2DProjLod_v3_runtime(struct sl_execution *exec, int exec_cha
         delta = (chain & 0xFF000000) >> 24;
         if (!delta) break;
         row += 3 + delta;
-      } while (!(row & 3) && ((chain = (*(uint32_t *)(chain_column + row)) & 0xFFFFFF) == 0x010101));
+      } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, chain_column));
     }
     else {
       do {
@@ -2278,7 +2350,7 @@ void builtin_texture2DProjLod_v4_runtime(struct sl_execution *exec, int exec_cha
         delta = (chain & 0xFF000000) >> 24;
         if (!delta) break;
         row += 3 + delta;
-      } while (!(row & 3) && ((chain = (*(uint32_t *)(chain_column + row)) & 0xFFFFFF) == 0x010101));
+      } while (!(row & 3) && S2D_TEX_CHAIN_CONTINUE4( chain, row, chain_column));
     }
     else {
       do {

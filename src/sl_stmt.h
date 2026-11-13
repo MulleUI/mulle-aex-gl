@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added forward declarations for the register allocator and type base (2026). */
+
 #ifndef SL_STMT_H
 #define SL_STMT_H
 
@@ -23,7 +25,7 @@
 
 #ifndef SITUS_H_INCLUDED
 #define SITUS_H_INCLUDED
-#include "pp/situs.h"
+#include "situs.h"
 #endif
 
 #ifdef __cplusplus

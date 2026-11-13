@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: added a forward declaration for struct sl_execution (2026). */
+
 #ifndef SL_UNIFORMS_H
 #define SL_UNIFORMS_H
 

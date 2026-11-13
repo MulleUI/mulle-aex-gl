@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added struct-constructor execution and removed unused helpers and locals (2026). */
+
 #ifndef STDIO_H_INCLUDED
 #define STDIO_H_INCLUDED
 #include <stdio.h>
@@ -4748,18 +4750,21 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             for (n = 0; n < func_frame->f_->num_parameters_; ++n) {
               struct sl_parameter *param = func_frame->f_->parameters_ + n;
               struct sl_reg_alloc *param_ra = &param->variable_->reg_alloc_;
-              struct sl_reg_alloc *call_arg_ra = EXPR_RVALUE(eps[epi].v_.expr_->children_[n]);
+              struct sl_expr *arg = eps[epi].v_.expr_->children_[n];
 
               struct sl_type *param_type = param->type_;
               int qualifiers = sl_type_qualifiers(param_type);
-              if ((qualifiers & SL_PARAMETER_QUALIFIER_OUT) && (qualifiers & SL_PARAMETER_QUALIFIER_INOUT)) {
-                sl_exec_move_param(exec, eps[epi].revisit_chain_, parent_frame, call_arg_ra, func_frame, param_ra);
-                if (eps[epi].v_.expr_->offset_reg_.kind_ != slrak_void) {
-                  /* Store rvalue into actual lvalue passed in to the arg */
-                  sl_exec_offset_store(exec, eps[epi].alt_chain_, 
-                                       &eps[epi].v_.expr_->base_regs_, &eps[epi].v_.expr_->offset_reg_, 
-                                       EXPR_RVALUE(eps[epi].v_.expr_));
-                }
+              if ((qualifiers & SL_PARAMETER_QUALIFIER_OUT) || (qualifiers & SL_PARAMETER_QUALIFIER_INOUT)) {
+                /* Copy straight into the lvalue of the argument, which lives in the
+                 * caller's frame. The argument's rvalue must not be used as the target:
+                 * it is only an alias of the lvalue, and storing it back into the lvalue
+                 * was conditional on the *call expression* having an offset register,
+                 * which a call with plain variable arguments never has. */
+                sl_reg_move_crossframe(exec, eps[epi].alt_chain_,
+                                       (int)(func_frame - exec->execution_frames_), param_ra, NULL,
+                                       (int)(parent_frame - exec->execution_frames_),
+                                       &arg->base_regs_, &arg->offset_reg_,
+                                       1, 1, 1);
               }
             }
             exec->num_execution_frames_--;

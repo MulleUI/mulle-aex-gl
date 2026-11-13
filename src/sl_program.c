@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: recorded linked shaders at link time and used them for uniform loading so detach/relink keeps valid references (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

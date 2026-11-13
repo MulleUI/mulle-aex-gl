@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: removed the local tokenizer, macro expansion and constant-expression code in favour of mulle-cpp-engine, leaving hardened pptk list primitives (2026). */
+
 #include <stdlib.h>
 #include <string.h>
 

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: replaced the single typename-permission flag with per-stage shader flags and fragment precision state, and declared glsl_es1_compiler_define_macro (2026). */
+
 #ifndef GLSL_ES1_COMPILER_H
 #define GLSL_ES1_COMPILER_H
 
@@ -23,7 +25,7 @@
 
 #ifndef DIAGS_H_INCLUDED
 #define DIAGS_H_INCLUDED
-#include "pp/diags.h"
+#include "diags.h"
 #endif
 
 #ifndef GLSL_ES_1_H_INCLUDED

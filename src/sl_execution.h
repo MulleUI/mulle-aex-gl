@@ -1,3 +1,5 @@
+/* Modified by Nat: exported sl_exec_offset_dump_strided and added a register-allocator forward declaration (2026). */
+
 #ifndef SL_EXECUTION_H
 #define SL_EXECUTION_H
 

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: replaced no-op statements, disabled unused search helpers, and removed an unused local (2026). */
+
 #ifndef STDIO_H_INCLUDED
 #define STDIO_H_INCLUDED
 #include <stdio.h>

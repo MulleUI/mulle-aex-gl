@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling (2026). */
+
 #ifndef GL_ES2_CONTEXT_H
 #define GL_ES2_CONTEXT_H
 
@@ -454,6 +457,9 @@ struct gl_es2_context {
   /* Pack and unpack alignment. glPixelStorei(), glGet(GL_ES2_PACK_ALIGNMENT), glGet(GL_ES2_UNPACK_ALIGNMENT) */
   int pack_alignment_;
   int unpack_alignment_;
+
+  /* glPixelStorei(GL_UNPACK_PREMULTIPLY_ALPHA_WEBGL) */
+  int unpack_premultiply_alpha_:1;
 
   /* Is stencil testing and writing enabled? glEnable/glDisable(GL_STENCIL_TEST) */
   int is_stencil_test_enabled_:1;

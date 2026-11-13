@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: guarded NULL function-call realization, rejected void variable declarations, and fixed diagnostic format strings (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>
@@ -25,7 +27,7 @@
 
 #ifndef SITUS_H_INCLUDED
 #define SITUS_H_INCLUDED
-#include "pp/situs.h"
+#include "situs.h"
 #endif
 
 #ifndef ASSERT_H_INCLUDED
@@ -35,7 +37,7 @@
 
 #ifndef DIAGS_H_INCLUDED
 #define DIAGS_H_INCLUDED
-#include "pp/diags.h"
+#include "diags.h"
 #endif
 
 #ifndef SYM_TABLE_H_INCLUDED
