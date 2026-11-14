@@ -130,3 +130,44 @@ if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
       endif()
    endif()
 endif()
+
+
+#
+# Generated from sourcetree: 648674B8-F050-4A84-AEAD-B36C68A8522A;vulkan;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-linux;
+# Disable with : `mulle-sourcetree mark vulkan `
+# Disable for this platform: `mulle-sourcetree mark vulkan no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark vulkan no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Linux")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "vulkan")
+   else()
+      if( NOT VULKAN_LIBRARY)
+         foreach( _TMP_VULKAN_LIBRARY_TARGET vulkan)
+            if( TARGET ${_TMP_VULKAN_LIBRARY_TARGET})
+               set( VULKAN_LIBRARY ${_TMP_VULKAN_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT VULKAN_LIBRARY)
+            find_library( VULKAN_LIBRARY NAMES
+               vulkan
+            )
+         endif()
+         message( STATUS "VULKAN_LIBRARY is ${VULKAN_LIBRARY}")
+      endif()
+      if( VULKAN_LIBRARY)
+            #
+            # Add VULKAN_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark vulkan no-cmake-add`
+            #
+            if( NOT ${VULKAN_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${VULKAN_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Disable with: `mulle-sourcetree mark vulkan no-require-link`
+         message( SEND_ERROR "VULKAN_LIBRARY was not found in vulkan")
+      endif()
+   endif()
+endif()

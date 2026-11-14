@@ -16,6 +16,7 @@ src/aex_d3d11_backend.c
 src/aex_draw_params.c
 src/aex_hlsl_emitter.c
 src/aex_spirv_emitter.c
+src/aex_vulkan_backend.c
 src/attrib_binding_table.c
 src/attrib_routing.c
 src/attrib_set.c

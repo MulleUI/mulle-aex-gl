@@ -4,3 +4,4 @@ mulle-cpp-engine;${MULLE__CPP__ENGINE_NODETYPE:-tar};no-all-load,no-cmake-loader
 mulle-cpp-lexer;${MULLE__CPP__LEXER_NODETYPE:-tar};no-all-load,no-cmake-loader,no-cmake-searchpath,no-import;954579CF-8628-4105-A08F-1EC687A91268;${MULLE__CPP__LEXER_URL:-https://github.com/mulle-cc/mulle-cpp-lexer/archive/${MULLE_TAG}.tar.gz};${MULLE__CPP__LEXER_BRANCH};${MULLE__CPP__LEXER_TAG:-latest};;
 d3d11;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;925DAF83-6C2D-48FD-94F9-3E46815D1F0D;;;;;
 d3dcompiler;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;C52282C9-59C3-4DD7-9F8C-2D95BD763930;;;;;
+vulkan;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-linux;648674B8-F050-4A84-AEAD-B36C68A8522A;;;;;
