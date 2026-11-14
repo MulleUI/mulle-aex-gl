@@ -46,6 +46,7 @@ src/aex_hlsl_emitter.h
 src/aex_simd_alpha.h
 src/aex_simd_math.h
 src/aex_simd_sample.h
+src/aex_spirv_emitter.h
 src/attrib_binding_table.h
 src/attrib_routing.h
 src/attrib_set.h

@@ -76,3 +76,6 @@ docs/specs/
 BUGREPORT-*
 bugreport-*
 demo/snapshots/
+
+# SPIR-V test output
+test*/**/*.spv
