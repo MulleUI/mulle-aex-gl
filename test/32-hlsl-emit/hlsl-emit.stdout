@@ -1,0 +1,45 @@
+=== vertex ===
+// HLSL emitted by mulle-aex-gl (vertex shader)
+cbuffer AexGlobals : register(b0) {
+  float2 uScale;
+};
+static float2 vTex;
+static float4 gl_Position;
+static float gl_PointSize;
+struct AexVSOut {
+  float4 pos : SV_Position;
+  float2 vTex : TEXCOORD0;
+};
+AexVSOut main(float2 aPos : TEXCOORD0, float2 aTex : TEXCOORD1) {
+  (vTex = aTex);
+  (gl_Position = float4((aPos * uScale), 0.0, 1.0));
+  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+  AexVSOut aex_out;
+  aex_out.pos = gl_Position;
+  aex_out.vTex = vTex;
+  return aex_out;
+}
+=== fragment ===
+// HLSL emitted by mulle-aex-gl (fragment shader)
+cbuffer AexGlobals : register(b0) {
+  float4 uColor;
+};
+static float2 vTex;
+static float4 gl_FragCoord;
+static bool gl_FrontFacing;
+static float4 gl_FragColor;
+static float4 gl_FragData;
+static float2 gl_PointCoord;
+Texture2D uTex : register(t0);
+SamplerState uTex_sampler : register(s0);
+struct AexFSIn {
+  float4 pos : SV_Position;
+  float2 vTex : TEXCOORD0;
+};
+float4 main(AexFSIn aex_in) : SV_Target {
+  float4 c;
+  vTex = aex_in.vTex;
+  (c = uTex.Sample(uTex_sampler, vTex));
+  (gl_FragColor = (c * uColor));
+  return gl_FragColor;
+}

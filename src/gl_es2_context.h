@@ -73,6 +73,11 @@
 #include "thread_mutex.h"
 #endif
 
+#ifndef AEX_BACKEND_H_INCLUDED
+#define AEX_BACKEND_H_INCLUDED
+#include "aex_backend.h"
+#endif
+
 /* glGet(GL_MAX_TEXTURE_IMAGE_UNITS)
  * glGet(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS)
  */
@@ -184,6 +189,12 @@ struct gl_es2_framebuffer {
   struct gl_es2_framebuffer_attachment color_attachment0_;
   struct gl_es2_framebuffer_attachment depth_attachment_;
   struct gl_es2_framebuffer_attachment stencil_attachment_;
+
+  /* Bumped whenever the framebuffer's contents change outside a draw (e.g.
+   * glClear). A GPU backend that caches its render target across draws uses this
+   * to know when its cached copy is stale and the target must be re-seeded from
+   * the CPU-side attachment buffers. */
+  unsigned long content_generation_;
 };
 
 struct gl_es2_renderbuffer {
@@ -281,6 +292,12 @@ struct gl_es2_shader {
 
 struct gl_es2_context {
   struct thread_mutex lock_;
+
+  /* Optional GPU backend. NULL means the software rasterizer is used directly,
+   * which is the reference path and the default. A backend that installs itself
+   * here receives every draw through aex_backend::draw_ with the same normalized
+   * struct the software path would have used. */
+  struct aex_backend *backend_;
 
   /* If non-zero, you can rely on this gl_es2_context to be a gl_es2_ctx_ field in a struct aex_gl_context. */
   int is_egl_context_:1;

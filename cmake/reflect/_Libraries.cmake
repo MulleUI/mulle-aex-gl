@@ -48,3 +48,85 @@ else()
       message( SEND_ERROR "M_LIBRARY was not found in m")
    endif()
 endif()
+
+
+#
+# Generated from sourcetree: 925DAF83-6C2D-48FD-94F9-3E46815D1F0D;d3d11;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark d3d11 `
+# Disable for this platform: `mulle-sourcetree mark d3d11 no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark d3d11 no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "d3d11")
+   else()
+      if( NOT D3D11_LIBRARY)
+         foreach( _TMP_D3D11_LIBRARY_TARGET d3d11)
+            if( TARGET ${_TMP_D3D11_LIBRARY_TARGET})
+               set( D3D11_LIBRARY ${_TMP_D3D11_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT D3D11_LIBRARY)
+            find_library( D3D11_LIBRARY NAMES
+               d3d11
+            )
+         endif()
+         message( STATUS "D3D11_LIBRARY is ${D3D11_LIBRARY}")
+      endif()
+      if( D3D11_LIBRARY)
+            #
+            # Add D3D11_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark d3d11 no-cmake-add`
+            #
+            if( NOT ${D3D11_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${D3D11_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Disable with: `mulle-sourcetree mark d3d11 no-require-link`
+         message( SEND_ERROR "D3D11_LIBRARY was not found in d3d11")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: C52282C9-59C3-4DD7-9F8C-2D95BD763930;d3dcompiler;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark d3dcompiler `
+# Disable for this platform: `mulle-sourcetree mark d3dcompiler no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark d3dcompiler no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "d3dcompiler")
+   else()
+      if( NOT D3DCOMPILER_LIBRARY)
+         foreach( _TMP_D3DCOMPILER_LIBRARY_TARGET d3dcompiler)
+            if( TARGET ${_TMP_D3DCOMPILER_LIBRARY_TARGET})
+               set( D3DCOMPILER_LIBRARY ${_TMP_D3DCOMPILER_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT D3DCOMPILER_LIBRARY)
+            find_library( D3DCOMPILER_LIBRARY NAMES
+               d3dcompiler
+            )
+         endif()
+         message( STATUS "D3DCOMPILER_LIBRARY is ${D3DCOMPILER_LIBRARY}")
+      endif()
+      if( D3DCOMPILER_LIBRARY)
+            #
+            # Add D3DCOMPILER_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark d3dcompiler no-cmake-add`
+            #
+            if( NOT ${D3DCOMPILER_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${D3DCOMPILER_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Disable with: `mulle-sourcetree mark d3dcompiler no-require-link`
+         message( SEND_ERROR "D3DCOMPILER_LIBRARY was not found in d3dcompiler")
+      endif()
+   endif()
+endif()

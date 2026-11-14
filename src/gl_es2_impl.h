@@ -27,8 +27,21 @@
 extern "C" {
 #endif
 
-/* Declaration specifier */
-#define GL_ES2_DECL_SPEC 
+/* Declaration specifier.
+ *
+ * On Windows a DLL exports nothing unless each symbol is marked; on other
+ * platforms the default visibility exports everything. MULLE__AEX__GL_BUILD is
+ * defined by the build when compiling this library itself (dllexport); a
+ * consumer (e.g. the tests) does not define it and gets dllimport. */
+#if defined( _WIN32) || defined( __CYGWIN__)
+# if defined( MULLE__AEX__GL_BUILD)
+#  define GL_ES2_DECL_SPEC __declspec( dllexport)
+# else
+#  define GL_ES2_DECL_SPEC __declspec( dllimport)
+# endif
+#else
+# define GL_ES2_DECL_SPEC
+#endif
 
 /* Declarator attribute */
 #define GL_ES2_DECLARATOR_ATTRIB
@@ -518,6 +531,15 @@ GL_ES2_DECL_SPEC int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(context_init)(i
                                                                                int num_stencil_bits,
                                                                                int num_depth_bits,
                                                                                int width, int height);
+
+struct aex_backend;
+
+/* Install (or clear, with NULL) a GPU backend on the current context. Every draw
+ * from then on is offered to backend->draw_ first; if it declines (returns 0) the
+ * software rasterizer renders instead. Passing NULL restores the pure software
+ * path. Returns the previously installed backend (possibly NULL), so a caller can
+ * restore it. The backend is not owned by the context; the caller destroys it. */
+GL_ES2_DECL_SPEC struct aex_backend *GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(set_backend)(struct aex_backend *backend);
 
 /* runs the debug shader inside the specified program. This requires that the shader was created
  * using glCreateShader(AEX_GL_DEBUG_SHADER) and is the only shader attached to the program.

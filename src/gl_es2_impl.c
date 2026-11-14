@@ -48,6 +48,8 @@
 #ifndef GL_ES2_CONTEXT_H_INCLUDED
 #define GL_ES2_CONTEXT_H_INCLUDED
 #include "gl_es2_context.h"
+
+#include "aex_draw_params.h"
 #endif
 
 #ifndef SL_DEFS_H_INCLUDED
@@ -1436,6 +1438,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
     gl_es2_ctx_release(c);
     return;
   }
+  /* The clear changes the framebuffer contents outside a draw; first flush any
+   * deferred GPU output into the CPU buffers (so the clear reads-modifies-writes
+   * current data), then advance the generation so a GPU backend re-seeds. */
+  if (c->backend_ && c->backend_->flush_) {
+    c->backend_->flush_(c->backend_);
+  }
+  c->framebuffer_->content_generation_++;
   uint32_t clear_rect_left;
   uint32_t clear_rect_top;
   uint32_t clear_rect_right;
@@ -2601,6 +2610,41 @@ static int gl_mode_to_pam(gl_es2_enum mode, primitive_assembly_mode_t *ppam) {
   return 1;
 }
 
+/* The software rasterizer, driven from a normalized draw.
+ *
+ * This is the reference path: it unpacks struct aex_draw_params back into exactly
+ * the primitive_assembly_draw_elements() call perform_draw() used to make directly,
+ * so a NULL backend and a declining backend both produce byte-identical output to
+ * the pre-seam code. */
+static void aex_draw_params_call_software(struct aex_draw_params *p) {
+  primitive_assembly_draw_elements(p->pa_, p->as_, p->vertex_shader_, p->ar_, p->cs_, p->ras_,
+                                   p->fragbuf_, p->fragment_shader_,
+                                   p->vp_x_, p->vp_y_, p->vp_width_, p->vp_height_,
+                                   p->depth_range_near_, p->depth_range_far_,
+                                   p->screen_width_, p->screen_height_,
+                                   p->scissor_left_, p->scissor_bottom_counted_from_bottom_, p->scissor_width_, p->scissor_height_,
+                                   p->max_z_,
+                                   p->rgba_, p->rgba_stride_,
+                                   p->zbuf_, p->zbuf_stride_, p->zbuf_step_,
+                                   p->stencil_buf_, p->stencil_stride_, p->stencil_step_,
+                                   p->permitted_orientations_,
+                                   p->enable_stencil_test_,
+                                   p->stencil_cw_mask_,
+                                   p->stencil_cw_func_, p->stencil_cw_func_ref_, p->stencil_cw_func_mask_,
+                                   p->stencil_cw_sfail_, p->stencil_cw_zfail_, p->stencil_cw_zpass_,
+                                   p->stencil_ccw_mask_,
+                                   p->stencil_ccw_func_, p->stencil_ccw_func_ref_, p->stencil_ccw_func_mask_,
+                                   p->stencil_ccw_sfail_, p->stencil_ccw_zfail_, p->stencil_ccw_zpass_,
+                                   p->enable_zbuf_test_, p->zbuf_func_, p->enable_zbuf_write_,
+                                   p->enable_red_, p->enable_green_, p->enable_blue_, p->enable_alpha_,
+                                   p->rgb_eq_, p->alpha_eq_,
+                                   p->src_rgb_fn_, p->src_alpha_fn_,
+                                   p->dst_rgb_fn_, p->dst_alpha_fn_,
+                                   p->constant_red_, p->constant_grn_, p->constant_blu_, p->constant_alpha_,
+                                   p->offset_factor_, p->offset_units_,
+                                   p->mode_, p->num_elements_, p->index_type_, p->arrayed_starting_index_, p->indices_);
+}
+
 static void perform_draw(primitive_assembly_mode_t mode, 
                          size_t num_elements,
                          primitive_assembly_index_type_t index_type,
@@ -2775,40 +2819,103 @@ static void perform_draw(primitive_assembly_mode_t mode,
 
   sl_program_load_uniforms_for_execution(prog, GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS, c->sampler_2D_uniform_loading_table_, c->sampler_Cube_uniform_loading_table_);
 
-  primitive_assembly_draw_elements(&prog->pa_, &c->attribs_, prog->linked_vertex_shader_, &prog->ar_, &prog->cs_, &c->ras_, 
-                                   &prog->fragbuf_, prog->linked_fragment_shader_,
-                                   vp_x, vp_y, vp_width, vp_height, 
-                                   c->near_plane_, c->far_plane_,
-                                   (uint32_t)width, (uint32_t)height, 
-                                   scissor_left, scissor_bottom, scissor_width, scissor_height,
-                                   max_z,
-                                   rgba_buffer_ptr, rgba_buffer_stride,
-                                   depth_buffer_ptr, depth_buffer_stride, zbuf_step,
-                                   stencil_buffer_ptr, stencil_buffer_stride, 2,
-                                   permitted_orientations,
-                                   is_stencil_enabled, /* no stencil test */
-                                   /* Settings for stencil on clockwise triangles: */
-                                   stencil_cw.mask, /* clockwise stencil mask: all output bits enabled */
-                                   stencil_cw.func, /* clockwise stencil test: never pass */
-                                   stencil_cw.func_ref, stencil_cw.func_mask, /* clockwise stencil function reference value and function mask value */
-                                   stencil_cw.sfail, stencil_cw.zfail, stencil_cw.zpass, /* clockwise stencil-fail, stencil-success, stencil&depth-success: all keep */
-                                   /* Same for counter-clockwise: */
-                                   stencil_ccw.mask,
-                                   stencil_ccw.func,
-                                   stencil_ccw.func_ref, stencil_ccw.func_mask,
-                                   stencil_ccw.sfail, stencil_ccw.zfail, stencil_ccw.zpass,
-                                   is_zbuf_enabled, c->zbuf_func_, is_zbuf_enabled && c->depth_mask_, /* enable_zbuf_test, zbuf_func, enable_zbuf_write */
-                                   is_red_enabled, is_green_enabled, is_blue_enabled, is_alpha_enabled,
-                                   rgb_eq, alpha_eq,
-                                   src_rgb_fn, src_alpha_fn,
-                                   dst_rgb_fn, dst_alpha_fn,
-                                   c->blend_color_red_, c->blend_color_grn_, c->blend_color_blu_, c->blend_color_alpha_,
-                                   c->is_polygon_offset_fill_enabled_ ? c->polygon_offset_factor_ : 0.f, 
-                                   c->is_polygon_offset_fill_enabled_ ? c->polygon_offset_units_ : 0.f,
-                                   mode, num_elements, index_type, arrayed_starting_index, indices);
+  /* Normalize the draw into one value. Everything above computed the fields from
+   * the GL state; from here on the software rasterizer and any GPU backend read
+   * the same struct, so the projection cannot drift between the two paths. */
+  struct aex_draw_params dp;
+  dp.pa_ = &prog->pa_;
+  dp.as_ = &c->attribs_;
+  dp.vertex_shader_ = prog->linked_vertex_shader_;
+  dp.ar_ = &prog->ar_;
+  dp.cs_ = &prog->cs_;
+  dp.ras_ = &c->ras_;
+  dp.fragbuf_ = &prog->fragbuf_;
+  dp.fragment_shader_ = prog->linked_fragment_shader_;
+  dp.uniforms_ = &prog->uniforms_;
+  dp.sampler_2d_units_ = c->sampler_2D_uniform_loading_table_;
+  dp.num_sampler_2d_units_ = GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS;
+  dp.vp_x_ = vp_x;
+  dp.vp_y_ = vp_y;
+  dp.vp_width_ = vp_width;
+  dp.vp_height_ = vp_height;
+  dp.depth_range_near_ = c->near_plane_;
+  dp.depth_range_far_ = c->far_plane_;
+  dp.screen_width_ = (uint32_t)width;
+  dp.screen_height_ = (uint32_t)height;
+  dp.framebuffer_generation_ = c->framebuffer_->content_generation_;
+  dp.scissor_left_ = scissor_left;
+  dp.scissor_bottom_counted_from_bottom_ = scissor_bottom;
+  dp.scissor_width_ = scissor_width;
+  dp.scissor_height_ = scissor_height;
+  dp.max_z_ = max_z;
+  dp.rgba_ = rgba_buffer_ptr;
+  dp.rgba_stride_ = rgba_buffer_stride;
+  dp.zbuf_ = depth_buffer_ptr;
+  dp.zbuf_stride_ = depth_buffer_stride;
+  dp.zbuf_step_ = zbuf_step;
+  dp.stencil_buf_ = stencil_buffer_ptr;
+  dp.stencil_stride_ = stencil_buffer_stride;
+  dp.stencil_step_ = 2;
+  dp.permitted_orientations_ = permitted_orientations;
+  dp.enable_stencil_test_ = is_stencil_enabled;
+  dp.stencil_cw_mask_ = stencil_cw.mask;
+  dp.stencil_cw_func_ = stencil_cw.func;
+  dp.stencil_cw_func_ref_ = stencil_cw.func_ref;
+  dp.stencil_cw_func_mask_ = stencil_cw.func_mask;
+  dp.stencil_cw_sfail_ = stencil_cw.sfail;
+  dp.stencil_cw_zfail_ = stencil_cw.zfail;
+  dp.stencil_cw_zpass_ = stencil_cw.zpass;
+  dp.stencil_ccw_mask_ = stencil_ccw.mask;
+  dp.stencil_ccw_func_ = stencil_ccw.func;
+  dp.stencil_ccw_func_ref_ = stencil_ccw.func_ref;
+  dp.stencil_ccw_func_mask_ = stencil_ccw.func_mask;
+  dp.stencil_ccw_sfail_ = stencil_ccw.sfail;
+  dp.stencil_ccw_zfail_ = stencil_ccw.zfail;
+  dp.stencil_ccw_zpass_ = stencil_ccw.zpass;
+  dp.enable_zbuf_test_ = is_zbuf_enabled;
+  dp.zbuf_func_ = c->zbuf_func_;
+  dp.enable_zbuf_write_ = is_zbuf_enabled && c->depth_mask_;
+  dp.enable_red_ = is_red_enabled;
+  dp.enable_green_ = is_green_enabled;
+  dp.enable_blue_ = is_blue_enabled;
+  dp.enable_alpha_ = is_alpha_enabled;
+  dp.rgb_eq_ = rgb_eq;
+  dp.alpha_eq_ = alpha_eq;
+  dp.src_rgb_fn_ = src_rgb_fn;
+  dp.src_alpha_fn_ = src_alpha_fn;
+  dp.dst_rgb_fn_ = dst_rgb_fn;
+  dp.dst_alpha_fn_ = dst_alpha_fn;
+  dp.constant_red_ = c->blend_color_red_;
+  dp.constant_grn_ = c->blend_color_grn_;
+  dp.constant_blu_ = c->blend_color_blu_;
+  dp.constant_alpha_ = c->blend_color_alpha_;
+  dp.offset_factor_ = c->is_polygon_offset_fill_enabled_ ? c->polygon_offset_factor_ : 0.f;
+  dp.offset_units_ = c->is_polygon_offset_fill_enabled_ ? c->polygon_offset_units_ : 0.f;
+  dp.mode_ = mode;
+  dp.num_elements_ = num_elements;
+  dp.index_type_ = index_type;
+  dp.arrayed_starting_index_ = arrayed_starting_index;
+  dp.indices_ = indices;
+
+  /* The seam. A GPU backend may handle the draw; if there is none, or it declines
+   * (returns 0), the software rasterizer renders it from the same struct. Before
+   * handing the draw to the software path we must make sure any deferred GPU
+   * output has been copied back into the CPU buffers the software path reads. */
+  if (!c->backend_ || !c->backend_->draw_(c->backend_, &dp)) {
+    if (c->backend_ && c->backend_->flush_) {
+      c->backend_->flush_(c->backend_);
+    }
+    aex_draw_params_call_software(&dp);
+    /* The software path wrote the CPU-side buffers directly, so any GPU target
+     * cache is now stale; advance the generation to force a re-seed next draw. */
+    c->framebuffer_->content_generation_++;
+  }
 
   const char *aex_dump_dir = getenv("AEX_DRAW_DUMP");
   if (aex_dump_dir) {
+    if (c->backend_ && c->backend_->flush_) {
+      c->backend_->flush_(c->backend_);
+    }
     char s[1024];
     snprintf(s, sizeof s, "%s/draw-%d.bmp", aex_dump_dir, c->debug_frame_op_);
     void *rgba_ptr = NULL;
@@ -3308,7 +3415,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetActiveUnifo
   size_t final_array_size = 0;
   size_t entry_in_final_array = 0;
   /* First call to check name length, then, if name is requested, call again to get name */
-  r = sl_uniform_get_location_info(&prog->program_.uniforms_, (size_t)index, &slab_mem, &location_type, &name_length, NULL, &final_array_size, &entry_in_final_array);
+  r = sl_uniform_get_active_info(&prog->program_.uniforms_, (size_t)index, &slab_mem, &location_type, &name_length, NULL, &final_array_size, &entry_in_final_array);
   switch (r) {
     case SL_ERR_INVALID_ARG:
       set_gl_err(GL_ES2_INVALID_VALUE);
@@ -3329,7 +3436,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetActiveUnifo
   if (bufsize && name) {
     if (bufsize > (name_length + 1)) {
       /* Size is big enough */
-      sl_uniform_get_location_info(&prog->program_.uniforms_, (size_t)index, NULL, NULL, NULL, name, NULL, NULL);
+      sl_uniform_get_active_info(&prog->program_.uniforms_, (size_t)index, NULL, NULL, NULL, name, NULL, NULL);
     }
     else {
       /* Name is to be truncated, allocate full buffer & then copy truncated version */
@@ -3341,7 +3448,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetActiveUnifo
         return;
       }
       fullnamebuf[0] = '\0';
-      sl_uniform_get_location_info(&prog->program_.uniforms_, (size_t)index, NULL, NULL, NULL, fullnamebuf, NULL, NULL);
+      sl_uniform_get_active_info(&prog->program_.uniforms_, (size_t)index, NULL, NULL, NULL, fullnamebuf, NULL, NULL);
       fullnamebuf[name_length] = '\0';
       memcpy(name, fullnamebuf, bufsize - 1);
       name[bufsize - 1] = '\0';
@@ -4231,8 +4338,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetProgramiv)(
     }
     case GL_ES2_ACTIVE_UNIFORMS: {
       int r;
-      size_t num_locations = 0;
-      r = sl_uniform_table_num_locations(&prog->program_.uniforms_, &num_locations);
+      size_t num_uniforms = 0;
+      r = sl_uniform_table_num_active_uniforms(&prog->program_.uniforms_, &num_uniforms);
       if (r == SL_ERR_NO_MEM) {
         set_gl_err(GL_ES2_OUT_OF_MEMORY);
         gl_es2_log_GetProgramiv(c, program, pname, params);
@@ -4245,13 +4352,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetProgramiv)(
         gl_es2_ctx_release(c);
         return;
       }
-      if (num_locations > INT_MAX) {
+      if (num_uniforms > INT_MAX) {
         set_gl_err(GL_ES2_INVALID_VALUE);
         gl_es2_log_GetProgramiv(c, program, pname, params);
         gl_es2_ctx_release(c);
         return;
       }
-      *params = (gl_es2_int)num_locations;
+      *params = (gl_es2_int)num_uniforms;
       break;
     }
     case GL_ES2_ACTIVE_UNIFORM_MAX_LENGTH: {
@@ -5577,6 +5684,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
     gl_es2_log_ReadPixels(c, x, y, width, height, format, type, pixels);
     gl_es2_ctx_release(c);
     return;
+  }
+
+  /* Make sure deferred GPU output is in the CPU-side color buffer we read. */
+  if (c->backend_ && c->backend_->flush_) {
+    c->backend_->flush_(c->backend_);
   }
 
   if ((width < 0) || (height < 0)) {

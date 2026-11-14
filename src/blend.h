@@ -25,6 +25,19 @@ extern "C" {
 #include <stdint.h>
 #endif
 
+/* Export spec for the functions below. On Windows a DLL exports nothing unless
+ * each symbol is marked; MULLE__AEX__GL_BUILD is defined when compiling this
+ * library (dllexport), and a consumer gets dllimport. Elsewhere it is empty. */
+#if defined( _WIN32) || defined( __CYGWIN__)
+# if defined( MULLE__AEX__GL_BUILD)
+#  define BLEND_DECL_SPEC __declspec( dllexport)
+# else
+#  define BLEND_DECL_SPEC __declspec( dllimport)
+# endif
+#else
+# define BLEND_DECL_SPEC
+#endif
+
 typedef enum blend_eq {
   BEQ_FUNC_ADD,
   BEQ_FUNC_SUBTRACT,
@@ -49,6 +62,7 @@ typedef enum blend_func {
   BF_SRC_ALPHA_SATURATE
 } blend_func_t;
 
+BLEND_DECL_SPEC
 void blend(size_t num_fragments, uint8_t *maskp, 
            uint8_t *rgba_src_red, uint8_t *rgba_src_green, uint8_t *rgba_src_blue, uint8_t *rgba_src_alpha,
            uint8_t **rgba_dstpp,

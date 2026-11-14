@@ -44,6 +44,31 @@
 
 #include "../../demo/src/regression-checks-private.h"
 
+#if defined( _WIN32) || defined( __CYGWIN__)
+/* No fork() on Windows. The context is a process-wide singleton, so running
+ * every check in one process would let one check's enabled state leak into the
+ * next (the POSIX build avoids this because fork() gives each check a fresh
+ * copy). Mirror fork by re-executing ourselves with a single-check range: each
+ * child is a new process with pristine context state. */
+#include <process.h>
+
+
+static char   *g_self;
+
+
+static int   run_check( int index)
+{
+   char   arg[ 32];
+   const char *argv[ 3];
+
+   sprintf( arg, "%d", index);
+   argv[ 0] = g_self;
+   argv[ 1] = arg;
+   argv[ 2] = NULL;
+
+   return( _spawnv( _P_WAIT, g_self, argv) != 0);
+}
+#else
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -77,18 +102,39 @@ static int   run_check( int index)
       fprintf( stderr, "check crashed with signal %d\n", WTERMSIG( status));
    return( 1);
 }
+#endif
 
 
 int   main( int argc, char *argv[])
 {
    int   failed;
    int   i;
+   int   first;
+   int   last;
 
-   (void) argc;
-   (void) argv;
+#if defined( _WIN32) || defined( __CYGWIN__)
+   /* Child mode: we were re-executed with a single index, run just that check
+    * in this fresh process and use its result as the exit status. */
+   if( argc == 2)
+      return( regression_checks[ atoi( argv[ 1])]() != 0);
+   g_self = argv[ 0];
+#endif
+
+   first = 0;
+   last  = NUM_REGRESSION_CHECKS - 1;
+
+#if ! defined( _WIN32) && ! defined( __CYGWIN__)
+   if( argc > 1)
+   {
+      first = atoi( argv[ 1]);
+      last  = first;
+      if( argc > 2)
+         last = atoi( argv[ 2]);
+   }
+#endif
 
    failed = 0;
-   for( i = 0; i < NUM_REGRESSION_CHECKS; i++)
+   for( i = first; i <= last; i++)
    {
       if( run_check( i))
       {
@@ -100,7 +146,7 @@ int   main( int argc, char *argv[])
    if( failed)
    {
       fprintf( stderr, "%d of %d regression checks failed\n",
-               failed, NUM_REGRESSION_CHECKS);
+               failed, last - first + 1);
       return( 1);
    }
 

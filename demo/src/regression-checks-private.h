@@ -72,6 +72,24 @@ static const char   *textured_fragment_source =
    "   gl_FragColor = texture2D( uSampler, vUV);\n"
    "}\n";
 
+static const char   *uniform_array_vertex_source =
+   "#version 100\n"
+   "attribute vec2 aPos;\n"
+   "void main()\n"
+   "{\n"
+   "   gl_Position = vec4( aPos, 0.0, 1.0);\n"
+   "}\n";
+
+static const char   *uniform_array_fragment_source =
+   "#version 100\n"
+   "precision mediump float;\n"
+   "uniform float uBefore;\n"
+   "uniform float uInfluences[8];\n"
+   "void main()\n"
+   "{\n"
+   "   gl_FragColor = vec4( uInfluences[0] + uBefore, uInfluences[1], 0.0, 1.0);\n"
+   "}\n";
+
 static const float   quad[ 8] =
    { -1.0f, -1.0f,  1.0f, -1.0f,  -1.0f, 1.0f,  1.0f, 1.0f };
 
@@ -1495,6 +1513,133 @@ static int   check_clear_level_attachment( void)
 }
 
 
+static int   check_uniform_array_upload( void)
+{
+   gl_es2_int      active_count;
+   gl_es2_int      location;
+   gl_es2_int      before_location;
+   gl_es2_int      i;
+   gl_es2_int      array_entries;
+   gl_es2_int      before_entries;
+   gl_es2_int      user_entries;
+   gl_es2_int      size;
+   gl_es2_sizei    length;
+   gl_es2_enum     type;
+   gl_es2_enum     error;
+   gl_es2_char     name[ 64];
+   float           influences[ 8] = { 0.0f, 1.0f, 0.0f, 0.0f,
+                                      0.0f, 0.0f, 0.0f, 0.0f };
+   unsigned char   pixel[ 4];
+
+   if( start_context( 0, 0))
+      return( 1);
+
+   if( build_program( uniform_array_vertex_source,
+                      uniform_array_fragment_source))
+      return( 1);
+
+   /* GLES2 reports an array uniform once, as name[0] with the full size.
+    * Enumerating each element is the bug that makes three r79 pick the last
+    * element's location and fail the uniform1fv upload. */
+   aex_gl_es2_GetProgramiv( g_program, GL_ES2_ACTIVE_UNIFORMS, &active_count);
+
+   array_entries = 0;
+   before_entries = 0;
+   user_entries = 0;
+   for( i = 0; i < active_count; i++)
+   {
+      size = 0;
+      length = 0;
+      type = 0;
+      name[ 0] = 0;
+      aex_gl_es2_GetActiveUniform( g_program, (gl_es2_uint) i,
+                                   sizeof( name), &length, &size, &type, name);
+      if( length == 0 || name[ 0] == 0)
+      {
+         fprintf( stderr, "active uniform %d has no name\n", (int) i);
+         return( 1);
+      }
+      if( strncmp( name, "gl_", 3))
+         user_entries++;
+
+      if( ! strcmp( name, "uBefore"))
+         before_entries++;
+
+      if( ! strncmp( name, "uInfluences", 11))
+      {
+         array_entries++;
+         if( strcmp( name, "uInfluences[0]") || size != 8 ||
+             type != GL_ES2_FLOAT)
+         {
+            fprintf( stderr,
+                     "active array uniform is %s size=%d type=0x%04x\n",
+                     name, (int) size, (unsigned int) type);
+            return( 1);
+         }
+      }
+   }
+
+   if( user_entries != 2 || before_entries != 1)
+   {
+      fprintf( stderr, "user uniforms: %d total, %d uBefore, expected 2 and 1\n",
+               (int) user_entries, (int) before_entries);
+      return( 1);
+   }
+
+   if( array_entries != 1)
+   {
+      fprintf( stderr, "uInfluences was reported %d times, expected once\n",
+               (int) array_entries);
+      return( 1);
+   }
+
+   location = aex_gl_es2_GetUniformLocation( g_program, "uInfluences");
+   if( location < 0)
+   {
+      fprintf( stderr, "uInfluences has no location\n");
+      return( 1);
+   }
+
+   before_location = aex_gl_es2_GetUniformLocation( g_program, "uBefore");
+   if( before_location < 0)
+   {
+      fprintf( stderr, "uBefore has no location\n");
+      return( 1);
+   }
+   aex_gl_es2_Uniform1f( before_location, 0.0f);
+
+   /* Drain errors left by setup; the upload below must be the only source. */
+   while( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)
+      ;
+
+   aex_gl_es2_Uniform1fv( location, 8, influences);
+
+   error = aex_gl_es2_GetError();
+   if( error != GL_ES2_NO_ERROR)
+   {
+      fprintf( stderr, "uniform1fv on a GLES2 float array raised 0x%04x\n",
+               (unsigned int) error);
+      return( 1);
+   }
+
+   aex_gl_es2_ClearColor( 0.0f, 0.0f, 0.0f, 1.0f);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   draw_quad();
+   read_pixel( W / 2, H / 2, pixel);
+
+   if( pixel[ 0] != 0 || pixel[ 1] != 255 ||
+       pixel[ 2] != 0 || pixel[ 3] != 255)
+   {
+      fprintf( stderr, "uniform1fv gave pixel %u,%u,%u,%u\n",
+               (unsigned int) pixel[ 0], (unsigned int) pixel[ 1],
+               (unsigned int) pixel[ 2], (unsigned int) pixel[ 3]);
+      return( 1);
+   }
+
+   return( 0);
+}
+
+
 static int   check_rgb_render_target( void)
 {
    gl_es2_uint     texture;
@@ -1577,6 +1722,7 @@ static int   (*regression_checks[])( void) =
    check_framebuffer_attachment_query_kind_and_level,
    check_copy_tex_sub_image_level,
    check_clear_level_attachment,
+   check_uniform_array_upload,
    check_rgb_render_target
 };
 
@@ -1586,7 +1732,7 @@ static int   (*regression_checks[])( void) =
  * pass/fail color. */
 static const int   regression_check_has_frame[] =
 {
-   1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1
+   1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1
 };
 #endif
 
@@ -1611,6 +1757,7 @@ static const char   *regression_check_names[] =
    "attachment query reports kind and level correctly",
    "CopyTexSubImage2D uses the source mip level",
    "clear writes the attached mip level",
+   "GLES2 uniform float array upload",
    "RGB render target preserves pixel layout"
 };
 

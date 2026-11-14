@@ -38,6 +38,14 @@ src/generic/include-private.h
 set( PRIVATE_HEADERS
 src/GLES2/gl2ext.h
 src/GLES2/gl2.h
+src/aex_attrib_fetch.h
+src/aex_backend.h
+src/aex_d3d11_backend.h
+src/aex_draw_params.h
+src/aex_hlsl_emitter.h
+src/aex_simd_alpha.h
+src/aex_simd_math.h
+src/aex_simd_sample.h
 src/attrib_binding_table.h
 src/attrib_routing.h
 src/attrib_set.h

@@ -362,9 +362,13 @@ void gl_es2_program_shader_attachment_attach(struct gl_es2_program_shader_attach
 
 
 void gl_es2_framebuffer_init(struct gl_es2_framebuffer *fb) {
+  static unsigned long framebuffer_init_counter_ = 0;
   gl_es2_framebuffer_attachment_init(fb, &fb->color_attachment0_);
   gl_es2_framebuffer_attachment_init(fb, &fb->depth_attachment_);
   gl_es2_framebuffer_attachment_init(fb, &fb->stencil_attachment_);
+  /* A fresh (re)initialization invalidates any backend's cached target; use a
+   * monotonically increasing counter so even repeated inits differ. */
+  fb->content_generation_ = ++framebuffer_init_counter_;
 }
 
 void gl_es2_framebuffer_cleanup(struct gl_es2_framebuffer *fb) {
@@ -554,6 +558,7 @@ void gl_es2_shader_cleanup(struct gl_es2_shader *shad) {
 
 void gl_es2_ctx_init(struct gl_es2_context *c) {
   thread_mutex_init(&c->lock_);
+  c->backend_ = NULL; /* software rasterizer is the default; a GPU backend overrides this */
   c->is_egl_context_ = 0; /* EGL will override this if we're called from there */
   c->is_detailed_debug_frame_ = 0; /* Set to true by EGL */
   c->debug_frame_ordinal_ = 0;
@@ -862,6 +867,11 @@ static int set_framebuffer_storage_impl(struct gl_es2_context *c,
                                         int width, int height) {
   int r;
   struct gl_es2_framebuffer *fb = NULL;
+  /* Flush any deferred backend output into the current buffers before they are
+   * replaced/reallocated below. */
+  if (c->backend_ && c->backend_->flush_) {
+    c->backend_->flush_(c->backend_);
+  }
   r = not_find_or_insert(&c->framebuffer_not_, 0 /* name */, sizeof(struct gl_es2_framebuffer), (struct named_object **)&fb);
   if (r == NOT_NOMEM) {
     return SL_ERR_NO_MEM;
@@ -979,4 +989,18 @@ GL_ES2_DECL_SPEC int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(context_init)(i
   r = set_framebuffer_storage_impl(c, num_rgba_bits, num_stencil_bits, num_depth_bits, width, height);
   gl_es2_ctx_release(c);
   return r;
+}
+
+GL_ES2_DECL_SPEC struct aex_backend *GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(set_backend)(struct aex_backend *backend) {
+  struct gl_es2_context *c = gl_es2_ctx();
+  struct aex_backend *previous = c->backend_;
+  /* Flush the outgoing backend so any deferred output is in the CPU buffers
+   * before it stops receiving draws (e.g. before ReadPixels via the software
+   * path, or before the backend is destroyed). */
+  if (previous && previous != backend && previous->flush_) {
+    previous->flush_(previous);
+  }
+  c->backend_ = backend;
+  gl_es2_ctx_release(c);
+  return previous;
 }

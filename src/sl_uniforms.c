@@ -420,6 +420,40 @@ int sl_uniform_get_location_info(struct sl_uniform_table *ut, size_t location, v
   return SL_ERR_INVALID_ARG;
 }
 
+int sl_uniform_get_active_info(struct sl_uniform_table *ut, size_t index, void **pp_slab_memory, sl_reg_alloc_kind_t *plocation_type, size_t *pname_length, char *name_buf, size_t *pfinal_array_size, size_t *pentry_in_final_array) {
+  int r;
+  struct sl_uniform *u = ut->uniforms_;
+  size_t locations_skipped = 0;
+  if (!u) return SL_ERR_INVALID_ARG;
+  do {
+    u = u->chain_;
+
+    struct sl_variable *v = u->vertex_variable_ ? u->vertex_variable_ : (u->fragment_variable_ ? u->fragment_variable_ : u->debug_variable_);
+
+    size_t num_locations_in_uniform;
+    r = sl_uniform_get_reg_alloc_num_indices(&v->reg_alloc_, &num_locations_in_uniform);
+    if (r) return r;
+
+    size_t active_count = num_locations_in_uniform;
+    if (v->reg_alloc_.kind_ == slrak_array &&
+        sl_uniform_reg_alloc_is_simple_type(v->reg_alloc_.v_.array_.head_)) {
+      /* An array of a simple type is one active uniform, not one per element. */
+      active_count = 1;
+    }
+
+    if (index < active_count) {
+      size_t location = locations_skipped;
+      if (active_count != 1) {
+        location += index;
+      }
+      return sl_uniform_get_location_info(ut, location, pp_slab_memory, plocation_type, pname_length, name_buf, pfinal_array_size, pentry_in_final_array);
+    }
+    index -= active_count;
+    locations_skipped += num_locations_in_uniform;
+  } while (u != ut->uniforms_);
+  return SL_ERR_INVALID_ARG;
+}
+
 static int sl_uniform_get_ra_named_location(struct sl_reg_alloc *ra, const char *name, size_t *plocation) {
   int r;
   const char *cp = name;
@@ -716,6 +750,34 @@ int sl_uniform_table_max_name_length(struct sl_uniform_table *ut, size_t *pmax_n
   }
   *pmax_name_length = max_name_length + 1 /* null terminator goes here */;
   return 0;
+}
+
+int sl_uniform_table_num_active_uniforms(struct sl_uniform_table *ut, size_t *pnum_uniforms) {
+  int r;
+  struct sl_uniform *u = ut->uniforms_;
+  size_t num_uniforms = 0;
+  if (u) {
+    do {
+      u = u->chain_;
+
+      struct sl_variable *v = u->vertex_variable_ ? u->vertex_variable_ : (u->fragment_variable_ ? u->fragment_variable_ : u->debug_variable_);
+
+      size_t num_locations_in_uniform;
+      r = sl_uniform_get_reg_alloc_num_indices(&v->reg_alloc_, &num_locations_in_uniform);
+      if (r) return r;
+
+      if (v->reg_alloc_.kind_ == slrak_array &&
+          sl_uniform_reg_alloc_is_simple_type(v->reg_alloc_.v_.array_.head_)) {
+        /* An array of a simple type is one active uniform, not one per element. */
+        num_uniforms += 1;
+      }
+      else {
+        num_uniforms += num_locations_in_uniform;
+      }
+    } while (u != ut->uniforms_);
+  }
+  *pnum_uniforms = num_uniforms;
+  return SL_ERR_OK;
 }
 
 int sl_uniform_table_num_locations(struct sl_uniform_table *ut, size_t *pnum_locations) {
