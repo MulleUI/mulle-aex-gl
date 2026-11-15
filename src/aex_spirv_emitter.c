@@ -71,6 +71,7 @@
 #define OpTypeMatrix 24u
 #define OpTypeImage 25u
 #define OpTypeSampledImage 27u
+#define OpTypeArray 28u
 #define OpTypeStruct 30u
 #define OpTypePointer 32u
 #define OpTypeFunction 33u
@@ -249,6 +250,11 @@ struct spv_ctx {
   /* Uniform block member names + types (for the standalone, no-table path). */
   struct { char name[256]; uint32_t type; } umembers_[256];
   int num_umembers_;
+
+  /* Uniform arrays: base name -> block member index, element count, element type.
+   * The block member is an OpTypeArray covering all elements. */
+  struct { char base[256]; int member_index; int array_size; uint32_t elem_type; } uarrays_[16];
+  int num_uarrays_;
 
   /* User-defined functions: emitted ids, keyed by sl_function pointer. */
   struct { struct sl_function *fn; uint32_t id; } funcs_[64];
@@ -498,6 +504,52 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
           si++;
         }
         continue;
+      }
+      /* Uniform array (e.g. NanoVG's `vec4 frag[11]`): the table has one
+       * location per element named base[i], all with the same final_array_size.
+       * Emit a single OpTypeArray member at the first element covering all
+       * final_array_size contiguous 16-byte slots, matching aex_pack_uniform_block
+       * (which packs each element location contiguously). Skip the rest. */
+      {
+        char *bracket = strchr(name_buf, '[');
+        if (bracket && final_array_size > 0) {
+          uint32_t elem_t, len_const, arr_t;
+          size_t aslots;
+          if (entry_in_array != 0) continue;
+          *bracket = 0;
+          switch (kind) {
+            case slrak_float: elem_t = spv_type_float(c); break;
+            case slrak_int:   elem_t = spv_type_int(c); break;
+            case slrak_vec2:  elem_t = spv_type_vec(c, spv_type_float(c), 2); break;
+            case slrak_vec3:  elem_t = spv_type_vec(c, spv_type_float(c), 3); break;
+            case slrak_vec4:  elem_t = spv_type_vec(c, spv_type_float(c), 4); break;
+            default: return -1;
+          }
+          aslots = final_array_size; /* each element is one 16-byte slot */
+          len_const = spv_const_int(c, (int32_t) final_array_size);
+          arr_t = spv_id(c);
+          spv_emit(&c->types_, OpTypeArray, (uint32_t[]){arr_t, elem_t, len_const}, 3);
+          if (n < 256) {
+            member_types[n] = arr_t;
+            member_mat[n] = 0;
+            member_offsets[n] = (uint32_t) (slot * 16);
+            if (c->num_uarrays_ < 16) {
+              snprintf(c->uarrays_[c->num_uarrays_].base, sizeof(c->uarrays_[0].base), "%s", name_buf);
+              c->uarrays_[c->num_uarrays_].member_index = n;
+              c->uarrays_[c->num_uarrays_].array_size = (int) final_array_size;
+              c->uarrays_[c->num_uarrays_].elem_type = elem_t;
+              c->num_uarrays_++;
+            }
+            if (c->num_umembers_ < 256) {
+              snprintf(c->umembers_[c->num_umembers_].name, sizeof(c->umembers_[0].name), "%s", name_buf);
+              c->umembers_[c->num_umembers_].type = arr_t;
+              c->num_umembers_++;
+            }
+            n++;
+            slot += aslots;
+          }
+          continue;
+        }
       }
       {
         int matdim = 0;
@@ -1089,6 +1141,37 @@ static uint32_t broadcast_scalar(struct spv_ctx *c, uint32_t v, int ncomp, uint3
   return bc;
 }
 
+/* Array subscript on a uniform array (NanoVG's frag[i]): build an OpAccessChain
+ * into the block member's OpTypeArray at the (constant) element index, then load
+ * the element. Returns the element value id, or 0 if unsupported. */
+static uint32_t gen_array_subscript(struct spv_fctx *f, const struct sl_expr *x) {
+  struct spv_ctx *c = f->c;
+  const struct sl_expr *base = x->children_[0];
+  uint32_t index_id, ptr, ptr_type;
+  uint32_t elem_type = 0;
+  uint32_t member_const;
+  int member_index = -1;
+  const char *base_name;
+  int i;
+  if (!base || base->op_ != exop_variable || !base->variable_ || !base->variable_->name_) return 0;
+  base_name = base->variable_->name_;
+  for (i = 0; i < c->num_uarrays_; i++)
+    if (!strcmp(c->uarrays_[i].base, base_name)) {
+      member_index = c->uarrays_[i].member_index;
+      elem_type = c->uarrays_[i].elem_type;
+      break;
+    }
+  if (member_index < 0 || !c->uniform_var_ || !elem_type) return 0;
+  index_id = gen_expr(f, x->children_[1]);
+  if (!index_id) return 0;
+  member_const = spv_const_int(c, member_index);
+  ptr_type = spv_type_ptr(c, elem_type, StorageClassUniform);
+  ptr = spv_id(c);
+  spv_emit(&c->func_, OpAccessChain,
+           (uint32_t[]){ptr_type, ptr, c->uniform_var_, member_const, index_id}, 5);
+  return emit_load(f, ptr, elem_type);
+}
+
 static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
   struct spv_ctx *c = f->c;
   if (!x) return 0;
@@ -1104,6 +1187,7 @@ static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
     }
     case exop_variable: return gen_variable(f, x->variable_);
     case exop_component_selection: return gen_swizzle(f, x);
+    case exop_array_subscript: return gen_array_subscript(f, x);
     case exop_constructor: return gen_constructor(f, x);
     case exop_function_call: return gen_function_call(f, x);
     case exop_negate: {
