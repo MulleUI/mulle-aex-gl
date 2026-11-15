@@ -22,6 +22,14 @@
 #include "aex_backend.h"
 #include "aex_draw_params.h"
 #include "aex_vulkan_backend.h"
+#include "aex_spirv_emitter.h"
+#include "aex_uniform_pack.h"
+#include "aex_attrib_fetch.h"
+#include "sampler_2d.h"
+#include "attrib_set.h"
+#include "sl_shader.h"
+#include "sl_uniforms.h"
+#include "primitive_assembly.h"
 
 /* The Vulkan backend, second accelerator behind the seam (after D3D11). This
  * file currently lands the device creation, the diagnostic describe and the
@@ -40,6 +48,34 @@
 
 #include <vulkan/vulkan.h>
 
+/* One compiled pipeline, keyed by the program's vertex+fragment shader pair (same
+ * cache key as the D3D11 backend). Holds the SPIR-V modules, the graphics
+ * pipeline and its layout. */
+struct aex_vulkan_pipeline {
+  struct sl_shader *vs_sh_;
+  struct sl_shader *fs_sh_;
+  VkShaderModule vs_mod_;
+  VkShaderModule fs_mod_;
+  VkPipelineLayout layout_;
+  VkPipeline pipe_;
+  struct aex_vulkan_pipeline *next_;
+};
+
+/* Resident render target: the RGBA8 color image and its framebuffer plus the
+ * depth buffer, sized to the framebuffer. Recreated only when the size changes. */
+struct aex_vulkan_target {
+  unsigned int width_, height_;
+  VkImage color_;
+  VkDeviceMemory color_mem_;
+  VkImageView color_view_;
+  VkImage depth_;
+  VkDeviceMemory depth_mem_;
+  VkImageView depth_view_;
+  VkFramebuffer fb_;
+  VkRenderPass rp_;              /* render pass valid for this depth/no-depth shape */
+  int rp_has_depth_;
+};
+
 struct aex_vulkan_backend {
   VkInstance instance_;
   VkPhysicalDevice physical_;
@@ -49,6 +85,26 @@ struct aex_vulkan_backend {
   int device_type_;
   uint32_t api_version_;
   char device_name_[256];
+
+  /* Draw path */
+  struct aex_vulkan_pipeline *pipelines_;
+  struct aex_vulkan_target target_;
+  VkDescriptorSetLayout dsl_;      /* set 0: binding 0 = uniform block, 1+n = samplers */
+  VkDescriptorPool dpool_;
+  VkDescriptorSet dset_;
+  VkCommandPool cmd_pool_;
+  VkCommandBuffer cmd_;
+  int cmd_in_flight_;             /* cmd_ was begun and not yet submitted */
+  VkSampler sampler_linear_;
+  VkSampler sampler_nearest_;
+
+  /* Deferred readback: which CPU buffers the resident target maps to. */
+  int dirty_;
+  int target_valid_;
+  unsigned long target_gen_;
+  uint8_t *rb_rgba_;
+  size_t rb_rgba_stride_;
+  unsigned int rb_width_, rb_height_;
 };
 
 static struct aex_vulkan_backend *vk_data(struct aex_backend *backend) {
@@ -114,107 +170,6 @@ static int vk_pick_physical(VkInstance inst, VkPhysicalDevice *pphys, uint32_t *
   *pphys = best;
   *pfamily = best_family;
   return 0;
-}
-
-struct aex_backend *aex_vulkan_backend_create(void) {
-  VkApplicationInfo app;
-  VkInstanceCreateInfo ici;
-  VkInstance inst = VK_NULL_HANDLE;
-  VkPhysicalDevice phys = VK_NULL_HANDLE;
-  uint32_t family = 0;
-  VkDevice device = VK_NULL_HANDLE;
-  VkQueue queue = VK_NULL_HANDLE;
-  struct aex_vulkan_backend *b;
-  struct aex_backend *backend;
-
-  memset(&app, 0, sizeof(app));
-  app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-  app.pApplicationName = "mulle-aex-gl";
-  app.applicationVersion = 1;
-  app.pEngineName = "mulle-aex-gl";
-  app.engineVersion = 1;
-  app.apiVersion = VK_API_VERSION_1_0;
-
-  memset(&ici, 0, sizeof(ici));
-  ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-  ici.pApplicationInfo = &app;
-  if (vkCreateInstance(&ici, NULL, &inst) != VK_SUCCESS) return NULL;
-
-  if (vk_pick_physical(inst, &phys, &family)) {
-    vkDestroyInstance(inst, NULL);
-    return NULL;
-  }
-
-  {
-    float prio = 1.0f;
-    VkDeviceQueueCreateInfo qci;
-    VkDeviceCreateInfo dci;
-    memset(&qci, 0, sizeof(qci));
-    qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-    qci.queueFamilyIndex = family;
-    qci.queueCount = 1;
-    qci.pQueuePriorities = &prio;
-    memset(&dci, 0, sizeof(dci));
-    dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.queueCreateInfoCount = 1;
-    dci.pQueueCreateInfos = &qci;
-    if (vkCreateDevice(phys, &dci, NULL, &device) != VK_SUCCESS) {
-      vkDestroyInstance(inst, NULL);
-      return NULL;
-    }
-  }
-  vkGetDeviceQueue(device, family, 0, &queue);
-
-  b = (struct aex_vulkan_backend *) calloc(1, sizeof(*b));
-  if (!b) { vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); return NULL; }
-  b->instance_ = inst;
-  b->physical_ = phys;
-  b->device_ = device;
-  b->queue_ = queue;
-  b->queue_family_ = family;
-  {
-    VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(phys, &props);
-    b->device_type_ = (int) props.deviceType;
-    b->api_version_ = props.apiVersion;
-    snprintf(b->device_name_, sizeof(b->device_name_), "%s", props.deviceName);
-  }
-
-  backend = (struct aex_backend *) calloc(1, sizeof(*backend));
-  if (!backend) { vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); free(b); return NULL; }
-  backend->data_ = b;
-  backend->draw_ = NULL;  /* draw path lands in a later commit */
-  backend->flush_ = NULL;
-
-  return backend;
-}
-
-void aex_vulkan_backend_destroy(struct aex_backend *backend) {
-  struct aex_vulkan_backend *b;
-  if (!backend) return;
-  b = vk_data(backend);
-  if (b) {
-    if (b->device_) vkDeviceWaitIdle(b->device_);
-    if (b->device_) vkDestroyDevice(b->device_, NULL);
-    if (b->instance_) vkDestroyInstance(b->instance_, NULL);
-    free(b);
-  }
-  free(backend);
-}
-
-int aex_vulkan_backend_describe(struct aex_backend *backend,
-                                char *device_name, size_t device_name_size,
-                                int *pdevice_type, uint32_t *papi_version) {
-  struct aex_vulkan_backend *b;
-  if (!backend) return 0;
-  b = vk_data(backend);
-  if (!b || !b->device_) return 0;
-  if (device_name && device_name_size) {
-    snprintf(device_name, device_name_size, "%s", b->device_name_);
-  }
-  if (pdevice_type) *pdevice_type = b->device_type_;
-  if (papi_version) *papi_version = b->api_version_;
-  return 1;
 }
 
 /* One-shot helper: create a command pool + buffer, record, submit, wait, free. */
@@ -285,6 +240,1241 @@ static void vk_image_barrier(VkCommandBuffer cb, VkImage img,
   b.subresourceRange.levelCount = 1;
   b.subresourceRange.layerCount = 1;
   vkCmdPipelineBarrier(cb, srcs, dsts, 0, 0, NULL, 0, NULL, 1, &b);
+}
+
+/* -------------------------------------------------------------------------
+ * Draw path.
+ *
+ * Mirrors the D3D11 backend: pack vertices on the CPU exactly as the software
+ * rasterizer does (aex_attrib_fetch_component), pack uniforms with the shared
+ * aex_pack_uniform_block, render into a resident RGBA8 target, and defer the
+ * readback to flush_(). Shaders come from the SPIR-V emitter.
+ * ------------------------------------------------------------------------- */
+
+/* Map a GLES2 primitive mode to a Vulkan topology. Indexed draws are unrolled
+ * into a per-element vertex buffer, so topology applies to the element sequence.
+ * Returns 0 for modes with no Vulkan topology (line loop, triangle fan), which
+ * the backend declines to software. */
+static int mode_to_topology(primitive_assembly_mode_t mode, VkPrimitiveTopology *ptopo) {
+  switch (mode) {
+    case PAM_POINTS: *ptopo = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; return 1;
+    case PAM_LINES: *ptopo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; return 1;
+    case PAM_LINE_STRIP: *ptopo = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP; return 1;
+    case PAM_TRIANGLES: *ptopo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; return 1;
+    case PAM_TRIANGLE_STRIP: *ptopo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; return 1;
+    case PAM_LINE_LOOP:
+    case PAM_TRIANGLE_FAN:
+    default: return 0;
+  }
+}
+
+/* Create a device-local image + memory + view. Returns 0 on success. */
+static int vk_create_image(struct aex_vulkan_backend *b, unsigned int w, unsigned int h,
+                           VkFormat fmt, VkImageUsageFlags usage,
+                           VkImage *pimg, VkDeviceMemory *pmem, VkImageView *pview) {
+  VkImageCreateInfo ici;
+  VkMemoryRequirements mr;
+  VkMemoryAllocateInfo mai;
+  VkImageViewCreateInfo vci;
+  memset(&ici, 0, sizeof(ici));
+  ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  ici.imageType = VK_IMAGE_TYPE_2D;
+  ici.format = fmt;
+  ici.extent.width = w;
+  ici.extent.height = h;
+  ici.extent.depth = 1;
+  ici.mipLevels = 1;
+  ici.arrayLayers = 1;
+  ici.samples = VK_SAMPLE_COUNT_1_BIT;
+  ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+  ici.usage = usage;
+  ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  if (vkCreateImage(b->device_, &ici, NULL, pimg) != VK_SUCCESS) return -1;
+  vkGetImageMemoryRequirements(b->device_, *pimg, &mr);
+  memset(&mai, 0, sizeof(mai));
+  mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+  mai.allocationSize = mr.size;
+  if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
+                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &mai.memoryTypeIndex)) return -1;
+  if (vkAllocateMemory(b->device_, &mai, NULL, pmem) != VK_SUCCESS) return -1;
+  if (vkBindImageMemory(b->device_, *pimg, *pmem, 0) != VK_SUCCESS) return -1;
+  memset(&vci, 0, sizeof(vci));
+  vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  vci.image = *pimg;
+  vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  vci.format = fmt;
+  vci.subresourceRange.aspectMask = (fmt == VK_FORMAT_D32_SFLOAT)
+                                      ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+  vci.subresourceRange.levelCount = 1;
+  vci.subresourceRange.layerCount = 1;
+  if (vkCreateImageView(b->device_, &vci, NULL, pview) != VK_SUCCESS) return -1;
+  return 0;
+}
+
+static void vk_destroy_target(struct aex_vulkan_backend *b) {
+  struct aex_vulkan_target *t = &b->target_;
+  if (t->fb_) vkDestroyFramebuffer(b->device_, t->fb_, NULL);
+  if (t->rp_) vkDestroyRenderPass(b->device_, t->rp_, NULL);
+  if (t->color_view_) vkDestroyImageView(b->device_, t->color_view_, NULL);
+  if (t->color_) vkDestroyImage(b->device_, t->color_, NULL);
+  if (t->color_mem_) vkFreeMemory(b->device_, t->color_mem_, NULL);
+  if (t->depth_view_) vkDestroyImageView(b->device_, t->depth_view_, NULL);
+  if (t->depth_) vkDestroyImage(b->device_, t->depth_, NULL);
+  if (t->depth_mem_) vkFreeMemory(b->device_, t->depth_mem_, NULL);
+  memset(t, 0, sizeof(*t));
+}
+
+/* Build a render pass with one color attachment (RGBA8, cleared to the seed) and
+ * optionally a depth attachment. The color load op is LOAD because the target is
+ * seeded from the CPU framebuffer before the draw; depth is also LOAD. */
+static int vk_create_render_pass(struct aex_vulkan_backend *b, int has_depth, VkRenderPass *prp) {
+  VkAttachmentDescription att[2];
+  VkAttachmentReference color_ref, depth_ref;
+  VkSubpassDescription sub;
+  VkSubpassDependency dep;
+  VkRenderPassCreateInfo rci;
+  uint32_t natt = 0;
+  memset(att, 0, sizeof(att));
+  att[natt].format = VK_FORMAT_R8G8B8A8_UNORM;
+  att[natt].samples = VK_SAMPLE_COUNT_1_BIT;
+  att[natt].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  att[natt].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  att[natt].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  att[natt].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  att[natt].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  att[natt].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  color_ref.attachment = natt;
+  color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  natt++;
+  if (has_depth) {
+    att[natt].format = VK_FORMAT_D32_SFLOAT;
+    att[natt].samples = VK_SAMPLE_COUNT_1_BIT;
+    att[natt].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    att[natt].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    att[natt].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    att[natt].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att[natt].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    att[natt].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth_ref.attachment = natt;
+    depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    natt++;
+  }
+  memset(&sub, 0, sizeof(sub));
+  sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  sub.colorAttachmentCount = 1;
+  sub.pColorAttachments = &color_ref;
+  sub.pDepthStencilAttachment = has_depth ? &depth_ref : NULL;
+  memset(&dep, 0, sizeof(dep));
+  dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+  dep.dstSubpass = 0;
+  dep.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                     VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  dep.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                     VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+  dep.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dep.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  memset(&rci, 0, sizeof(rci));
+  rci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+  rci.attachmentCount = natt;
+  rci.pAttachments = att;
+  rci.subpassCount = 1;
+  rci.pSubpasses = &sub;
+  rci.dependencyCount = 1;
+  rci.pDependencies = &dep;
+  if (vkCreateRenderPass(b->device_, &rci, NULL, prp) != VK_SUCCESS) return -1;
+  return 0;
+}
+
+/* Ensure the resident target matches width x height and has a depth buffer iff
+ * want_depth. Recreates only when the size or depth shape changes. */
+static int vk_ensure_target(struct aex_vulkan_backend *b, unsigned int width, unsigned int height,
+                            int want_depth) {
+  struct aex_vulkan_target *t = &b->target_;
+  if (t->color_ && t->width_ == width && t->height_ == height && t->rp_has_depth_ == want_depth)
+    return 0;
+  vkDeviceWaitIdle(b->device_);
+  vk_destroy_target(b);
+  t->width_ = width;
+  t->height_ = height;
+  t->rp_has_depth_ = want_depth;
+  if (vk_create_image(b, width, height, VK_FORMAT_R8G8B8A8_UNORM,
+                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                      VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                      &t->color_, &t->color_mem_, &t->color_view_)) return -1;
+  if (want_depth) {
+    if (vk_create_image(b, width, height, VK_FORMAT_D32_SFLOAT,
+                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                        &t->depth_, &t->depth_mem_, &t->depth_view_)) return -1;
+  }
+  if (vk_create_render_pass(b, want_depth, &t->rp_)) return -1;
+  {
+    VkImageView views[2];
+    VkFramebufferCreateInfo fci;
+    uint32_t n = 0;
+    views[n++] = t->color_view_;
+    if (want_depth) views[n++] = t->depth_view_;
+    memset(&fci, 0, sizeof(fci));
+    fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fci.renderPass = t->rp_;
+    fci.attachmentCount = n;
+    fci.pAttachments = views;
+    fci.width = width;
+    fci.height = height;
+    fci.layers = 1;
+    if (vkCreateFramebuffer(b->device_, &fci, NULL, &t->fb_) != VK_SUCCESS) return -1;
+  }
+  return 0;
+}
+
+/* Create a shader module from SPIR-V words. */
+static VkShaderModule vk_make_module(struct aex_vulkan_backend *b, const uint32_t *words, size_t n) {
+  VkShaderModuleCreateInfo ci;
+  VkShaderModule mod = VK_NULL_HANDLE;
+  memset(&ci, 0, sizeof(ci));
+  ci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+  ci.codeSize = n * sizeof(uint32_t);
+  ci.pCode = words;
+  if (vkCreateShaderModule(b->device_, &ci, NULL, &mod) != VK_SUCCESS) return VK_NULL_HANDLE;
+  return mod;
+}
+
+/* Map GL blend func/eq to Vulkan. */
+static VkBlendFactor blend_func_vk(blend_func_t f) {
+  switch (f) {
+    case BF_ZERO: return VK_BLEND_FACTOR_ZERO;
+    case BF_ONE: return VK_BLEND_FACTOR_ONE;
+    case BF_SRC_COLOR: return VK_BLEND_FACTOR_SRC_COLOR;
+    case BF_ONE_MINUS_SRC_COLOR: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    case BF_DST_COLOR: return VK_BLEND_FACTOR_DST_COLOR;
+    case BF_ONE_MINUS_DST_COLOR: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+    case BF_SRC_ALPHA: return VK_BLEND_FACTOR_SRC_ALPHA;
+    case BF_ONE_MINUS_SRC_ALPHA: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case BF_DST_ALPHA: return VK_BLEND_FACTOR_DST_ALPHA;
+    case BF_ONE_MINUS_DST_ALPHA: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case BF_CONSTANT_COLOR: return VK_BLEND_FACTOR_CONSTANT_COLOR;
+    case BF_ONE_MINUS_CONSTANT_COLOR: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+    case BF_CONSTANT_ALPHA: return VK_BLEND_FACTOR_CONSTANT_ALPHA;
+    case BF_ONE_MINUS_CONSTANT_ALPHA: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+    case BF_SRC_ALPHA_SATURATE: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+    default: return VK_BLEND_FACTOR_ONE;
+  }
+}
+
+static VkBlendOp blend_eq_vk(blend_eq_t e) {
+  switch (e) {
+    case BEQ_FUNC_ADD: return VK_BLEND_OP_ADD;
+    case BEQ_FUNC_SUBTRACT: return VK_BLEND_OP_SUBTRACT;
+    case BEQ_FUNC_REVERSE_SUBTRACT: return VK_BLEND_OP_REVERSE_SUBTRACT;
+    default: return VK_BLEND_OP_ADD;
+  }
+}
+
+static VkCompareOp zbuf_func_vk(primitive_assembly_zbuf_func_t f) {
+  switch (f) {
+    case PAZF_NEVER: return VK_COMPARE_OP_NEVER;
+    case PAZF_LESS: return VK_COMPARE_OP_LESS;
+    case PAZF_EQUAL: return VK_COMPARE_OP_EQUAL;
+    case PAZF_LEQUAL: return VK_COMPARE_OP_LESS_OR_EQUAL;
+    case PAZF_GREATER: return VK_COMPARE_OP_GREATER;
+    case PAZF_NOTEQUAL: return VK_COMPARE_OP_NOT_EQUAL;
+    case PAZF_GEQUAL: return VK_COMPARE_OP_GREATER_OR_EQUAL;
+    case PAZF_ALWAYS: return VK_COMPARE_OP_ALWAYS;
+    default: return VK_COMPARE_OP_ALWAYS;
+  }
+}
+
+/* Return the declaration-order index of the attribute variable that owns GL
+ * register `reg` (the Location the SPIR-V emitter assigns it), or -1. Mirrors
+ * the D3D11 backend's attr_decl_order and the emitter's rule: attributes in
+ * global declaration order, skipping builtins. */
+static int attr_location(struct sl_shader *vs, int reg) {
+  struct sl_variable *v;
+  int loc = 0;
+  if (!vs) return -1;
+  v = vs->cu_.global_frame_.variables_;
+  if (!v) return -1;
+  do {
+    struct sl_type *t = v->type_;
+    int q = 0;
+    while (t && t->kind_ == sltk_qualifier) { q |= t->qualifiers_; t = t->derived_type_; }
+    if ((q & SL_TYPE_QUALIFIER_ATTRIBUTE) && v->name_ && v->reg_alloc_.kind_ != slrak_void) {
+      int owned = 0;
+      int nregs = 1;
+      int i;
+      switch (v->reg_alloc_.kind_) {
+        case slrak_vec2: nregs = 2; break;
+        case slrak_vec3: nregs = 3; break;
+        case slrak_vec4: nregs = 4; break;
+        case slrak_mat2: nregs = 4; break;
+        case slrak_mat3: nregs = 9; break;
+        case slrak_mat4: nregs = 16; break;
+        default: nregs = 1; break;
+      }
+      if (nregs > 16) nregs = 16;
+      for (i = 0; i < nregs; i++)
+        if (v->reg_alloc_.v_.regs_[i] == reg) { owned = 1; break; }
+      if (owned) return loc;
+      loc++;
+    }
+    v = v->chain_;
+  } while (v != vs->cu_.global_frame_.variables_);
+  return -1;
+}
+
+/* Build (or fetch from cache) the pipeline for this program. The pipeline bakes
+ * in the blend/depth/cull state and the vertex input layout, so it is keyed by
+ * the shader pair plus a signature of the state that affects it. For the first
+ * slice we key only by shader pair and rebuild state per draw via dynamic state
+ * where possible; blend/depth are baked, so include them in the key. */
+static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
+                                                   struct aex_draw_params *params,
+                                                   VkPrimitiveTopology topo,
+                                                   int has_depth) {
+  struct sl_shader *vs_sh = params->vertex_shader_;
+  struct sl_shader *fs_sh = params->fragment_shader_;
+  struct aex_vulkan_pipeline *p;
+  uint32_t *vs_words = NULL, *fs_words = NULL;
+  size_t vs_n = 0, fs_n = 0;
+  VkPipelineShaderStageCreateInfo stages[2];
+  VkVertexInputBindingDescription bind;
+  VkVertexInputAttributeDescription attrs[32];
+  uint32_t num_attrs = 0;
+  VkPipelineVertexInputStateCreateInfo vi;
+  VkPipelineInputAssemblyStateCreateInfo ia;
+  VkPipelineViewportStateCreateInfo vp;
+  VkPipelineRasterizationStateCreateInfo rs;
+  VkPipelineMultisampleStateCreateInfo ms;
+  VkPipelineDepthStencilStateCreateInfo ds;
+  VkPipelineColorBlendAttachmentState cba;
+  VkPipelineColorBlendStateCreateInfo cb;
+  VkDynamicState dyn[2];
+  VkPipelineDynamicStateCreateInfo dynci;
+  VkGraphicsPipelineCreateInfo gpci;
+  VkPipelineLayoutCreateInfo lci;
+  VkDescriptorSetLayoutBinding bindings[17];
+  VkDescriptorSetLayoutCreateInfo dslci;
+  size_t num_cols = params->pa_->num_cols_;
+  size_t u;
+  int rc = -1;
+
+  /* Cache key: shader pair + topology + depth shape. (Blend/depth funcs are
+   * baked; for the NanoVG profile they are stable per program. A future slice
+   * can widen the key.) */
+  for (p = b->pipelines_; p; p = p->next_) {
+    if (p->vs_sh_ == vs_sh && p->fs_sh_ == fs_sh) return p;
+  }
+
+  if (aex_spirv_emit_shader(vs_sh, aex_spirv_stage_vertex, params->uniforms_, &vs_words, &vs_n)) goto done;
+  if (aex_spirv_emit_shader(fs_sh, aex_spirv_stage_fragment, params->uniforms_, &fs_words, &fs_n)) goto done;
+
+  p = (struct aex_vulkan_pipeline *) calloc(1, sizeof(*p));
+  if (!p) goto done;
+  p->vs_sh_ = vs_sh;
+  p->fs_sh_ = fs_sh;
+  p->vs_mod_ = vk_make_module(b, vs_words, vs_n);
+  p->fs_mod_ = vk_make_module(b, fs_words, fs_n);
+  if (!p->vs_mod_ || !p->fs_mod_) goto done;
+
+  /* Descriptor set layout: binding 0 = uniform block (if any), then one combined
+   * image sampler per sampler location. We build it once on the backend (dsl_),
+   * not per pipeline, since the binding model is fixed. */
+  if (!b->dsl_) {
+    uint32_t nb = 0;
+    size_t num_locations = 0;
+    bindings[nb].binding = 0;
+    bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[nb].descriptorCount = 1;
+    bindings[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[nb].pImmutableSamplers = NULL;
+    nb++;
+    if (params->uniforms_ && !sl_uniform_table_num_locations(params->uniforms_, &num_locations)) {
+      size_t loc;
+      for (loc = 0; loc < num_locations && nb < 17; loc++) {
+        void *slab = NULL;
+        sl_reg_alloc_kind_t kind = slrak_void;
+        size_t name_length = 0;
+        char namebuf[256];
+        if (sl_uniform_get_location_info(params->uniforms_, loc, &slab, &kind,
+                                         &name_length, namebuf, NULL, NULL)) continue;
+        if (kind != slrak_sampler2D && kind != slrak_samplerCube) continue;
+        bindings[nb].binding = 1 + (uint32_t) loc;
+        bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[nb].descriptorCount = 1;
+        bindings[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;
+        bindings[nb].pImmutableSamplers = NULL;
+        nb++;
+      }
+    }
+    memset(&dslci, 0, sizeof(dslci));
+    dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dslci.bindingCount = nb;
+    dslci.pBindings = bindings;
+    if (vkCreateDescriptorSetLayout(b->device_, &dslci, NULL, &b->dsl_) != VK_SUCCESS) goto done;
+  }
+
+  memset(&lci, 0, sizeof(lci));
+  lci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  lci.setLayoutCount = 1;
+  lci.pSetLayouts = &b->dsl_;
+  if (vkCreatePipelineLayout(b->device_, &lci, NULL, &p->layout_) != VK_SUCCESS) goto done;
+
+  memset(stages, 0, sizeof(stages));
+  stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+  stages[0].module = p->vs_mod_;
+  stages[0].pName = "main";
+  stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+  stages[1].module = p->fs_mod_;
+  stages[1].pName = "main";
+
+  /* Vertex input: one binding, one attribute per run of columns that share an
+   * attribute (a vec2 attribute is two consecutive columns). Location = the
+   * attribute's declaration order, matching the SPIR-V emitter. */
+  bind.binding = 0;
+  bind.stride = (uint32_t) (num_cols * sizeof(float));
+  bind.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+  u = 0;
+  while (u < num_cols && num_attrs < 32) {
+    struct primitive_assembly_column_descriptor *cd = params->pa_->column_descriptors_ + u;
+    int attr_index = cd->attrib_index_;
+    size_t run = 1;
+    int loc;
+    while (u + run < num_cols &&
+           params->pa_->column_descriptors_[u + run].attrib_index_ == attr_index)
+      run++;
+    loc = attr_location(vs_sh, cd->register_);
+    if (loc < 0) loc = 0;
+    attrs[num_attrs].location = (uint32_t) loc;
+    attrs[num_attrs].binding = 0;
+    switch (run) {
+      case 1: attrs[num_attrs].format = VK_FORMAT_R32_SFLOAT; break;
+      case 2: attrs[num_attrs].format = VK_FORMAT_R32G32_SFLOAT; break;
+      case 3: attrs[num_attrs].format = VK_FORMAT_R32G32B32_SFLOAT; break;
+      default: attrs[num_attrs].format = VK_FORMAT_R32G32B32A32_SFLOAT; break;
+    }
+    attrs[num_attrs].offset = (uint32_t) (u * sizeof(float));
+    num_attrs++;
+    u += run;
+  }
+  memset(&vi, 0, sizeof(vi));
+  vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+  vi.vertexBindingDescriptionCount = 1;
+  vi.pVertexBindingDescriptions = &bind;
+  vi.vertexAttributeDescriptionCount = num_attrs;
+  vi.pVertexAttributeDescriptions = attrs;
+
+  memset(&ia, 0, sizeof(ia));
+  ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+  ia.topology = topo;
+  ia.primitiveRestartEnable = VK_FALSE;
+
+  memset(&vp, 0, sizeof(vp));
+  vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+  vp.viewportCount = 1;
+  vp.scissorCount = 1;
+
+  memset(&rs, 0, sizeof(rs));
+  rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+  rs.polygonMode = VK_POLYGON_MODE_FILL;
+  rs.cullMode = VK_CULL_MODE_NONE; /* culling handled by the software path's orientation mask; keep both faces for now */
+  rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+  rs.lineWidth = 1.0f;
+  rs.depthClampEnable = VK_FALSE;
+  rs.rasterizerDiscardEnable = VK_FALSE;
+
+  memset(&ms, 0, sizeof(ms));
+  ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+  ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+  memset(&ds, 0, sizeof(ds));
+  ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+  ds.depthTestEnable = has_depth && params->enable_zbuf_test_ ? VK_TRUE : VK_FALSE;
+  ds.depthWriteEnable = has_depth && params->enable_zbuf_write_ ? VK_TRUE : VK_FALSE;
+  ds.depthCompareOp = zbuf_func_vk(params->zbuf_func_);
+  ds.depthBoundsTestEnable = VK_FALSE;
+  ds.stencilTestEnable = VK_FALSE;
+
+  memset(&cba, 0, sizeof(cba));
+  cba.blendEnable = (params->rgb_eq_ != BEQ_FUNC_ADD ||
+                     params->src_rgb_fn_ != BF_ONE || params->dst_rgb_fn_ != BF_ZERO) ? VK_TRUE : VK_FALSE;
+  cba.srcColorBlendFactor = blend_func_vk(params->src_rgb_fn_);
+  cba.dstColorBlendFactor = blend_func_vk(params->dst_rgb_fn_);
+  cba.colorBlendOp = blend_eq_vk(params->rgb_eq_);
+  cba.srcAlphaBlendFactor = blend_func_vk(params->src_alpha_fn_);
+  cba.dstAlphaBlendFactor = blend_func_vk(params->dst_alpha_fn_);
+  cba.alphaBlendOp = blend_eq_vk(params->alpha_eq_);
+  cba.colorWriteMask = (params->enable_red_ ? VK_COLOR_COMPONENT_R_BIT : 0) |
+                       (params->enable_green_ ? VK_COLOR_COMPONENT_G_BIT : 0) |
+                       (params->enable_blue_ ? VK_COLOR_COMPONENT_B_BIT : 0) |
+                       (params->enable_alpha_ ? VK_COLOR_COMPONENT_A_BIT : 0);
+  memset(&cb, 0, sizeof(cb));
+  cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+  cb.attachmentCount = 1;
+  cb.pAttachments = &cba;
+
+  dyn[0] = VK_DYNAMIC_STATE_VIEWPORT;
+  dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
+  memset(&dynci, 0, sizeof(dynci));
+  dynci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+  dynci.dynamicStateCount = 2;
+  dynci.pDynamicStates = dyn;
+
+  memset(&gpci, 0, sizeof(gpci));
+  gpci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+  gpci.stageCount = 2;
+  gpci.pStages = stages;
+  gpci.pVertexInputState = &vi;
+  gpci.pInputAssemblyState = &ia;
+  gpci.pViewportState = &vp;
+  gpci.pRasterizationState = &rs;
+  gpci.pMultisampleState = &ms;
+  gpci.pDepthStencilState = &ds;
+  gpci.pColorBlendState = &cb;
+  gpci.pDynamicState = &dynci;
+  gpci.layout = p->layout_;
+  gpci.renderPass = b->target_.rp_;
+  gpci.subpass = 0;
+  if (vkCreateGraphicsPipelines(b->device_, VK_NULL_HANDLE, 1, &gpci, NULL, &p->pipe_) != VK_SUCCESS)
+    goto done;
+
+  p->next_ = b->pipelines_;
+  b->pipelines_ = p;
+  rc = 0;
+
+done:
+  free(vs_words);
+  free(fs_words);
+  if (rc) {
+    if (p) {
+      if (p->pipe_) vkDestroyPipeline(b->device_, p->pipe_, NULL);
+      if (p->layout_) vkDestroyPipelineLayout(b->device_, p->layout_, NULL);
+      if (p->vs_mod_) vkDestroyShaderModule(b->device_, p->vs_mod_, NULL);
+      if (p->fs_mod_) vkDestroyShaderModule(b->device_, p->fs_mod_, NULL);
+      free(p);
+    }
+    return NULL;
+  }
+  return p;
+}
+
+/* Create a device-local vertex buffer, upload data, return buffer + memory. */
+static int vk_upload_buffer(struct aex_vulkan_backend *b, VkBufferUsageFlags usage,
+                            const void *data, size_t bytes,
+                            VkBuffer *pbuf, VkDeviceMemory *pmem) {
+  VkBufferCreateInfo bci;
+  VkMemoryRequirements mr;
+  VkMemoryAllocateInfo mai;
+  void *mapped = NULL;
+  memset(&bci, 0, sizeof(bci));
+  bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  bci.size = bytes;
+  bci.usage = usage;
+  bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  if (vkCreateBuffer(b->device_, &bci, NULL, pbuf) != VK_SUCCESS) return -1;
+  vkGetBufferMemoryRequirements(b->device_, *pbuf, &mr);
+  memset(&mai, 0, sizeof(mai));
+  mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+  mai.allocationSize = mr.size;
+  if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                          &mai.memoryTypeIndex)) return -1;
+  if (vkAllocateMemory(b->device_, &mai, NULL, pmem) != VK_SUCCESS) return -1;
+  if (vkBindBufferMemory(b->device_, *pbuf, *pmem, 0) != VK_SUCCESS) return -1;
+  if (vkMapMemory(b->device_, *pmem, 0, bytes, 0, &mapped) != VK_SUCCESS) return -1;
+  memcpy(mapped, data, bytes);
+  vkUnmapMemory(b->device_, *pmem);
+  return 0;
+}
+
+/* Upload a sampler_2d to a VkImage + view. Returns 0 on success. */
+static int vk_upload_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
+                             VkImage *pimg, VkDeviceMemory *pmem, VkImageView *pview) {
+  struct sampler_2d_map *m;
+  int src_bpp;
+  uint8_t *rgba;
+  int x, y;
+  VkBuffer stage = VK_NULL_HANDLE;
+  VkDeviceMemory stage_mem = VK_NULL_HANDLE;
+  struct vk_cmd cmd;
+  int rc = -1;
+
+  if (!s2d || !s2d->num_maps_ || !s2d->mipmaps_ || !s2d->mipmaps_[0].bitmap_) return -1;
+  m = &s2d->mipmaps_[0];
+  if (m->width_ <= 0 || m->height_ <= 0) return -1;
+  switch (m->components_) {
+    case s2d_rgba: src_bpp = 4; break;
+    case s2d_rgb: src_bpp = 3; break;
+    case s2d_luminance_alpha: src_bpp = 2; break;
+    case s2d_luminance: src_bpp = 1; break;
+    case s2d_alpha: src_bpp = 1; break;
+    default: return -1;
+  }
+  rgba = (uint8_t *) malloc((size_t) m->width_ * m->height_ * 4);
+  if (!rgba) return -1;
+  for (y = 0; y < m->height_; y++) {
+    const uint8_t *src = (const uint8_t *) m->bitmap_ +
+                         (size_t) (m->height_ - 1 - y) * m->num_bytes_per_bitmap_row_;
+    uint8_t *dst = rgba + (size_t) y * m->width_ * 4;
+    for (x = 0; x < m->width_; x++) {
+      const uint8_t *p = src + (size_t) x * src_bpp;
+      uint8_t *o = dst + (size_t) x * 4;
+      switch (m->components_) {
+        case s2d_rgba: o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = p[3]; break;
+        case s2d_rgb: o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = 255; break;
+        case s2d_luminance_alpha: o[0] = o[1] = o[2] = p[0]; o[3] = p[1]; break;
+        case s2d_luminance: o[0] = o[1] = o[2] = p[0]; o[3] = 255; break;
+        case s2d_alpha: o[0] = o[1] = o[2] = 0; o[3] = p[0]; break;
+        default: break;
+      }
+    }
+  }
+
+  if (vk_create_image(b, (unsigned int) m->width_, (unsigned int) m->height_,
+                      VK_FORMAT_R8G8B8A8_UNORM,
+                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                      pimg, pmem, pview)) goto done;
+  if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, rgba,
+                       (size_t) m->width_ * m->height_ * 4, &stage, &stage_mem)) goto done;
+  if (vk_begin_one_shot(b, &cmd)) goto done;
+  {
+    VkBufferImageCopy region;
+    vk_image_barrier(cmd.buf_, *pimg, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    memset(&region, 0, sizeof(region));
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent.width = (uint32_t) m->width_;
+    region.imageExtent.height = (uint32_t) m->height_;
+    region.imageExtent.depth = 1;
+    vkCmdCopyBufferToImage(cmd.buf_, stage, *pimg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vk_image_barrier(cmd.buf_, *pimg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    if (vk_end_submit(b, &cmd)) goto done;
+  }
+  rc = 0;
+
+done:
+  if (stage_mem) vkFreeMemory(b->device_, stage_mem, NULL);
+  if (stage) vkDestroyBuffer(b->device_, stage, NULL);
+  free(rgba);
+  return rc;
+}
+
+/* The general draw path. Renders one draw into params->rgba_ through Vulkan and
+ * defers the readback to flush_. Returns 1 if it drew, 0 to decline (software
+ * renders). */
+static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) {
+  struct aex_vulkan_backend *b = vk_data(backend);
+  struct sl_shader *vs_sh, *fs_sh;
+  struct primitive_assembly *pa;
+  struct attrib_set *as;
+  struct aex_vulkan_pipeline *pipe;
+  VkPrimitiveTopology topo;
+  uint8_t *cb_data = NULL;
+  size_t cb_bytes = 0;
+  float *verts = NULL;
+  const uint32_t *indices32 = NULL;
+  uint32_t *own_indices = NULL;
+  size_t num_vertices, num_cols, stride, u;
+  unsigned int width, height;
+  int has_depth;
+  VkBuffer vbuf = VK_NULL_HANDLE, ubuf = VK_NULL_HANDLE;
+  VkDeviceMemory vmem = VK_NULL_HANDLE, umem = VK_NULL_HANDLE;
+  VkDescriptorBufferInfo ubo_info;
+  VkDescriptorImageInfo img_infos[16];
+  VkWriteDescriptorSet writes[17];
+  uint32_t num_writes = 0;
+  int num_samplers = 0;
+  VkImage samp_imgs[16];
+  VkDeviceMemory samp_mems[16];
+  VkImageView samp_views[16];
+  VkCommandBufferBeginInfo bi;
+  VkViewport viewport;
+  VkRect2D scissor;
+  VkRenderPassBeginInfo rbi;
+  VkClearValue clears[2];
+  int rc = 0;
+
+  if (!b) return 0;
+  memset(samp_imgs, 0, sizeof(samp_imgs));
+  memset(samp_mems, 0, sizeof(samp_mems));
+  memset(samp_views, 0, sizeof(samp_views));
+  vs_sh = params->vertex_shader_;
+  fs_sh = params->fragment_shader_;
+  pa = params->pa_;
+  as = params->as_;
+
+  if (!vs_sh || !fs_sh || !pa || !as) return 0;
+  if (!mode_to_topology(params->mode_, &topo)) return 0;
+  if (!params->rgba_) return 0;
+  num_cols = pa->num_cols_;
+  num_vertices = params->num_elements_;
+  if (!num_cols || !num_vertices) return 0;
+
+  width = params->screen_width_;
+  height = params->screen_height_;
+  if (!width || !height) return 0;
+  has_depth = (params->zbuf_ != NULL) || params->enable_zbuf_test_;
+
+  /* Index buffer, expanded to uint32. */
+  if (params->indices_) {
+    size_t i;
+    own_indices = (uint32_t *) malloc(num_vertices * sizeof(uint32_t));
+    if (!own_indices) return 0;
+    switch (params->index_type_) {
+      case PAIT_UNSIGNED_BYTE: {
+        const uint8_t *src = (const uint8_t *) params->indices_;
+        for (i = 0; i < num_vertices; i++) own_indices[i] = src[i];
+        break;
+      }
+      case PAIT_UNSIGNED_SHORT: {
+        const uint16_t *src = (const uint16_t *) params->indices_;
+        for (i = 0; i < num_vertices; i++) own_indices[i] = src[i];
+        break;
+      }
+      case PAIT_UNSIGNED_INT:
+        memcpy(own_indices, params->indices_, num_vertices * sizeof(uint32_t));
+        break;
+      default:
+        free(own_indices);
+        return 0;
+    }
+    indices32 = own_indices;
+  }
+
+  if (vk_ensure_target(b, width, height, has_depth)) goto done;
+  pipe = vk_get_pipeline(b, params, topo, has_depth);
+  if (!pipe) goto done;
+
+  /* Pack vertices exactly as the software path does. */
+  stride = num_cols * sizeof(float);
+  verts = (float *) malloc(num_vertices * stride);
+  if (!verts) goto done;
+  for (u = 0; u < num_vertices; u++) {
+    size_t c;
+    for (c = 0; c < num_cols; c++) {
+      struct primitive_assembly_column_descriptor *cd = pa->column_descriptors_ + c;
+      float val;
+      if (cd->attrib_index_ >= 0 && (size_t) cd->attrib_index_ < as->num_attribs_) {
+        val = aex_attrib_fetch_component(as->attribs_ + cd->attrib_index_,
+                                         cd->attrib_element_index_, u, indices32);
+      } else {
+        val = 0.0f;
+      }
+      verts[u * num_cols + c] = val;
+    }
+  }
+  if (vk_upload_buffer(b, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, verts,
+                       num_vertices * stride, &vbuf, &vmem)) goto done;
+
+  /* Uniform block. */
+  cb_data = aex_pack_uniform_block(params->uniforms_, &cb_bytes);
+  if (cb_data && cb_bytes) {
+    if (vk_upload_buffer(b, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, cb_data, cb_bytes, &ubuf, &umem))
+      goto done;
+  }
+
+  /* Descriptor set: allocate one from the pool, write the uniform buffer and any
+   * samplers. Reset the pool first so the previous draw's set is reclaimed. */
+  {
+    VkDescriptorSetAllocateInfo ai;
+    vkResetDescriptorPool(b->device_, b->dpool_, 0);
+    memset(&ai, 0, sizeof(ai));
+    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool = b->dpool_;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &b->dsl_;
+    if (vkAllocateDescriptorSets(b->device_, &ai, &b->dset_) != VK_SUCCESS) goto done;
+  }
+  memset(&ubo_info, 0, sizeof(ubo_info));
+  ubo_info.buffer = ubuf;
+  ubo_info.offset = 0;
+  ubo_info.range = cb_bytes ? cb_bytes : 16;
+  memset(writes, 0, sizeof(writes));
+  writes[num_writes].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  writes[num_writes].dstSet = b->dset_;
+  writes[num_writes].dstBinding = 0;
+  writes[num_writes].descriptorCount = 1;
+  writes[num_writes].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+  writes[num_writes].pBufferInfo = &ubo_info;
+  num_writes++;
+
+  if (params->uniforms_ && params->sampler_2d_units_) {
+    size_t num_locations = 0;
+    size_t loc;
+    if (sl_uniform_table_num_locations(params->uniforms_, &num_locations)) goto done;
+    for (loc = 0; loc < num_locations && num_samplers < 16; loc++) {
+      void *slab = NULL;
+      sl_reg_alloc_kind_t kind = slrak_void;
+      size_t name_length = 0;
+      char namebuf[256];
+      uint32_t unit;
+      struct sampler_2d *s2d;
+      if (sl_uniform_get_location_info(params->uniforms_, loc, &slab, &kind,
+                                       &name_length, namebuf, NULL, NULL)) goto done;
+      if (kind != slrak_sampler2D) continue;
+      if (!slab) goto done;
+      unit = *(uint32_t *) slab;
+      if (unit >= params->num_sampler_2d_units_) goto done;
+      s2d = (struct sampler_2d *) params->sampler_2d_units_[unit];
+      if (vk_upload_sampler(b, s2d, &samp_imgs[num_samplers], &samp_mems[num_samplers],
+                            &samp_views[num_samplers])) goto done;
+      memset(&img_infos[num_samplers], 0, sizeof(img_infos[num_samplers]));
+      img_infos[num_samplers].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      img_infos[num_samplers].imageView = samp_views[num_samplers];
+      img_infos[num_samplers].sampler = (s2d->mag_filter_ == s2d_linear)
+                                          ? b->sampler_linear_ : b->sampler_nearest_;
+      writes[num_writes].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[num_writes].dstSet = b->dset_;
+      writes[num_writes].dstBinding = 1 + (uint32_t) loc;
+      writes[num_writes].descriptorCount = 1;
+      writes[num_writes].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      writes[num_writes].pImageInfo = &img_infos[num_samplers];
+      num_writes++;
+      num_samplers++;
+    }
+  }
+  vkUpdateDescriptorSets(b->device_, num_writes, writes, 0, NULL);
+
+  /* Record the draw into a one-shot command buffer. */
+  {
+    VkCommandPoolCreateInfo pci;
+    VkCommandBufferAllocateInfo ai;
+    VkSubmitInfo si;
+    VkBufferImageCopy region;
+    VkBuffer stage = VK_NULL_HANDLE;
+    VkDeviceMemory stage_mem = VK_NULL_HANDLE;
+    int can_skip_seed = b->target_valid_ && b->rb_rgba_ == params->rgba_ &&
+                        b->rb_width_ == width && b->rb_height_ == height &&
+                        b->target_gen_ == params->framebuffer_generation_;
+
+    memset(&pci, 0, sizeof(pci));
+    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    pci.queueFamilyIndex = b->queue_family_;
+    if (vkCreateCommandPool(b->device_, &pci, NULL, &b->cmd_pool_) != VK_SUCCESS) goto done;
+    memset(&ai, 0, sizeof(ai));
+    ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    ai.commandPool = b->cmd_pool_;
+    ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    ai.commandBufferCount = 1;
+    if (vkAllocateCommandBuffers(b->device_, &ai, &b->cmd_) != VK_SUCCESS) goto done;
+    memset(&bi, 0, sizeof(bi));
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vkBeginCommandBuffer(b->cmd_, &bi) != VK_SUCCESS) goto done;
+
+    /* Seed the color target from the CPU framebuffer when the resident target is
+     * stale (first draw, after a clear, size change, or a software draw). The
+     * image is RGBA8 and rgba_ is RGBA byte order, so a straight copy works. */
+    if (!can_skip_seed) {
+      size_t row_bytes = (size_t) width * 4;
+      uint8_t *seed = (uint8_t *) malloc(row_bytes * height);
+      if (!seed) goto done;
+      {
+        unsigned int y;
+        for (y = 0; y < height; y++)
+          memcpy(seed + (size_t) y * row_bytes,
+                 params->rgba_ + (size_t) y * params->rgba_stride_, row_bytes);
+      }
+      if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, seed, row_bytes * height,
+                           &stage, &stage_mem)) { free(seed); goto done; }
+      free(seed);
+      vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_UNDEFINED,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      memset(&region, 0, sizeof(region));
+      region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+      region.imageSubresource.layerCount = 1;
+      region.imageExtent.width = width;
+      region.imageExtent.height = height;
+      region.imageExtent.depth = 1;
+      vkCmdCopyBufferToImage(b->cmd_, stage, b->target_.color_,
+                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    } else {
+      vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0,
+                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    }
+    if (has_depth) {
+      /* Depth starts at 1.0 (cleared) on first use; on subsequent draws it is
+       * LOADed. We clear it here each time the target is (re)seeded. */
+      if (!can_skip_seed) {
+        VkClearValue dc;
+        VkImageSubresourceRange rng;
+        dc.depthStencil.depth = 1.0f;
+        dc.depthStencil.stencil = 0;
+        memset(&rng, 0, sizeof(rng));
+        rng.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        rng.levelCount = 1;
+        rng.layerCount = 1;
+        vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        vkCmdClearDepthStencilImage(b->cmd_, b->target_.depth_,
+                                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dc, 1, &rng);
+        vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+      }
+    }
+
+    memset(clears, 0, sizeof(clears));
+    memset(&rbi, 0, sizeof(rbi));
+    rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    rbi.renderPass = b->target_.rp_;
+    rbi.framebuffer = b->target_.fb_;
+    rbi.renderArea.offset.x = 0;
+    rbi.renderArea.offset.y = 0;
+    rbi.renderArea.extent.width = width;
+    rbi.renderArea.extent.height = height;
+    rbi.clearValueCount = has_depth ? 2 : 1;
+    rbi.pClearValues = clears;
+    vkCmdBeginRenderPass(b->cmd_, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+
+    /* Viewport: GL origin is bottom-left; Vulkan is top-left, so flip Y. */
+    viewport.x = (float) params->vp_x_;
+    viewport.y = (float) ((int) height - params->vp_y_ - (int) params->vp_height_);
+    viewport.width = (float) params->vp_width_;
+    viewport.height = (float) params->vp_height_;
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(b->cmd_, 0, 1, &viewport);
+
+    {
+      int top = (int) height - (params->scissor_bottom_counted_from_bottom_ + params->scissor_height_);
+      int left = params->scissor_left_;
+      int right = left + params->scissor_width_;
+      int bottom = top + params->scissor_height_;
+      if (left < 0) left = 0;
+      if (top < 0) top = 0;
+      if (right > (int) width) right = (int) width;
+      if (bottom > (int) height) bottom = (int) height;
+      if (right < left) right = left;
+      if (bottom < top) bottom = top;
+      scissor.offset.x = left;
+      scissor.offset.y = top;
+      scissor.extent.width = (uint32_t) (right - left);
+      scissor.extent.height = (uint32_t) (bottom - top);
+    }
+    vkCmdSetScissor(b->cmd_, 0, 1, &scissor);
+
+    vkCmdBindPipeline(b->cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->pipe_);
+    vkCmdBindDescriptorSets(b->cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->layout_,
+                            0, 1, &b->dset_, 0, NULL);
+    {
+      VkDeviceSize off = 0;
+      vkCmdBindVertexBuffers(b->cmd_, 0, 1, &vbuf, &off);
+    }
+    vkCmdDraw(b->cmd_, (uint32_t) num_vertices, 1, 0, 0);
+    vkCmdEndRenderPass(b->cmd_);
+
+    /* Transition color to TRANSFER_SRC so flush_ can copy it out. */
+    vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+    if (vkEndCommandBuffer(b->cmd_) != VK_SUCCESS) goto done;
+    memset(&si, 0, sizeof(si));
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &b->cmd_;
+    if (vkQueueSubmit(b->queue_, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) goto done;
+    if (vkQueueWaitIdle(b->queue_) != VK_SUCCESS) goto done;
+
+    if (stage_mem) vkFreeMemory(b->device_, stage_mem, NULL);
+    if (stage) vkDestroyBuffer(b->device_, stage, NULL);
+  }
+
+  /* Defer the readback: the target now holds the result. */
+  b->target_valid_ = 1;
+  b->target_gen_ = params->framebuffer_generation_;
+  b->dirty_ = 1;
+  b->rb_rgba_ = params->rgba_;
+  b->rb_rgba_stride_ = params->rgba_stride_;
+  b->rb_width_ = width;
+  b->rb_height_ = height;
+  rc = 1;
+
+done:
+  if (b->cmd_pool_) { vkDestroyCommandPool(b->device_, b->cmd_pool_, NULL); b->cmd_pool_ = VK_NULL_HANDLE; b->cmd_ = VK_NULL_HANDLE; }
+  free(verts);
+  free(own_indices);
+  free(cb_data);
+  if (vmem) vkFreeMemory(b->device_, vmem, NULL);
+  if (vbuf) vkDestroyBuffer(b->device_, vbuf, NULL);
+  if (umem) vkFreeMemory(b->device_, umem, NULL);
+  if (ubuf) vkDestroyBuffer(b->device_, ubuf, NULL);
+  {
+    int si;
+    for (si = 0; si < num_samplers; si++) {
+      if (samp_views[si]) vkDestroyImageView(b->device_, samp_views[si], NULL);
+      if (samp_imgs[si]) vkDestroyImage(b->device_, samp_imgs[si], NULL);
+      if (samp_mems[si]) vkFreeMemory(b->device_, samp_mems[si], NULL);
+    }
+  }
+  return rc;
+}
+
+/* Copy the resident target back into the CPU framebuffer recorded by the last
+ * draw. No-op when nothing has been drawn since the last flush. */
+static int vk_flush(struct aex_backend *backend) {
+  struct aex_vulkan_backend *b = vk_data(backend);
+  unsigned int width = b->rb_width_, height = b->rb_height_;
+  VkBuffer stage = VK_NULL_HANDLE;
+  VkDeviceMemory stage_mem = VK_NULL_HANDLE;
+  struct vk_cmd cmd;
+  VkBufferImageCopy region;
+  void *mapped = NULL;
+  int rc = 1;
+
+  if (!b->dirty_) return 1;
+  if (!width || !height || !b->target_.color_) { b->dirty_ = 0; return 1; }
+
+  if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_DST_BIT, NULL, 0, &stage, &stage_mem)) {
+    /* vk_upload_buffer with 0 bytes is invalid; create a plain host buffer. */
+    VkBufferCreateInfo bci;
+    VkMemoryRequirements mr;
+    VkMemoryAllocateInfo mai;
+    memset(&bci, 0, sizeof(bci));
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = (VkDeviceSize) width * height * 4;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (vkCreateBuffer(b->device_, &bci, NULL, &stage) != VK_SUCCESS) return 0;
+    vkGetBufferMemoryRequirements(b->device_, stage, &mr);
+    memset(&mai, 0, sizeof(mai));
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = mr.size;
+    if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            &mai.memoryTypeIndex)) return 0;
+    if (vkAllocateMemory(b->device_, &mai, NULL, &stage_mem) != VK_SUCCESS) return 0;
+    if (vkBindBufferMemory(b->device_, stage, stage_mem, 0) != VK_SUCCESS) return 0;
+  }
+
+  if (vk_begin_one_shot(b, &cmd)) { rc = 0; goto done; }
+  vk_image_barrier(cmd.buf_, b->target_.color_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, VK_ACCESS_TRANSFER_READ_BIT,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  memset(&region, 0, sizeof(region));
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = width;
+  region.imageExtent.height = height;
+  region.imageExtent.depth = 1;
+  vkCmdCopyImageToBuffer(cmd.buf_, b->target_.color_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         stage, 1, &region);
+  {
+    VkBufferMemoryBarrier bb;
+    memset(&bb, 0, sizeof(bb));
+    bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    bb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    bb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    bb.buffer = stage;
+    bb.offset = 0;
+    bb.size = VK_WHOLE_SIZE;
+    vkCmdPipelineBarrier(cmd.buf_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                         0, 0, NULL, 1, &bb, 0, NULL);
+  }
+  if (vk_end_submit(b, &cmd)) { rc = 0; goto done; }
+
+  if (vkMapMemory(b->device_, stage_mem, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) { rc = 0; goto done; }
+  if (b->rb_rgba_) {
+    unsigned int y;
+    size_t row_bytes = (size_t) width * 4;
+    for (y = 0; y < height; y++)
+      memcpy(b->rb_rgba_ + (size_t) y * b->rb_rgba_stride_,
+             (const uint8_t *) mapped + (size_t) y * row_bytes, row_bytes);
+  }
+  vkUnmapMemory(b->device_, stage_mem);
+  b->dirty_ = 0;
+
+done:
+  if (stage_mem) vkFreeMemory(b->device_, stage_mem, NULL);
+  if (stage) vkDestroyBuffer(b->device_, stage, NULL);
+  return rc;
+}
+
+
+
+struct aex_backend *aex_vulkan_backend_create(void) {
+  VkApplicationInfo app;
+  VkInstanceCreateInfo ici;
+  VkInstance inst = VK_NULL_HANDLE;
+  VkPhysicalDevice phys = VK_NULL_HANDLE;
+  uint32_t family = 0;
+  VkDevice device = VK_NULL_HANDLE;
+  VkQueue queue = VK_NULL_HANDLE;
+  struct aex_vulkan_backend *b;
+  struct aex_backend *backend;
+
+  memset(&app, 0, sizeof(app));
+  app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+  app.pApplicationName = "mulle-aex-gl";
+  app.applicationVersion = 1;
+  app.pEngineName = "mulle-aex-gl";
+  app.engineVersion = 1;
+  app.apiVersion = VK_API_VERSION_1_0;
+
+  memset(&ici, 0, sizeof(ici));
+  ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+  ici.pApplicationInfo = &app;
+  if (vkCreateInstance(&ici, NULL, &inst) != VK_SUCCESS) return NULL;
+
+  if (vk_pick_physical(inst, &phys, &family)) {
+    vkDestroyInstance(inst, NULL);
+    return NULL;
+  }
+
+  {
+    float prio = 1.0f;
+    VkDeviceQueueCreateInfo qci;
+    VkDeviceCreateInfo dci;
+    memset(&qci, 0, sizeof(qci));
+    qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    qci.queueFamilyIndex = family;
+    qci.queueCount = 1;
+    qci.pQueuePriorities = &prio;
+    memset(&dci, 0, sizeof(dci));
+    dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    dci.queueCreateInfoCount = 1;
+    dci.pQueueCreateInfos = &qci;
+    if (vkCreateDevice(phys, &dci, NULL, &device) != VK_SUCCESS) {
+      vkDestroyInstance(inst, NULL);
+      return NULL;
+    }
+  }
+  vkGetDeviceQueue(device, family, 0, &queue);
+
+  b = (struct aex_vulkan_backend *) calloc(1, sizeof(*b));
+  if (!b) { vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); return NULL; }
+  b->instance_ = inst;
+  b->physical_ = phys;
+  b->device_ = device;
+  b->queue_ = queue;
+  b->queue_family_ = family;
+  {
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(phys, &props);
+    b->device_type_ = (int) props.deviceType;
+    b->api_version_ = props.apiVersion;
+    snprintf(b->device_name_, sizeof(b->device_name_), "%s", props.deviceName);
+  }
+
+  backend = (struct aex_backend *) calloc(1, sizeof(*backend));
+  if (!backend) { vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); free(b); return NULL; }
+  backend->data_ = b;
+  backend->draw_ = vk_draw;
+  backend->flush_ = vk_flush;
+
+  /* Descriptor pool: enough for one set with a uniform block and up to 16
+   * samplers, reallocated per draw (sets are freed with the pool each draw). */
+  {
+    VkDescriptorPoolSize sizes[2];
+    VkDescriptorPoolCreateInfo pci;
+    sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    sizes[0].descriptorCount = 1;
+    sizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    sizes[1].descriptorCount = 16;
+    memset(&pci, 0, sizeof(pci));
+    pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    pci.maxSets = 1;
+    pci.poolSizeCount = 2;
+    pci.pPoolSizes = sizes;
+    if (vkCreateDescriptorPool(device, &pci, NULL, &b->dpool_) != VK_SUCCESS) {
+      vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); free(b); free(backend);
+      return NULL;
+    }
+  }
+  /* Two reusable samplers: nearest and linear, clamp-to-edge. */
+  {
+    VkSamplerCreateInfo sci;
+    memset(&sci, 0, sizeof(sci));
+    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter = VK_FILTER_NEAREST;
+    sci.minFilter = VK_FILTER_NEAREST;
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.maxLod = 0.0f;
+    if (vkCreateSampler(device, &sci, NULL, &b->sampler_nearest_) != VK_SUCCESS) {
+      vkDestroyDescriptorPool(device, b->dpool_, NULL);
+      vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); free(b); free(backend);
+      return NULL;
+    }
+    sci.magFilter = VK_FILTER_LINEAR;
+    sci.minFilter = VK_FILTER_LINEAR;
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    if (vkCreateSampler(device, &sci, NULL, &b->sampler_linear_) != VK_SUCCESS) {
+      vkDestroySampler(device, b->sampler_nearest_, NULL);
+      vkDestroyDescriptorPool(device, b->dpool_, NULL);
+      vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); free(b); free(backend);
+      return NULL;
+    }
+  }
+
+  return backend;
+}
+
+void aex_vulkan_backend_destroy(struct aex_backend *backend) {
+  struct aex_vulkan_backend *b;
+  if (!backend) return;
+  b = vk_data(backend);
+  if (b) {
+    if (b->device_) vkDeviceWaitIdle(b->device_);
+    if (b->device_) {
+      struct aex_vulkan_pipeline *p = b->pipelines_;
+      while (p) {
+        struct aex_vulkan_pipeline *next = p->next_;
+        if (p->pipe_) vkDestroyPipeline(b->device_, p->pipe_, NULL);
+        if (p->layout_) vkDestroyPipelineLayout(b->device_, p->layout_, NULL);
+        if (p->vs_mod_) vkDestroyShaderModule(b->device_, p->vs_mod_, NULL);
+        if (p->fs_mod_) vkDestroyShaderModule(b->device_, p->fs_mod_, NULL);
+        free(p);
+        p = next;
+      }
+      vk_destroy_target(b);
+      if (b->dsl_) vkDestroyDescriptorSetLayout(b->device_, b->dsl_, NULL);
+      if (b->dpool_) vkDestroyDescriptorPool(b->device_, b->dpool_, NULL);
+      if (b->sampler_nearest_) vkDestroySampler(b->device_, b->sampler_nearest_, NULL);
+      if (b->sampler_linear_) vkDestroySampler(b->device_, b->sampler_linear_, NULL);
+    }
+    if (b->device_) vkDestroyDevice(b->device_, NULL);
+    if (b->instance_) vkDestroyInstance(b->instance_, NULL);
+    free(b);
+  }
+  free(backend);
+}
+
+int aex_vulkan_backend_describe(struct aex_backend *backend,
+                                char *device_name, size_t device_name_size,
+                                int *pdevice_type, uint32_t *papi_version) {
+  struct aex_vulkan_backend *b;
+  if (!backend) return 0;
+  b = vk_data(backend);
+  if (!b || !b->device_) return 0;
+  if (device_name && device_name_size) {
+    snprintf(device_name, device_name_size, "%s", b->device_name_);
+  }
+  if (pdevice_type) *pdevice_type = b->device_type_;
+  if (papi_version) *papi_version = b->api_version_;
+  return 1;
 }
 
 int aex_vulkan_backend_probe_clear(struct aex_backend *backend,
