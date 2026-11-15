@@ -305,7 +305,10 @@ static int vk_create_image(struct aex_vulkan_backend *b, unsigned int w, unsigne
   vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
   vci.format = fmt;
   vci.subresourceRange.aspectMask = (fmt == VK_FORMAT_D32_SFLOAT)
-                                      ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+                                      ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                      : (fmt == VK_FORMAT_D24_UNORM_S8_UINT)
+                                        ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                                        : VK_IMAGE_ASPECT_COLOR_BIT;
   vci.subresourceRange.levelCount = 1;
   vci.subresourceRange.layerCount = 1;
   if (vkCreateImageView(b->device_, &vci, NULL, pview) != VK_SUCCESS) return -1;
@@ -348,12 +351,12 @@ static int vk_create_render_pass(struct aex_vulkan_backend *b, int has_depth, Vk
   color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
   natt++;
   if (has_depth) {
-    att[natt].format = VK_FORMAT_D32_SFLOAT;
+    att[natt].format = VK_FORMAT_D24_UNORM_S8_UINT;
     att[natt].samples = VK_SAMPLE_COUNT_1_BIT;
     att[natt].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     att[natt].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    att[natt].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-    att[natt].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att[natt].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    att[natt].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
     att[natt].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     att[natt].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth_ref.attachment = natt;
@@ -403,7 +406,7 @@ static int vk_ensure_target(struct aex_vulkan_backend *b, unsigned int width, un
                       VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                       &t->color_, &t->color_mem_, &t->color_view_)) return -1;
   if (want_depth) {
-    if (vk_create_image(b, width, height, VK_FORMAT_D32_SFLOAT,
+    if (vk_create_image(b, width, height, VK_FORMAT_D24_UNORM_S8_UINT,
                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                         &t->depth_, &t->depth_mem_, &t->depth_view_)) return -1;
@@ -485,6 +488,32 @@ static VkCompareOp zbuf_func_vk(primitive_assembly_zbuf_func_t f) {
   }
 }
 
+static VkStencilOp stencil_op_vk(primitive_assembly_stencil_op_t o) {
+  switch (o) {
+    case PASO_ZERO: return VK_STENCIL_OP_ZERO;
+    case PASO_REPLACE: return VK_STENCIL_OP_REPLACE;
+    case PASO_INCR: return VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+    case PASO_DECR: return VK_STENCIL_OP_DECREMENT_AND_CLAMP;
+    case PASO_INCR_WRAP: return VK_STENCIL_OP_INCREMENT_AND_WRAP;
+    case PASO_DECR_WRAP: return VK_STENCIL_OP_DECREMENT_AND_WRAP;
+    case PASO_INVERT: return VK_STENCIL_OP_INVERT;
+    case PASO_KEEP: default: return VK_STENCIL_OP_KEEP;
+  }
+}
+
+static VkCompareOp stencil_func_vk(primitive_assembly_stencil_func_t f) {
+  switch (f) {
+    case PASF_EQUAL: return VK_COMPARE_OP_EQUAL;
+    case PASF_NOTEQUAL: return VK_COMPARE_OP_NOT_EQUAL;
+    case PASF_LESS: return VK_COMPARE_OP_LESS;
+    case PASF_GREATER: return VK_COMPARE_OP_GREATER;
+    case PASF_LEQUAL: return VK_COMPARE_OP_LESS_OR_EQUAL;
+    case PASF_GEQUAL: return VK_COMPARE_OP_GREATER_OR_EQUAL;
+    case PASF_NEVER: return VK_COMPARE_OP_NEVER;
+    case PASF_ALWAYS: default: return VK_COMPARE_OP_ALWAYS;
+  }
+}
+
 /* A hash of every draw-param field that the graphics pipeline bakes in, so a
  * pipeline is only reused for draws whose baked state matches. Blend/depth/cull/
  * topology and the depth attachment shape all matter. */
@@ -507,6 +536,21 @@ static uint64_t vk_state_signature(struct aex_draw_params *p, VkPrimitiveTopolog
   MIX(p->enable_blue_);
   MIX(p->enable_alpha_);
   MIX(p->permitted_orientations_);
+  MIX(p->enable_stencil_test_);
+  MIX(p->stencil_cw_mask_);
+  MIX(p->stencil_cw_func_);
+  MIX(p->stencil_cw_func_ref_);
+  MIX(p->stencil_cw_func_mask_);
+  MIX(p->stencil_cw_sfail_);
+  MIX(p->stencil_cw_zfail_);
+  MIX(p->stencil_cw_zpass_);
+  MIX(p->stencil_ccw_mask_);
+  MIX(p->stencil_ccw_func_);
+  MIX(p->stencil_ccw_func_ref_);
+  MIX(p->stencil_ccw_func_mask_);
+  MIX(p->stencil_ccw_sfail_);
+  MIX(p->stencil_ccw_zfail_);
+  MIX(p->stencil_ccw_zpass_);
 #undef MIX
   return s;
 }
@@ -726,7 +770,22 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   ds.depthWriteEnable = has_depth && params->enable_zbuf_write_ ? VK_TRUE : VK_FALSE;
   ds.depthCompareOp = zbuf_func_vk(params->zbuf_func_);
   ds.depthBoundsTestEnable = VK_FALSE;
-  ds.stencilTestEnable = VK_FALSE;
+  ds.stencilTestEnable = (has_depth && params->enable_stencil_test_) ? VK_TRUE : VK_FALSE;
+  ds.front.failOp = stencil_op_vk(params->stencil_cw_sfail_);
+  ds.front.passOp = stencil_op_vk(params->stencil_cw_zpass_);
+  ds.front.depthFailOp = stencil_op_vk(params->stencil_cw_zfail_);
+  ds.front.compareOp = stencil_func_vk(params->stencil_cw_func_);
+  ds.front.compareMask = params->stencil_cw_func_mask_ ? params->stencil_cw_func_mask_ : 0xFF;
+  ds.front.writeMask = params->stencil_cw_mask_ ? params->stencil_cw_mask_ : 0xFF;
+  ds.front.reference = params->stencil_cw_func_ref_;
+  ds.back = ds.front;
+  ds.back.failOp = stencil_op_vk(params->stencil_ccw_sfail_);
+  ds.back.passOp = stencil_op_vk(params->stencil_ccw_zpass_);
+  ds.back.depthFailOp = stencil_op_vk(params->stencil_ccw_zfail_);
+  ds.back.compareOp = stencil_func_vk(params->stencil_ccw_func_);
+  ds.back.compareMask = params->stencil_ccw_func_mask_ ? params->stencil_ccw_func_mask_ : 0xFF;
+  ds.back.writeMask = params->stencil_ccw_mask_ ? params->stencil_ccw_mask_ : 0xFF;
+  ds.back.reference = params->stencil_ccw_func_ref_;
 
   memset(&cba, 0, sizeof(cba));
   cba.blendEnable = (params->rgb_eq_ != BEQ_FUNC_ADD ||
@@ -1148,7 +1207,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
         dc.depthStencil.depth = 1.0f;
         dc.depthStencil.stencil = 0;
         memset(&rng, 0, sizeof(rng));
-        rng.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        rng.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
         rng.levelCount = 1;
         rng.layerCount = 1;
         vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_UNDEFINED,
