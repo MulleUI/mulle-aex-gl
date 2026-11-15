@@ -43,6 +43,7 @@
 #include <d3dcompiler.h>
 
 #include "aex_hlsl_emitter.h"
+#include "aex_uniform_pack.h"
 #include "aex_attrib_fetch.h"
 #include "primitive_assembly.h"
 #include "attrib_set.h"
@@ -190,81 +191,6 @@ static int attr_decl_order(struct sl_shader *vs, int reg) {
     v = v->chain_;
   } while (v != vs->cu_.global_frame_.variables_);
   return -1;
-}
-
-/* Pack the program uniform table into a D3D11 constant buffer image: one 16-byte
- * slot per uniform location, in location order (the same order the emitter
- * declares the cbuffer members). GLSL slab storage is `words` 32-bit words wide
- * (vec2 = 2, vec3 = 3, float = 1); the rest of the 16-byte slot is zero. Returns
- * a malloc'd buffer of *pbytes bytes in *pdata, or NULL on failure / empty table.
- * Callers must have already validated that every location is a placeable kind. */
-static float *pack_cbuffer(struct sl_uniform_table *ut, size_t *pbytes) {
-  size_t num_locations = 0;
-  size_t max_name_length = 0;
-  char *name_buf;
-  float *data;
-  size_t loc;
-  size_t slot = 0;
-  size_t total_slots = 0;
-  int r;
-
-  *pbytes = 0;
-  if (!ut) return NULL;
-  if (sl_uniform_table_num_locations(ut, &num_locations)) return NULL;
-  if (!num_locations) return NULL;
-  if (sl_uniform_table_max_name_length(ut, &max_name_length)) return NULL;
-
-  name_buf = (char *) malloc(max_name_length + 1);
-  if (!name_buf) return NULL;
-
-  /* First pass: total number of 16-byte slots (a matrix takes one per column),
-   * skipping builtin gl_* uniforms, so we allocate exactly once. */
-  for (loc = 0; loc < num_locations; loc++) {
-    sl_reg_alloc_kind_t kind = slrak_void;
-    size_t name_length = 0;
-    size_t slots = 0;
-    r = sl_uniform_get_location_info(ut, loc, NULL, &kind, &name_length, name_buf, NULL, NULL);
-    if (r) { free(name_buf); return NULL; }
-    name_buf[name_length] = 0;
-    if (!strncmp(name_buf, "gl_", 3)) continue;
-    if (aex_hlsl_uniform_kind_info((int) kind, NULL, &slots, NULL)) { free(name_buf); return NULL; }
-    total_slots += slots;
-  }
-  if (!total_slots) { free(name_buf); return NULL; }
-
-  data = (float *) calloc(total_slots, 16);
-
-  /* Second pass: fill. Same iteration/skip rule as emit_cbuffer, so member N in
-   * the cbuffer is at byte N*16 here. A matrix is column-major (matching HLSL's
-   * default cbuffer matrix packing): each column occupies one 16-byte slot, the
-   * column's words first, the rest of the slot zero. */
-  for (loc = 0; loc < num_locations; loc++) {
-    void *slab = NULL;
-    sl_reg_alloc_kind_t kind = slrak_void;
-    size_t name_length = 0;
-    size_t words = 0;
-    size_t slots = 0;
-    size_t col;
-    r = sl_uniform_get_location_info(ut, loc, &slab, &kind, &name_length, name_buf, NULL, NULL);
-    if (r) { free(data); free(name_buf); return NULL; }
-    name_buf[name_length] = 0;
-    if (!strncmp(name_buf, "gl_", 3)) continue;
-    if (aex_hlsl_uniform_kind_info((int) kind, &words, &slots, NULL)) { free(data); free(name_buf); return NULL; }
-    {
-      size_t words_per_slot = words / slots;
-      for (col = 0; col < slots; col++) {
-        size_t w;
-        for (w = 0; w < words_per_slot; w++) {
-          ((uint32_t *) (data + (slot + col) * 4))[w] =
-            ((const uint32_t *) slab)[col * words_per_slot + w];
-        }
-      }
-    }
-    slot += slots;
-  }
-  free(name_buf);
-  *pbytes = slot * 16;
-  return data;
 }
 
 /* --- GL state -> D3D11 state-object mappings ------------------------------ */
@@ -880,7 +806,7 @@ static int d3d11_draw(struct aex_backend *backend, struct aex_draw_params *param
   struct primitive_assembly *pa;
   struct attrib_set *as;
   struct aex_d3d11_pipeline *pipe;
-  float *cb_data = NULL;
+  uint8_t *cb_data = NULL;
   size_t cb_bytes = 0;
   ID3D11RasterizerState *rs = NULL;
   ID3D11BlendState *bs = NULL;
@@ -976,7 +902,7 @@ static int d3d11_draw(struct aex_backend *backend, struct aex_draw_params *param
   /* 3b. Upload the program's uniforms into the persistent constant buffer. An
    *     empty table means no cbuffer; a shader with no uniforms does not read
    *     b0, so binding none is fine. */
-  cb_data = pack_cbuffer(params->uniforms_, &cb_bytes);
+  cb_data = aex_pack_uniform_block(params->uniforms_, &cb_bytes);
   if (cb_data && cb_bytes) {
     if (ensure_cb(bd, (UINT) cb_bytes, cb_data)) goto done;
   }
