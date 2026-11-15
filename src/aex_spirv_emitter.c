@@ -1325,7 +1325,35 @@ static uint32_t gen_array_subscript(struct spv_fctx *f, const struct sl_expr *x)
       elem_type = c->uarrays_[i].elem_type;
       break;
     }
-  if (member_index < 0 || !c->uniform_var_ || !elem_type) return 0;
+  if (member_index < 0 || !c->uniform_var_ || !elem_type) {
+    /* Not a uniform array: try a local array or matrix variable. `m[i]` on a
+     * local matrix yields column i (a vec of float); `a[i]` on a local array
+     * yields element i. Both use OpAccessChain on the local's pointer, which
+     * accepts a dynamic index (a constant would also work). */
+    int li;
+    for (li = 0; li < c->num_locals_; li++) {
+      const struct sl_type *vt;
+      if (c->locals_[li].v != base->variable_) continue;
+      vt = type_strip(c->locals_[li].v->type_);
+      if (!vt) return 0;
+      if (vt->kind_ == sltk_array) {
+        elem_type = spv_type_for(c, vt->derived_type_);
+      } else if (vt->kind_ == sltk_mat2 || vt->kind_ == sltk_mat3 || vt->kind_ == sltk_mat4) {
+        int dim = (vt->kind_ == sltk_mat2) ? 2 : (vt->kind_ == sltk_mat3) ? 3 : 4;
+        elem_type = spv_type_vec(c, spv_type_float(c), dim);
+      } else {
+        return 0;
+      }
+      index_id = gen_expr(f, x->children_[1]);
+      if (!index_id) return 0;
+      ptr_type = spv_type_ptr(c, elem_type, StorageClassFunction);
+      ptr = spv_id(c);
+      spv_emit(&c->func_, OpAccessChain,
+               (uint32_t[]){ptr_type, ptr, c->locals_[li].id, index_id}, 4);
+      return emit_load(f, ptr, elem_type);
+    }
+    return 0;
+  }
   index_id = gen_expr(f, x->children_[1]);
   if (!index_id) return 0;
   member_const = spv_const_int(c, member_index);
