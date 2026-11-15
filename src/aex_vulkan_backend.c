@@ -754,8 +754,23 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   memset(&rs, 0, sizeof(rs));
   rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
   rs.polygonMode = VK_POLYGON_MODE_FILL;
-  rs.cullMode = VK_CULL_MODE_NONE; /* culling handled by the software path's orientation mask; keep both faces for now */
-  rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+  /* Culling from the permitted orientations, mirroring the D3D11 backend. The
+   * SPIR-V vertex emitter negates gl_Position.y (GL origin -> Vulkan), which
+   * flips the screen-space winding, so the front face is the opposite of the
+   * GL-facing the orientation bit names. */
+  if (params->permitted_orientations_ == RASTERIZER_BOTH) {
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+  } else if (params->permitted_orientations_ & RASTERIZER_CLOCKWISE) {
+    /* Only clockwise (GL) front faces are visible. The y-flip reverses winding,
+     * so clockwise-in-GL becomes clockwise-in-Vulkan's rasterizer view when the
+     * Vulkan front face is CLOCKWISE. (Verified empirically against software.) */
+    rs.cullMode = VK_CULL_MODE_BACK_BIT;
+    rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
+  } else {
+    rs.cullMode = VK_CULL_MODE_BACK_BIT;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+  }
   rs.lineWidth = 1.0f;
   rs.depthClampEnable = VK_FALSE;
   rs.rasterizerDiscardEnable = VK_FALSE;
