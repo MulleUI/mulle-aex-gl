@@ -54,6 +54,7 @@
 struct aex_vulkan_pipeline {
   struct sl_shader *vs_sh_;
   struct sl_shader *fs_sh_;
+  uint64_t state_sig_;            /* baked pipeline state (blend/depth/topology) */
   VkShaderModule vs_mod_;
   VkShaderModule fs_mod_;
   VkPipelineLayout layout_;
@@ -484,6 +485,32 @@ static VkCompareOp zbuf_func_vk(primitive_assembly_zbuf_func_t f) {
   }
 }
 
+/* A hash of every draw-param field that the graphics pipeline bakes in, so a
+ * pipeline is only reused for draws whose baked state matches. Blend/depth/cull/
+ * topology and the depth attachment shape all matter. */
+static uint64_t vk_state_signature(struct aex_draw_params *p, VkPrimitiveTopology topo, int has_depth) {
+  uint64_t s = 0xcbf29ce484222325ull;
+#define MIX(v) do { s ^= (uint64_t) (v); s *= 0x100000001b3ull; } while (0)
+  MIX((uint64_t) topo);
+  MIX(has_depth);
+  MIX(p->rgb_eq_);
+  MIX(p->alpha_eq_);
+  MIX(p->src_rgb_fn_);
+  MIX(p->dst_rgb_fn_);
+  MIX(p->src_alpha_fn_);
+  MIX(p->dst_alpha_fn_);
+  MIX(p->enable_zbuf_test_);
+  MIX(p->enable_zbuf_write_);
+  MIX(p->zbuf_func_);
+  MIX(p->enable_red_);
+  MIX(p->enable_green_);
+  MIX(p->enable_blue_);
+  MIX(p->enable_alpha_);
+  MIX(p->permitted_orientations_);
+#undef MIX
+  return s;
+}
+
 /* Return the declaration-order index of the attribute variable that owns GL
  * register `reg` (the Location the SPIR-V emitter assigns it), or -1. Mirrors
  * the D3D11 backend's attr_decl_order and the emitter's rule: attributes in
@@ -556,13 +583,17 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   VkDescriptorSetLayoutCreateInfo dslci;
   size_t num_cols = params->pa_->num_cols_;
   size_t u;
+  uint64_t state_sig = 0;
   int rc = -1;
 
-  /* Cache key: shader pair + topology + depth shape. (Blend/depth funcs are
-   * baked; for the NanoVG profile they are stable per program. A future slice
-   * can widen the key.) */
-  for (p = b->pipelines_; p; p = p->next_) {
-    if (p->vs_sh_ == vs_sh && p->fs_sh_ == fs_sh) return p;
+  /* Cache key: shader pair + a signature of the baked pipeline state (blend,
+   * depth, topology, depth-attachment shape). */
+  {
+    uint64_t sig = vk_state_signature(params, topo, has_depth);
+    for (p = b->pipelines_; p; p = p->next_) {
+      if (p->vs_sh_ == vs_sh && p->fs_sh_ == fs_sh && p->state_sig_ == sig) return p;
+    }
+    state_sig = sig;
   }
 
   if (aex_spirv_emit_shader(vs_sh, aex_spirv_stage_vertex, params->uniforms_, &vs_words, &vs_n)) goto done;
@@ -572,6 +603,7 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   if (!p) goto done;
   p->vs_sh_ = vs_sh;
   p->fs_sh_ = fs_sh;
+  p->state_sig_ = state_sig;
   p->vs_mod_ = vk_make_module(b, vs_words, vs_n);
   p->fs_mod_ = vk_make_module(b, fs_words, fs_n);
   if (!p->vs_mod_ || !p->fs_mod_) goto done;
