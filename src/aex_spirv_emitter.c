@@ -85,6 +85,7 @@
 #define OpMemberDecorate 72u
 #define OpCompositeConstruct 80u
 #define OpCompositeExtract 81u
+#define OpCompositeInsert 82u
 #define OpImageSampleImplicitLod 87u
 #define OpSNegate 126u
 #define OpFNegate 127u
@@ -608,6 +609,21 @@ static void emit_store(struct spv_fctx *f, uint32_t ptr, uint32_t val) {
   spv_emit(&f->c->func_, OpStore, (uint32_t[]){ptr, val}, 2);
 }
 
+/* Negate the y component of a vec4 value, returning a new vec4 id. Vulkan's
+ * clip-space y points down while GL's points up, so gl_Position.y is negated on
+ * store to make a GL shader render the same way it does in the software path. */
+static uint32_t flip_position_y(struct spv_fctx *f, uint32_t v) {
+  struct spv_ctx *c = f->c;
+  uint32_t v4 = spv_type_vec(c, spv_type_float(c), 4);
+  uint32_t y = spv_id(c);
+  uint32_t ny = spv_id(c);
+  uint32_t out = spv_id(c);
+  spv_emit(&c->func_, OpCompositeExtract, (uint32_t[]){spv_type_float(c), y, v, 1}, 4);
+  spv_emit(&c->func_, OpFNegate, (uint32_t[]){spv_type_float(c), ny, y}, 3);
+  spv_emit(&c->func_, OpCompositeInsert, (uint32_t[]){v4, out, ny, v, 1}, 5);
+  return out;
+}
+
 static struct spv_var *find_local(struct spv_fctx *f, const char *name) {
   int i;
   for (i = f->c->num_locals_ - 1; i >= 0; i--)
@@ -1025,6 +1041,7 @@ static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
       uint32_t lv = gen_lvalue(f, x->children_[0]);
       uint32_t v = gen_expr(f, x->children_[1]);
       if (!lv || !v) return 0;
+      if (lv == c->position_var_) v = flip_position_y(f, v);
       emit_store(f, lv, v);
       return v;
     }

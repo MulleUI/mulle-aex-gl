@@ -1103,7 +1103,8 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
 
     /* Seed the color target from the CPU framebuffer when the resident target is
      * stale (first draw, after a clear, size change, or a software draw). The
-     * image is RGBA8 and rgba_ is RGBA byte order, so a straight copy works. */
+     * image is RGBA8 and rgba_ is RGBA byte order, both bottom-up, so a straight
+     * copy works. */
     if (!can_skip_seed) {
       size_t row_bytes = (size_t) width * 4;
       uint8_t *seed = (uint8_t *) malloc(row_bytes * height);
@@ -1175,7 +1176,9 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     rbi.pClearValues = clears;
     vkCmdBeginRenderPass(b->cmd_, &rbi, VK_SUBPASS_CONTENTS_INLINE);
 
-    /* Viewport: GL origin is bottom-left; Vulkan is top-left, so flip Y. */
+    /* Viewport: GL origin is bottom-left, Vulkan top-left. The vertex shader
+     * negates gl_Position.y (see the SPIR-V emitter), so the image is stored
+     * GL-oriented (bottom-up) and no readback flip is needed. */
     viewport.x = (float) params->vp_x_;
     viewport.y = (float) ((int) height - params->vp_y_ - (int) params->vp_height_);
     viewport.width = (float) params->vp_width_;
@@ -1360,7 +1363,8 @@ struct aex_backend *aex_vulkan_backend_create(void) {
   app.applicationVersion = 1;
   app.pEngineName = "mulle-aex-gl";
   app.engineVersion = 1;
-  app.apiVersion = VK_API_VERSION_1_0;
+  /* 1.1 makes negative viewport height (maintenance1) core. */
+  app.apiVersion = VK_API_VERSION_1_1;
 
   memset(&ici, 0, sizeof(ici));
   ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -1381,10 +1385,14 @@ struct aex_backend *aex_vulkan_backend_create(void) {
     qci.queueFamilyIndex = family;
     qci.queueCount = 1;
     qci.pQueuePriorities = &prio;
+    const char *exts[1];
+    exts[0] = VK_KHR_MAINTENANCE1_EXTENSION_NAME;
     memset(&dci, 0, sizeof(dci));
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
+    dci.enabledExtensionCount = 1;
+    dci.ppEnabledExtensionNames = exts;
     if (vkCreateDevice(phys, &dci, NULL, &device) != VK_SUCCESS) {
       vkDestroyInstance(inst, NULL);
       return NULL;
