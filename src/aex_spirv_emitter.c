@@ -129,6 +129,9 @@
 #define OpLabel 248u
 #define OpBranch 249u
 #define OpBranchConditional 250u
+#define OpDPdx 207u
+#define OpDPdy 208u
+#define OpFwidth 209u
 #define OpKill 252u
 #define OpReturn 253u
 #define OpReturnValue 254u
@@ -152,6 +155,8 @@
 #define DecorationDescriptorSet 34u
 #define DecorationOffset 35u
 #define BuiltInPosition 0u
+#define BuiltInFragCoord 15u
+#define BuiltInFrontFacing 17u
 
 /* -------------------------------------------------------------------------
  * Sectioned word buffers.
@@ -234,6 +239,8 @@ struct spv_ctx {
   int num_varyings_;
   uint32_t position_var_;
   uint32_t fragcolor_var_;
+  uint32_t fragcoord_var_;
+  uint32_t frontfacing_var_;
   struct spv_var samplers_[SPV_MAX_IO];
   int num_samplers_;
   uint32_t interface_ids_[SPV_MAX_IO * 3];
@@ -362,6 +369,13 @@ static uint32_t spv_const_int(struct spv_ctx *c, int32_t v) {
   uint32_t id = spv_id(c);
   spv_emit(&c->types_, OpConstant, (uint32_t[]){spv_type_int(c), id, (uint32_t) v}, 3);
   return id;
+}
+
+/* Scalar constant 1 matching the (scalar) kind, for ++/--. */
+static uint32_t emit_constant_one(struct spv_ctx *c, sl_type_kind_t k) {
+  if (k == sltk_int) return spv_const_int(c, 1);
+  if (k == sltk_float) return spv_const_float(c, 1.0f);
+  return 0;
 }
 
 /* ---- GLSL type -> SPIR-V type ---- */
@@ -724,6 +738,9 @@ struct spv_fctx {
   /* Parameters of the function currently being emitted: name -> value id. */
   struct { const char *name; uint32_t id; uint32_t type; } params_[32];
   int num_params_;
+  /* Loop nesting: labels that break/continue jump to. */
+  struct { uint32_t break_label; uint32_t continue_label; } loops_[16];
+  int num_loops_;
 };
 
 static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x);
@@ -889,6 +906,12 @@ static uint32_t gen_variable(struct spv_fctx *f, struct sl_variable *v) {
     uint32_t vt = spv_type_vec(c, spv_type_float(c), 4);
     return emit_load(f, c->fragcolor_var_, vt);
   }
+  if (!strcmp(name, "gl_FragCoord") && c->fragcoord_var_) {
+    uint32_t vt = spv_type_vec(c, spv_type_float(c), 4);
+    return emit_load(f, c->fragcoord_var_, vt);
+  }
+  if (!strcmp(name, "gl_FrontFacing") && c->frontfacing_var_)
+    return emit_load(f, c->frontfacing_var_, spv_type_bool(c));
   {
     uint32_t u = gen_uniform(f, name);
     if (!u) { c->error_ = 1; } /* unknown variable -> decline */
@@ -993,6 +1016,17 @@ static uint32_t gen_function_call(struct spv_fctx *f, const struct sl_expr *x) {
     }
   }
   if (!strcmp(name, "texture2D")) return gen_texture(f, x);
+  if (!strcmp(name, "dFdx") || !strcmp(name, "dFdy") || !strcmp(name, "fwidth")) {
+    uint16_t opc = !strcmp(name, "dFdx") ? OpDPdx : !strcmp(name, "dFdy") ? OpDPdy : OpFwidth;
+    uint32_t rtype = spv_type_for_kind(c, expr_kind(f, x));
+    uint32_t a, id;
+    if (x->num_children_ < 1) return 0;
+    a = gen_expr(f, x->children_[0]);
+    if (!a) return 0;
+    id = spv_id(c);
+    spv_emit(&c->func_, opc, (uint32_t[]){rtype, id, a}, 3);
+    return id;
+  }
   op = glsl450_op(name);
   if (op) {
     uint32_t ops[4 + 8];
@@ -1427,6 +1461,46 @@ static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
     }
     case exop_sequence:
       return x->num_children_ ? gen_expr(f, x->children_[x->num_children_ - 1]) : 0;
+    case exop_pre_inc: case exop_pre_dec:
+    case exop_post_inc: case exop_post_dec: {
+      /* ++x / --x / x++ / x-- : load, +/- 1, store; return the new value for
+       * pre, the old value for post. */
+      uint32_t lv = gen_lvalue(f, x->children_[0]);
+      sl_type_kind_t lk;
+      uint32_t old, one, nv, rtype;
+      int is_dec = (x->op_ == exop_pre_dec || x->op_ == exop_post_dec);
+      int is_post = (x->op_ == exop_post_inc || x->op_ == exop_post_dec);
+      if (!lv) return 0;
+      lk = expr_kind(f, x->children_[0]);
+      rtype = spv_type_for_kind(c, lk);
+      old = emit_load(f, lv, rtype);
+      if (!old) return 0;
+      one = emit_constant_one(c, lk);
+      if (!one) return 0;
+      nv = gen_binary(f, is_dec ? exop_subtract : exop_add, old, one, lk, rtype);
+      if (!nv) return 0;
+      emit_store(f, lv, nv);
+      return is_post ? old : nv;
+    }
+    case exop_conditional: {
+      /* cond ? a : b -> OpSelect. The condition is a scalar bool in GLSL; the
+       * result type is the (common) type of a and b. OpSelect wants the
+       * condition to match the vector width, so splat a scalar bool when the
+       * result is a vector. */
+      uint32_t cond = gen_expr(f, x->children_[0]);
+      uint32_t a = gen_expr(f, x->children_[1]);
+      uint32_t b = gen_expr(f, x->children_[2]);
+      uint32_t rtype = spv_type_for_kind(c, expr_kind(f, x));
+      int rn = expr_ncomp(f, (struct sl_expr *) x);
+      uint32_t id;
+      if (!cond || !a || !b) return 0;
+      if (rn > 1 && expr_ncomp(f, x->children_[0]) == 1) {
+        cond = broadcast_scalar(c, cond, rn, spv_type_vec(c, spv_type_bool(c), rn));
+      }
+      id = spv_id(c);
+      spv_emit(&c->func_, OpSelect, (uint32_t[]){rtype, id, cond, a, b}, 5);
+      return id;
+    }
     default:
       c->error_ = 1; /* unsupported expression -> decline */
       return 0;
@@ -1504,9 +1578,117 @@ static void gen_stmt(struct spv_fctx *f, const struct sl_stmt *s) {
       new_block(f, merge_label);
       break;
     }
+    case slsk_while: {
+      uint32_t header = spv_id(c);
+      uint32_t body = spv_id(c);
+      uint32_t cont = spv_id(c);
+      uint32_t merge = spv_id(c);
+      branch_if_open(f, header);
+      new_block(f, header);
+      {
+        uint32_t cond = gen_expr(f, s->condition_);
+        if (!cond) { c->error_ = 1; break; }
+        spv_emit(&c->func_, OpLoopMerge, (uint32_t[]){merge, cont, 0}, 3);
+        spv_emit(&c->func_, OpBranchConditional, (uint32_t[]){cond, body, merge}, 3);
+        f->terminated_ = 1;
+      }
+      if (f->num_loops_ < 16) {
+        f->loops_[f->num_loops_].break_label = merge;
+        f->loops_[f->num_loops_].continue_label = cont;
+      }
+      f->num_loops_++;
+      new_block(f, body);
+      gen_stmt(f, s->true_branch_);
+      branch_if_open(f, cont);
+      new_block(f, cont);
+      spv_emit(&c->func_, OpBranch, (uint32_t[]){header}, 1);
+      f->terminated_ = 1;
+      f->num_loops_--;
+      new_block(f, merge);
+      break;
+    }
+    case slsk_do: {
+      uint32_t header = spv_id(c);
+      uint32_t body = spv_id(c);
+      uint32_t cont = spv_id(c);
+      uint32_t merge = spv_id(c);
+      branch_if_open(f, header);
+      new_block(f, header);
+      spv_emit(&c->func_, OpLoopMerge, (uint32_t[]){merge, cont, 0}, 3);
+      spv_emit(&c->func_, OpBranch, (uint32_t[]){body}, 1);
+      f->terminated_ = 1;
+      if (f->num_loops_ < 16) {
+        f->loops_[f->num_loops_].break_label = merge;
+        f->loops_[f->num_loops_].continue_label = cont;
+      }
+      f->num_loops_++;
+      new_block(f, body);
+      gen_stmt(f, s->true_branch_);
+      branch_if_open(f, cont);
+      new_block(f, cont);
+      {
+        uint32_t cond = gen_expr(f, s->condition_);
+        if (!cond) { c->error_ = 1; break; }
+        spv_emit(&c->func_, OpBranchConditional, (uint32_t[]){cond, header, merge}, 3);
+        f->terminated_ = 1;
+      }
+      f->num_loops_--;
+      new_block(f, merge);
+      break;
+    }
+    case slsk_for: {
+      uint32_t header = spv_id(c);
+      uint32_t body = spv_id(c);
+      uint32_t cont = spv_id(c);
+      uint32_t merge = spv_id(c);
+      /* prep and prep_cond run once, in the current block. */
+      if (s->prep_) gen_stmt(f, s->prep_);
+      if (s->prep_cond_) gen_stmt(f, s->prep_cond_);
+      branch_if_open(f, header);
+      new_block(f, header);
+      {
+        uint32_t cond = 0;
+        if (s->condition_) {
+          cond = gen_expr(f, s->condition_);
+          if (!cond) { c->error_ = 1; break; }
+        }
+        spv_emit(&c->func_, OpLoopMerge, (uint32_t[]){merge, cont, 0}, 3);
+        if (cond)
+          spv_emit(&c->func_, OpBranchConditional, (uint32_t[]){cond, body, merge}, 3);
+        else
+          spv_emit(&c->func_, OpBranch, (uint32_t[]){body}, 1);
+      }
+      f->terminated_ = 1;
+      if (f->num_loops_ < 16) {
+        f->loops_[f->num_loops_].break_label = merge;
+        f->loops_[f->num_loops_].continue_label = cont;
+      }
+      f->num_loops_++;
+      new_block(f, body);
+      gen_stmt(f, s->true_branch_);
+      branch_if_open(f, cont);
+      new_block(f, cont);
+      if (s->post_) gen_expr_stmt(f, s->post_);
+      spv_emit(&c->func_, OpBranch, (uint32_t[]){header}, 1);
+      f->terminated_ = 1;
+      f->num_loops_--;
+      new_block(f, merge);
+      break;
+    }
+    case slsk_break:
+      if (f->num_loops_ <= 0) { c->error_ = 1; break; }
+      spv_emit(&c->func_, OpBranch,
+               (uint32_t[]){f->loops_[f->num_loops_ - 1].break_label}, 1);
+      f->terminated_ = 1;
+      break;
+    case slsk_continue:
+      if (f->num_loops_ <= 0) { c->error_ = 1; break; }
+      spv_emit(&c->func_, OpBranch,
+               (uint32_t[]){f->loops_[f->num_loops_ - 1].continue_label}, 1);
+      f->terminated_ = 1;
+      break;
     default:
-      /* Loops: not in this slice; decline. */
-      c->error_ = 1;
+      c->error_ = 1; /* unsupported statement -> decline */
       break;
   }
 }
@@ -1560,6 +1742,56 @@ static void declare_locals(struct spv_fctx *f, struct sl_function *fn) {
  * ------------------------------------------------------------------------- */
 
 /* Declare the vertex attributes / varyings / outputs and fragment inputs. */
+/* Does the expression subtree reference a variable named `name`? */
+static int expr_uses_name(const struct sl_expr *x, const char *name) {
+  size_t i;
+  if (!x) return 0;
+  if (x->op_ == exop_variable && x->variable_ && x->variable_->name_ &&
+      !strcmp(x->variable_->name_, name))
+    return 1;
+  if (x->children_) {
+    for (i = 0; i < x->num_children_; i++)
+      if (expr_uses_name(x->children_[i], name)) return 1;
+  }
+  return 0;
+}
+
+/* Does this single statement (not its siblings) use `name`? */
+static int stmt_uses_name(const struct sl_stmt *s, const char *name) {
+  if (!s) return 0;
+  if (expr_uses_name(s->expr_, name) || expr_uses_name(s->condition_, name) ||
+      expr_uses_name(s->post_, name))
+    return 1;
+  if (stmt_uses_name(s->prep_, name) || stmt_uses_name(s->prep_cond_, name) ||
+      stmt_uses_name(s->true_branch_, name) || stmt_uses_name(s->false_branch_, name))
+    return 1;
+  return 0;
+}
+
+/* Walk every function body in the compilation unit looking for `name`. */
+static int cu_uses_name(struct sl_compilation_unit *cu, const char *name) {
+  struct sym *s = cu->global_scope_.seq_;
+  if (!s) return 0;
+  do {
+    if (s->kind_ == SK_FUNCTION && s->v_.function_) {
+      struct sl_function *fn = s->v_.function_;
+      do {
+        const struct sl_stmt *body = fn->body_;
+        const struct sl_stmt *st = body;
+        if (st) {
+          do {
+            if (stmt_uses_name(st, name)) return 1;
+            st = st->next_;
+          } while (st && st != body);
+        }
+        fn = fn->overload_chain_;
+      } while (fn && fn != s->v_.function_);
+    }
+    s = s->next_;
+  } while (s && s != cu->global_scope_.seq_);
+  return 0;
+}
+
 static int declare_interface(struct spv_ctx *c, struct sl_compilation_unit *cu, aex_spirv_stage_t stage) {
   struct sl_variable *v = cu->global_frame_.variables_;
   int loc = 0;
@@ -1645,6 +1877,27 @@ static int declare_interface(struct spv_ctx *c, struct sl_compilation_unit *cu, 
       spv_name(&c->debug_, id, "gl_FragColor");
       add_interface(c, id);
       c->fragcolor_var_ = id;
+    }
+    /* gl_FragCoord input (BuiltIn FragCoord, vec4) and gl_FrontFacing
+     * (BuiltIn FrontFacing, bool). Both are inputs; declare them only when the
+     * shader reads them, so unrelated shaders are unchanged. */
+    if (cu_uses_name(cu, "gl_FragCoord")) {
+      uint32_t ptr = spv_type_ptr(c, v4, StorageClassInput);
+      uint32_t id = spv_id(c);
+      spv_emit(&c->types_, OpVariable, (uint32_t[]){ptr, id, StorageClassInput}, 3);
+      spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationBuiltIn, BuiltInFragCoord}, 3);
+      spv_name(&c->debug_, id, "gl_FragCoord");
+      add_interface(c, id);
+      c->fragcoord_var_ = id;
+    }
+    if (cu_uses_name(cu, "gl_FrontFacing")) {
+      uint32_t ptr = spv_type_ptr(c, spv_type_bool(c), StorageClassInput);
+      uint32_t id = spv_id(c);
+      spv_emit(&c->types_, OpVariable, (uint32_t[]){ptr, id, StorageClassInput}, 3);
+      spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationBuiltIn, BuiltInFrontFacing}, 3);
+      spv_name(&c->debug_, id, "gl_FrontFacing");
+      add_interface(c, id);
+      c->frontfacing_var_ = id;
     }
   }
   return 0;
