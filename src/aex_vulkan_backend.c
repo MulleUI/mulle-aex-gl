@@ -96,8 +96,24 @@ struct aex_vulkan_backend {
   VkCommandPool cmd_pool_;
   VkCommandBuffer cmd_;
   int cmd_in_flight_;             /* cmd_ was begun and not yet submitted */
+
+  /* Persistent host-visible buffers reused across draws (grow-only). */
+  VkBuffer pv_buf_;  VkDeviceMemory pv_mem_;  size_t pv_cap_;
+  VkBuffer pu_buf_;  VkDeviceMemory pu_mem_;  size_t pu_cap_;
   VkSampler sampler_linear_;
   VkSampler sampler_nearest_;
+
+  /* Sampler upload cache: a VkImage per (sampler, level-0 bitmap) so a texture
+   * that does not change is uploaded once, not on every draw. */
+  struct aex_vk_sampler_cache {
+    struct sampler_2d *s2d_;
+    void *bitmap0_;
+    int width_, height_, num_maps_;
+    VkImage img_;
+    VkDeviceMemory mem_;
+    VkImageView view_;
+    struct aex_vk_sampler_cache *next_;
+  } *sampler_cache_;
 
   /* Deferred readback: which CPU buffers the resident target maps to. */
   int dirty_;
@@ -894,6 +910,45 @@ static int vk_upload_buffer(struct aex_vulkan_backend *b, VkBufferUsageFlags usa
   return 0;
 }
 
+/* Update a persistent host-visible buffer: (re)allocate only when the data
+ * outgrows the current capacity, otherwise map and overwrite in place. Returns
+ * 0 on success. *pcap_ updated to the new capacity. */
+static int vk_update_persistent(struct aex_vulkan_backend *b, VkBufferUsageFlags usage,
+                                const void *data, size_t bytes,
+                                VkBuffer *pbuf, VkDeviceMemory *pmem, size_t *pcap) {
+  if (bytes > *pcap) {
+    size_t cap = bytes < 4096 ? 4096 : bytes;
+    VkBufferCreateInfo bci;
+    VkMemoryRequirements mr;
+    VkMemoryAllocateInfo mai;
+    if (*pbuf) { vkDestroyBuffer(b->device_, *pbuf, NULL); *pbuf = VK_NULL_HANDLE; }
+    if (*pmem) { vkFreeMemory(b->device_, *pmem, NULL); *pmem = VK_NULL_HANDLE; }
+    memset(&bci, 0, sizeof(bci));
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = cap;
+    bci.usage = usage;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(b->device_, &bci, NULL, pbuf) != VK_SUCCESS) return -1;
+    vkGetBufferMemoryRequirements(b->device_, *pbuf, &mr);
+    memset(&mai, 0, sizeof(mai));
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = mr.size;
+    if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            &mai.memoryTypeIndex)) return -1;
+    if (vkAllocateMemory(b->device_, &mai, NULL, pmem) != VK_SUCCESS) return -1;
+    if (vkBindBufferMemory(b->device_, *pbuf, *pmem, 0) != VK_SUCCESS) return -1;
+    *pcap = cap;
+  }
+  {
+    void *mapped = NULL;
+    if (vkMapMemory(b->device_, *pmem, 0, bytes, 0, &mapped) != VK_SUCCESS) return -1;
+    memcpy(mapped, data, bytes);
+    vkUnmapMemory(b->device_, *pmem);
+  }
+  return 0;
+}
+
 /* Convert one mipmap level to tightly-packed RGBA8 (bottom-up -> top-down). */
 static uint8_t *vk_convert_level_rgba(struct sampler_2d_map *m, int *psrc_bpp) {
   int src_bpp, x, y;
@@ -1003,6 +1058,48 @@ done:
   return rc;
 }
 
+/* Return a cached image/view for a sampler, uploading it only when the sampler
+ * or its level-0 bitmap changed. Returns 0 on success. */
+static int vk_get_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
+                          VkImageView *pview) {
+  struct aex_vk_sampler_cache *e;
+  void *bitmap0;
+  int w, h, nm;
+  if (!s2d || !s2d->num_maps_ || !s2d->mipmaps_ || !s2d->mipmaps_[0].bitmap_) return -1;
+  bitmap0 = s2d->mipmaps_[0].bitmap_;
+  w = s2d->mipmaps_[0].width_;
+  h = s2d->mipmaps_[0].height_;
+  nm = s2d->num_maps_;
+  for (e = b->sampler_cache_; e; e = e->next_) {
+    if (e->s2d_ == s2d && e->bitmap0_ == bitmap0 && e->width_ == w &&
+        e->height_ == h && e->num_maps_ == nm) {
+      *pview = e->view_;
+      return 0;
+    }
+  }
+  /* (Re)upload. Free an existing entry for this sampler first. */
+  for (e = b->sampler_cache_; e; e = e->next_) {
+    if (e->s2d_ == s2d) {
+      if (e->view_) vkDestroyImageView(b->device_, e->view_, NULL);
+      if (e->img_) vkDestroyImage(b->device_, e->img_, NULL);
+      if (e->mem_) vkFreeMemory(b->device_, e->mem_, NULL);
+      e->view_ = VK_NULL_HANDLE; e->img_ = VK_NULL_HANDLE; e->mem_ = VK_NULL_HANDLE;
+      e->bitmap0_ = bitmap0; e->width_ = w; e->height_ = h; e->num_maps_ = nm;
+      if (vk_upload_sampler(b, s2d, &e->img_, &e->mem_, &e->view_)) return -1;
+      *pview = e->view_;
+      return 0;
+    }
+  }
+  e = (struct aex_vk_sampler_cache *) calloc(1, sizeof(*e));
+  if (!e) return -1;
+  e->s2d_ = s2d; e->bitmap0_ = bitmap0; e->width_ = w; e->height_ = h; e->num_maps_ = nm;
+  if (vk_upload_sampler(b, s2d, &e->img_, &e->mem_, &e->view_)) { free(e); return -1; }
+  e->next_ = b->sampler_cache_;
+  b->sampler_cache_ = e;
+  *pview = e->view_;
+  return 0;
+}
+
 /* The general draw path. Renders one draw into params->rgba_ through Vulkan and
  * defers the readback to flush_. Returns 1 if it drew, 0 to decline (software
  * renders). */
@@ -1022,7 +1119,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   unsigned int width, height;
   int has_depth;
   VkBuffer vbuf = VK_NULL_HANDLE, ubuf = VK_NULL_HANDLE;
-  VkDeviceMemory vmem = VK_NULL_HANDLE, umem = VK_NULL_HANDLE;
+  VkDeviceMemory vmem = VK_NULL_HANDLE;
   VkDescriptorBufferInfo ubo_info;
   VkDescriptorImageInfo img_infos[16];
   VkWriteDescriptorSet writes[17];
@@ -1146,14 +1243,17 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
       verts[u * num_cols + c] = val;
     }
   }
-  if (vk_upload_buffer(b, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, verts,
-                       num_vertices * stride, &vbuf, &vmem)) goto done;
+  if (vk_update_persistent(b, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, verts,
+                           num_vertices * stride, &b->pv_buf_, &b->pv_mem_, &b->pv_cap_)) goto done;
+  vbuf = b->pv_buf_;
 
   /* Uniform block. */
   cb_data = aex_pack_uniform_block(params->uniforms_, &cb_bytes);
   if (cb_data && cb_bytes) {
-    if (vk_upload_buffer(b, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, cb_data, cb_bytes, &ubuf, &umem))
+    if (vk_update_persistent(b, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, cb_data, cb_bytes,
+                             &b->pu_buf_, &b->pu_mem_, &b->pu_cap_))
       goto done;
+    ubuf = b->pu_buf_;
   }
 
   /* Descriptor set: allocate one from the pool, write the uniform buffer and any
@@ -1199,8 +1299,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
       unit = *(uint32_t *) slab;
       if (unit >= params->num_sampler_2d_units_) goto done;
       s2d = (struct sampler_2d *) params->sampler_2d_units_[unit];
-      if (vk_upload_sampler(b, s2d, &samp_imgs[num_samplers], &samp_mems[num_samplers],
-                            &samp_views[num_samplers])) goto done;
+      if (vk_get_sampler(b, s2d, &samp_views[num_samplers])) goto done;
       memset(&img_infos[num_samplers], 0, sizeof(img_infos[num_samplers]));
       img_infos[num_samplers].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
       img_infos[num_samplers].imageView = samp_views[num_samplers];
@@ -1230,17 +1329,23 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
                         b->rb_width_ == width && b->rb_height_ == height &&
                         b->target_gen_ == params->framebuffer_generation_;
 
-    memset(&pci, 0, sizeof(pci));
-    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-    pci.queueFamilyIndex = b->queue_family_;
-    if (vkCreateCommandPool(b->device_, &pci, NULL, &b->cmd_pool_) != VK_SUCCESS) goto done;
-    memset(&ai, 0, sizeof(ai));
-    ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    ai.commandPool = b->cmd_pool_;
-    ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    ai.commandBufferCount = 1;
-    if (vkAllocateCommandBuffers(b->device_, &ai, &b->cmd_) != VK_SUCCESS) goto done;
+    /* Persistent command pool + buffer: create once, reset and re-record each
+     * draw instead of creating/destroying per draw. */
+    if (!b->cmd_pool_) {
+      memset(&pci, 0, sizeof(pci));
+      pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+      pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+      pci.queueFamilyIndex = b->queue_family_;
+      if (vkCreateCommandPool(b->device_, &pci, NULL, &b->cmd_pool_) != VK_SUCCESS) goto done;
+      memset(&ai, 0, sizeof(ai));
+      ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+      ai.commandPool = b->cmd_pool_;
+      ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+      ai.commandBufferCount = 1;
+      if (vkAllocateCommandBuffers(b->device_, &ai, &b->cmd_) != VK_SUCCESS) goto done;
+    } else {
+      if (vkResetCommandBuffer(b->cmd_, 0) != VK_SUCCESS) goto done;
+    }
     memset(&bi, 0, sizeof(bi));
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1389,22 +1494,13 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   rc = 1;
 
 done:
-  if (b->cmd_pool_) { vkDestroyCommandPool(b->device_, b->cmd_pool_, NULL); b->cmd_pool_ = VK_NULL_HANDLE; b->cmd_ = VK_NULL_HANDLE; }
+  /* cmd_pool_/cmd_ are persistent (reset per draw, freed at destroy). */
   free(verts);
   free(own_indices);
   free(cb_data);
   if (vmem) vkFreeMemory(b->device_, vmem, NULL);
-  if (vbuf) vkDestroyBuffer(b->device_, vbuf, NULL);
-  if (umem) vkFreeMemory(b->device_, umem, NULL);
-  if (ubuf) vkDestroyBuffer(b->device_, ubuf, NULL);
-  {
-    int si;
-    for (si = 0; si < num_samplers; si++) {
-      if (samp_views[si]) vkDestroyImageView(b->device_, samp_views[si], NULL);
-      if (samp_imgs[si]) vkDestroyImage(b->device_, samp_imgs[si], NULL);
-      if (samp_mems[si]) vkFreeMemory(b->device_, samp_mems[si], NULL);
-    }
-  }
+  /* Vertex/uniform buffers are persistent (b->pv_/pu_) and sampler images are
+   * owned by the sampler cache; nothing per-draw to free here. */
   return rc;
 }
 
@@ -1639,6 +1735,22 @@ void aex_vulkan_backend_destroy(struct aex_backend *backend) {
       if (b->dpool_) vkDestroyDescriptorPool(b->device_, b->dpool_, NULL);
       if (b->sampler_nearest_) vkDestroySampler(b->device_, b->sampler_nearest_, NULL);
       if (b->sampler_linear_) vkDestroySampler(b->device_, b->sampler_linear_, NULL);
+      if (b->cmd_pool_) vkDestroyCommandPool(b->device_, b->cmd_pool_, NULL);
+      if (b->pv_buf_) vkDestroyBuffer(b->device_, b->pv_buf_, NULL);
+      if (b->pv_mem_) vkFreeMemory(b->device_, b->pv_mem_, NULL);
+      if (b->pu_buf_) vkDestroyBuffer(b->device_, b->pu_buf_, NULL);
+      if (b->pu_mem_) vkFreeMemory(b->device_, b->pu_mem_, NULL);
+      {
+        struct aex_vk_sampler_cache *e = b->sampler_cache_;
+        while (e) {
+          struct aex_vk_sampler_cache *nx = e->next_;
+          if (e->view_) vkDestroyImageView(b->device_, e->view_, NULL);
+          if (e->img_) vkDestroyImage(b->device_, e->img_, NULL);
+          if (e->mem_) vkFreeMemory(b->device_, e->mem_, NULL);
+          free(e);
+          e = nx;
+        }
+      }
     }
     if (b->device_) vkDestroyDevice(b->device_, NULL);
     if (b->instance_) vkDestroyInstance(b->instance_, NULL);
