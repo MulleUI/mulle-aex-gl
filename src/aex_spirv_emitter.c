@@ -453,6 +453,7 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
 
   if (c->ut_) {
     size_t location, num_locations = 0;
+    size_t slot = 0;
     if (sl_uniform_table_num_locations(c->ut_, &num_locations)) return -1;
     for (location = 0; location < num_locations; location++) {
       void *slab = NULL;
@@ -465,6 +466,9 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
                                        name_buf, &final_array_size,
                                        &entry_in_array))
         continue;
+      /* Skip builtin gl_* uniforms, matching aex_pack_uniform_block so the GPU
+       * block layout and the CPU-packed data agree. */
+      if (!strncmp(name_buf, "gl_", 3)) continue;
       if (kind == slrak_sampler2D || kind == slrak_samplerCube) {
         uint32_t img = spv_type_image(c, kind == slrak_samplerCube);
         uint32_t sampled = spv_type_sampled(c, img);
@@ -495,13 +499,14 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
       }
       if (n < 256) {
         member_types[n] = t;
-        member_offsets[n] = (uint32_t) (location * 16);
+        member_offsets[n] = (uint32_t) (slot * 16);
         if (c->num_umembers_ < 256) {
           snprintf(c->umembers_[c->num_umembers_].name, sizeof(c->umembers_[0].name), "%s", name_buf);
           c->umembers_[c->num_umembers_].type = t;
           c->num_umembers_++;
         }
         n++;
+        slot++;
       }
     }
   } else {
@@ -657,6 +662,8 @@ static int uniform_member_index(struct spv_ctx *c, const char *name, uint32_t *o
                                      name_buf, &fas, &eia))
       continue;
     if (kind == slrak_sampler2D || kind == slrak_samplerCube) continue;
+    /* Skip builtin gl_* uniforms, matching build_uniforms and the CPU packer. */
+    if (!strncmp(name_buf, "gl_", 3)) continue;
     if (!strcmp(name_buf, name)) {
       switch (kind) {
         case slrak_float: *out_type = spv_type_float(c); break;
@@ -709,11 +716,13 @@ static uint32_t gen_uniform(struct spv_fctx *f, const char *name) {
   struct spv_ctx *c = f->c;
   uint32_t vtype = 0;
   uint32_t ptr_type, ptr;
+  uint32_t index_const;
   int idx = uniform_member_index(c, name, &vtype);
   if (idx < 0 || !c->uniform_var_) return 0;
   ptr_type = spv_type_ptr(c, vtype, StorageClassUniform);
   ptr = spv_id(c);
-  spv_emit(&c->func_, OpAccessChain, (uint32_t[]){ptr_type, ptr, c->uniform_var_, c->c_int_0_}, 4);
+  index_const = spv_const_int(c, idx);
+  spv_emit(&c->func_, OpAccessChain, (uint32_t[]){ptr_type, ptr, c->uniform_var_, index_const}, 4);
   return emit_load(f, ptr, vtype);
 }
 
@@ -1061,6 +1070,21 @@ static void gen_expr_stmt(struct spv_fctx *f, const struct sl_expr *x) {
   (void) gen_expr(f, x);
 }
 
+/* Start a new basic block: emit its OpLabel and clear the terminated flag. */
+static void new_block(struct spv_fctx *f, uint32_t label) {
+  spv_emit(&f->c->func_, OpLabel, (uint32_t[]){label}, 1);
+  f->terminated_ = 0;
+}
+
+/* Emit an unconditional branch to `label` unless the current block already
+ * ended (return/kill/branch). */
+static void branch_if_open(struct spv_fctx *f, uint32_t label) {
+  if (!f->terminated_) {
+    spv_emit(&f->c->func_, OpBranch, (uint32_t[]){label}, 1);
+    f->terminated_ = 1;
+  }
+}
+
 static void gen_stmt(struct spv_fctx *f, const struct sl_stmt *s) {
   struct spv_ctx *c = f->c;
   if (!s) return;
@@ -1084,8 +1108,33 @@ static void gen_stmt(struct spv_fctx *f, const struct sl_stmt *s) {
     case slsk_compound:
       gen_block(f, s);
       break;
+    case slsk_if: {
+      uint32_t cond = gen_expr(f, s->condition_);
+      uint32_t then_label = spv_id(c);
+      uint32_t else_label = spv_id(c);
+      uint32_t merge_label = spv_id(c);
+      int has_else = (s->false_branch_ != NULL);
+      if (!cond) { c->error_ = 1; break; }
+      spv_emit(&c->func_, OpSelectionMerge, (uint32_t[]){merge_label, 0}, 2);
+      spv_emit(&c->func_, OpBranchConditional,
+               (uint32_t[]){cond, then_label, has_else ? else_label : merge_label}, 3);
+      f->terminated_ = 1;
+      /* then */
+      new_block(f, then_label);
+      gen_stmt(f, s->true_branch_);
+      branch_if_open(f, merge_label);
+      /* else */
+      if (has_else) {
+        new_block(f, else_label);
+        gen_stmt(f, s->false_branch_);
+        branch_if_open(f, merge_label);
+      }
+      /* merge */
+      new_block(f, merge_label);
+      break;
+    }
     default:
-      /* Loops/if: not in the first slice; decline. */
+      /* Loops: not in this slice; decline. */
       c->error_ = 1;
       break;
   }
