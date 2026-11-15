@@ -11,6 +11,13 @@ endif()
 # contents selected with patternfile ??-source--sources
 #
 set( SOURCES
+../src/aex_attrib_fetch.c
+../src/aex_d3d11_backend.c
+../src/aex_draw_params.c
+../src/aex_hlsl_emitter.c
+../src/aex_spirv_emitter.c
+../src/aex_uniform_pack.c
+../src/aex_vulkan_backend.c
 ../src/attrib_binding_table.c
 ../src/attrib_routing.c
 ../src/attrib_set.c
@@ -33,6 +40,7 @@ src/demo-common.c
 src/main-coverage.c
 src/main-lines.c
 src/main-mipmap.c
+src/main-nanovg.c
 src/main-pixi-filters.c
 src/main-regressions.c
 src/main-sdl3-triangle.c

@@ -1,0 +1,5177 @@
+//
+// Copyright (c) 2013 Mikko Mononen memon@inside.org
+//
+// This software is provided 'as-is', without any express or implied
+// warranty.  In no event will the authors be held liable for any damages
+// arising from the use of this software.
+// Permission is granted to anyone to use this software for any purpose,
+// including commercial applications, and to alter it and redistribute it
+// freely, subject to the following restrictions:
+// 1. The origin of this software must not be misrepresented; you must not
+//    claim that you wrote the original software. If you use this software
+//    in a product, an acknowledgment in the product documentation would be
+//    appreciated but is not required.
+// 2. Altered source versions must be plainly marked as such, and must not be
+//    misrepresented as being the original software.
+// 3. This notice may not be removed or altered from any source distribution.
+//
+
+#include <stdlib.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <math.h>
+#include <memory.h>
+#include <assert.h>
+
+#define NOT_AVAILABLE_IN_FONT_CONTEXT( ctx) \
+	assert( ctx->params.contextType != NVG_FONT_CONTEXT && \
+			  "Function is not available in a NVG_FONT_CONTEXT context")
+
+#define ONLY_AVAILABLE_IN_FONT_CONTEXT( ctx) \
+	assert( ctx->params.contextType == NVG_FONT_CONTEXT && \
+			  "Function is only available in a NVG_FONT_CONTEXT context")
+
+#define NOT_AVAILABLE_IN_PATH_CONTEXT( ctx) \
+	assert( ctx->params.contextType != NVG_PATH_CONTEXT && \
+			  "Function is not available in a NVG_PATH_CONTEXT context")
+
+#define ONLY_AVAILABLE_IN_PATH_CONTEXT( ctx) \
+	assert( ctx->params.contextType == NVG_PATH_CONTEXT && \
+			  "Function is only available in a NVG_PATH_CONTEXT context")
+
+#include "nanovg.h"
+#define FONTSTASH_IMPLEMENTATION
+#include "fontstash.h"
+
+#ifndef NVG_NO_STB
+# ifndef NVG_NO_STB_IMAGE_IMPLEMENTATION
+#  define STB_IMAGE_IMPLEMENTATION
+# endif
+# include "stb_image.h"
+#endif
+
+#ifdef _MSC_VER
+#pragma warning(disable: 4100)  // unreferenced formal parameter
+#pragma warning(disable: 4127)  // conditional expression is constant
+#pragma warning(disable: 4204)  // nonstandard extension used : non-constant aggregate initializer
+#pragma warning(disable: 4706)  // assignment within conditional expression
+#endif
+
+#define NVG_INIT_FONTIMAGE_SIZE  512
+#define NVG_MAX_FONTIMAGE_SIZE   2048
+#define NVG_MAX_FONTIMAGES       4
+
+#define NVG_INIT_COMMANDS_SIZE 256
+#define NVG_INIT_POINTS_SIZE 128
+#define NVG_INIT_PATHS_SIZE 16
+#define NVG_INIT_VERTS_SIZE 256
+
+#define NVG_KAPPA90 0.5522847493f	// Length proportional to radius of a cubic bezier handle for 90deg arcs.
+
+#define NVG_COUNTOF(arr) (sizeof(arr) / sizeof(0[arr]))
+
+#define NVG_CLEARTYPE_FONT_TEXTURE   NVG_TEXTURE_RGBA
+#define NVG_FONT_TEXTURE             NVG_TEXTURE_ALPHA
+
+
+enum NVGcommands {
+	NVG_MOVETO = 0,
+	NVG_LINETO = 1,
+	NVG_BEZIERTO = 2,
+	NVG_CLOSE = 3,
+	NVG_WINDING = 4,
+};
+
+enum NVGpointFlags
+{
+	NVG_PT_CORNER = 0x01,
+	NVG_PT_LEFT = 0x02,
+	NVG_PT_BEVEL = 0x04,
+	NVG_PR_INNERBEVEL = 0x08,
+};
+
+struct NVGstate {
+	NVGcompositeOperationState compositeOperation;
+	int shapeAntiAlias;
+	NVGpaint fill;
+	NVGpaint stroke;
+	float strokeWidth;
+	float miterLimit;
+	int lineJoin;
+	int lineCap;
+	int tess;
+	float alpha;
+	float xform[6];
+	NVGscissor scissor;
+	float fontSize;
+	float letterSpacing;
+	float lineHeight;
+	float fontBlur;
+	int clearType;
+	int textAlign;
+	int fontId;
+};
+typedef struct NVGstate NVGstate;
+
+struct NVGpoint {
+	float x,y;
+	float dx, dy;
+	float len;
+	float dmx, dmy;
+	unsigned char flags;
+};
+typedef struct NVGpoint NVGpoint;
+
+struct NVGpathCache {
+	NVGpoint* points;
+	int npoints;
+	int cpoints;
+	NVGpath* paths;
+	int npaths;
+	int cpaths;
+	NVGvertex* verts;
+	int nverts;
+	int cverts;
+	float bounds[4];
+};
+typedef struct NVGpathCache NVGpathCache;
+
+struct NVGfontContext {
+	struct FONScontext* fs;
+	int fontImages[NVG_MAX_FONTIMAGES];
+	int fontImageIdx;
+};
+typedef struct NVGfontContext NVGfontContext;
+
+//
+// A path store holds everything that belongs to the path that is currently
+// being built. The context uses one store at a time, nvgPush detaches the
+// current one and installs a clean one, nvgPop puts the old one back.
+//
+struct NVGpathStore
+{
+	float          *commands;
+	int             ccommands;
+	int             ncommands;
+	float           commandx, commandy;
+	NVGpathCache   *cache;
+};
+typedef struct NVGpathStore NVGpathStore;
+
+//
+// Everything nvgPush saves. The atlas, the images and the params are shared
+// and are deliberately not part of a frame. Only the states that really exist
+// are copied, so the record is malloc'd at push time with a states tail and
+// freed again by nvgPop. The pushed frames form a singly linked list through
+// 'previous', the context only keeps the top one.
+//
+struct NVGframe
+{
+	float         windowWidth;
+	float         windowHeight;
+	float         devicePixelRatio;
+	int           pathOnly;
+	int           drawCallCount;
+	int           fillTriCount;
+	int           strokeTriCount;
+	int           textTriCount;
+	int           nstates;
+	NVGpathStore *store;             // the store that was current before the push
+	struct NVGframe *previous;       // the frame below this one, NULL at the bottom
+	NVGstate      states[ 1];        // keep this at the bottom
+};
+typedef struct NVGframe NVGframe;
+
+struct NVGcontext {
+	NVGparams params;
+	float* commands;
+	int ccommands;
+	int ncommands;
+	float commandx, commandy;
+	NVGpathCache* cache;
+	NVGfontContext  fontContexts[ 2]; // 0: gray 1: cleartype
+	float tessTol;
+	float distTol;
+	float fringeWidth;
+	float devicePxRatio;
+	float viewWidth;
+	float viewHeight;
+	int drawCallCount;
+	int fillTriCount;
+	int strokeTriCount;
+	int textTriCount;
+	int pathOnly;
+	int emojiFontId;
+	int nstates;
+	NVGframe       *frame;           // top of the pushed frames, NULL when none
+	int             nframes;
+	int            *clipImages;      // mask textures created this frame
+	int             nclipImages;
+	int             cclipImages;
+	NVGpathStore   *currentPathStore;
+	FILE *trace;
+	char *traceName;
+	NVGstate states[1]; // keep this at the bottom
+};
+
+#include "nanovg-trace-support.inc"
+
+
+static float nvg__sqrtf(float a) { return sqrtf(a); }
+static float nvg__modf(float a, float b) { return fmodf(a, b); }
+static float nvg__sinf(float a) { return sinf(a); }
+static float nvg__cosf(float a) { return cosf(a); }
+static float nvg__tanf(float a) { return tanf(a); }
+static float nvg__atan2f(float a,float b) { return atan2f(a, b); }
+static float nvg__acosf(float a) { return acosf(a); }
+
+static int nvg__mini(int a, int b) { return a < b ? a : b; }
+static int nvg__maxi(int a, int b) { return a > b ? a : b; }
+static int nvg__clampi(int a, int mn, int mx) { return a < mn ? mn : (a > mx ? mx : a); }
+static float nvg__minf(float a, float b) { return a < b ? a : b; }
+static float nvg__maxf(float a, float b) { return a > b ? a : b; }
+static float nvg__absf(float a) { return a >= 0.0f ? a : -a; }
+static float nvg__signf(float a) { return a >= 0.0f ? 1.0f : -1.0f; }
+static float nvg__clampf(float a, float mn, float mx) { return a < mn ? mn : (a > mx ? mx : a); }
+static float nvg__cross(float dx0, float dy0, float dx1, float dy1) { return dx1*dy0 - dx0*dy1; }
+
+static float nvg__normalize(float *x, float* y)
+{
+	float d = nvg__sqrtf((*x)*(*x) + (*y)*(*y));
+	if (d > 1e-6f) {
+		float id = 1.0f / d;
+		*x *= id;
+		*y *= id;
+	}
+	return d;
+}
+
+
+static int nvg__isTransformFlipped(const float *xform)
+{
+	float det = xform[0] * xform[3] - xform[2] * xform[1];
+	return( det < 0);
+}
+
+static int   nvg__isTransformIdentity(float* t)
+{
+	return( t[0] == 1.0f && t[1] == 0.0f &&
+			  t[2] == 0.0f && t[3] == 1.0f &&
+			  t[4] == 0.0f && t[5] == 0.0f);
+}
+
+
+static int   nvg__isTransformTranslate(float* t)
+{
+	return( t[0] == 1.0f && t[1] == 0.0f &&
+			  t[2] == 0.0f && t[3] == 1.0f);
+}
+
+
+void nvgTransformPoint(float* dx, float* dy, const float* t, float sx, float sy)
+{
+	*dx = sx*t[0] + sy*t[2] + t[4];
+	*dy = sx*t[1] + sy*t[3] + t[5];
+}
+
+static void nvgTranslatePoint(float* dx, float* dy, const float* t, float sx, float sy)
+{
+	*dx = sx + t[4];
+	*dy = sy + t[5];
+}
+
+
+static void nvg__deletePathCache(NVGpathCache* c)
+{
+	if (c == NULL) return;
+	if (c->points != NULL) free(c->points);
+	if (c->paths != NULL) free(c->paths);
+	if (c->verts != NULL) free(c->verts);
+	free(c);
+}
+
+static NVGpathCache* nvg__allocPathCache(void)
+{
+	NVGpathCache* c = (NVGpathCache*)malloc(sizeof(NVGpathCache));
+	if (c == NULL) goto error;
+	memset(c, 0, sizeof(NVGpathCache));
+
+	c->points = (NVGpoint*)malloc(sizeof(NVGpoint)*NVG_INIT_POINTS_SIZE);
+	if (!c->points) goto error;
+	c->cpoints = NVG_INIT_POINTS_SIZE;
+
+	c->paths = (NVGpath*)malloc(sizeof(NVGpath)*NVG_INIT_PATHS_SIZE);
+	if (!c->paths) goto error;
+	c->cpaths = NVG_INIT_PATHS_SIZE;
+
+	c->verts = (NVGvertex*)malloc(sizeof(NVGvertex)*NVG_INIT_VERTS_SIZE);
+	if (!c->verts) goto error;
+	c->cverts = NVG_INIT_VERTS_SIZE;
+
+	// marker for not analyzed cache (->dx, ->dy and ->len of points are
+	// invalid)
+	c->bounds[ 0] = INFINITY;
+
+	return c;
+error:
+	nvg__deletePathCache(c);
+	return NULL;
+}
+
+
+static int nvg__copyPathCache(NVGpathCache *c, NVGpathCache *src)
+{
+	assert( c->npaths == 0);
+
+	if( ! src->npaths)
+		return( 1);
+
+	if( src->npoints > NVG_INIT_POINTS_SIZE)
+	{
+		c->points = (NVGpoint*) realloc( c->points, sizeof(NVGpoint) * src->npoints);
+		if (!c->points) return( 0);
+		c->cpoints = src->npoints;
+	}
+	memcpy( c->points, src->points, sizeof(NVGpoint) * src->npoints);
+	c->npoints = src->npoints;
+
+	if( src->npaths > NVG_INIT_PATHS_SIZE)
+	{
+		c->paths = (NVGpath*) realloc( c->paths, sizeof(NVGpath) * src->npaths);
+		if (!c->paths) return( 0);
+		c->cpaths = src->npaths;
+	}
+	memcpy( c->paths, src->paths, sizeof(NVGpath) * src->npaths);
+	c->npaths  = src->npaths;
+
+	if( src->nverts > NVG_INIT_VERTS_SIZE)
+	{
+		c->verts = (NVGvertex*) realloc(c->verts, sizeof(NVGvertex)*src->nverts);
+		if (!c->verts) return( 0);
+		c->cverts = src->nverts;
+	}
+	memcpy( c->verts, src->verts, sizeof(NVGvertex) * src->nverts);
+	c->nverts  = src->nverts;
+
+	memcpy( c->bounds, src->bounds, sizeof( c->bounds));
+	return( 1);
+}
+
+
+static void   nvg__transformPathCachePoints( NVGpathCache *c, float xform[ 6])
+{
+	NVGpoint   *p;
+	NVGpoint   *sentinel;
+
+	if( nvg__isTransformIdentity( xform))
+		return;
+
+	p        = c->points;
+	sentinel = &p[ c->npoints];
+	while( p < sentinel)
+	{
+		nvgTranslatePoint( &p->x, &p->y, xform, p->x, p->y);
+		++p;
+	}
+
+	nvgTranslatePoint( &c->bounds[0], &c->bounds[1], xform, c->bounds[0], c->bounds[1]);
+	nvgTranslatePoint( &c->bounds[2], &c->bounds[3], xform, c->bounds[2], c->bounds[3]);
+}
+
+
+static void nvg__setDevicePixelRatio(NVGcontext* ctx, float ratio)
+{
+	ctx->tessTol = 0.25f / ratio;
+	ctx->distTol = 0.01f / ratio;
+	ctx->fringeWidth = 1.0f / ratio;
+	ctx->devicePxRatio = ratio;
+}
+
+static NVGcompositeOperationState nvg__compositeOperationState(int op)
+{
+	int sfactor, dfactor;
+
+	if (op == NVG_SOURCE_OVER)
+	{
+		sfactor = NVG_ONE;
+		dfactor = NVG_ONE_MINUS_SRC_ALPHA;
+	}
+	else if (op == NVG_SOURCE_IN)
+	{
+		sfactor = NVG_DST_ALPHA;
+		dfactor = NVG_ZERO;
+	}
+	else if (op == NVG_SOURCE_OUT)
+	{
+		sfactor = NVG_ONE_MINUS_DST_ALPHA;
+		dfactor = NVG_ZERO;
+	}
+	else if (op == NVG_ATOP)
+	{
+		sfactor = NVG_DST_ALPHA;
+		dfactor = NVG_ONE_MINUS_SRC_ALPHA;
+	}
+	else if (op == NVG_DESTINATION_OVER)
+	{
+		sfactor = NVG_ONE_MINUS_DST_ALPHA;
+		dfactor = NVG_ONE;
+	}
+	else if (op == NVG_DESTINATION_IN)
+	{
+		sfactor = NVG_ZERO;
+		dfactor = NVG_SRC_ALPHA;
+	}
+	else if (op == NVG_DESTINATION_OUT)
+	{
+		sfactor = NVG_ZERO;
+		dfactor = NVG_ONE_MINUS_SRC_ALPHA;
+	}
+	else if (op == NVG_DESTINATION_ATOP)
+	{
+		sfactor = NVG_ONE_MINUS_DST_ALPHA;
+		dfactor = NVG_SRC_ALPHA;
+	}
+	else if (op == NVG_LIGHTER)
+	{
+		sfactor = NVG_ONE;
+		dfactor = NVG_ONE;
+	}
+	else if (op == NVG_COPY)
+	{
+		sfactor = NVG_ONE;
+		dfactor = NVG_ZERO;
+	}
+	else if (op == NVG_XOR)
+	{
+		sfactor = NVG_ONE_MINUS_DST_ALPHA;
+		dfactor = NVG_ONE_MINUS_SRC_ALPHA;
+	}
+	else
+	{
+		sfactor = NVG_ONE;
+		dfactor = NVG_ZERO;
+	}
+
+	NVGcompositeOperationState state;
+	state.srcRGB = sfactor;
+	state.dstRGB = dfactor;
+	state.srcAlpha = sfactor;
+	state.dstAlpha = dfactor;
+	return state;
+}
+
+static NVGstate* nvg__getState(NVGcontext* ctx)
+{
+	return &ctx->states[ctx->nstates-1];
+}
+
+static void nvg__fatal( const char* format, ...)
+{
+	va_list  args;
+
+	fflush( stdout);
+	va_start( args, format);
+	fprintf( stderr, "nanovg fatal: ");
+	vfprintf( stderr, format, args);
+	fputc( '\n', stderr);
+	va_end( args);
+	abort();
+}
+
+
+// defined further down, the frames need it
+static void nvg__clearPathCache( NVGcontext* ctx);
+
+
+static int nvg__initPathStore( NVGpathStore* store)
+{
+	memset( store, 0, sizeof( *store));
+
+	store->commands = (float*) malloc( sizeof( float) * NVG_INIT_COMMANDS_SIZE);
+	if( ! store->commands)
+		return( 0);
+	store->ccommands = NVG_INIT_COMMANDS_SIZE;
+	store->cache     = nvg__allocPathCache();
+	return( store->cache != NULL);
+}
+
+
+static void nvg__deletePathStore( NVGpathStore* store)
+{
+	if( ! store)
+		return;
+
+	if( store->commands)
+		free( store->commands);
+	if( store->cache)
+		nvg__deletePathCache( store->cache);
+	free( store);
+}
+
+
+//
+// A store that is installed in the context must have a command buffer and a
+// cache. nvgCopyPath throws the cache away when it fails to copy it, so a
+// repaired store is the only way to keep the pool usable.
+//
+static void nvg__repairPathStore( NVGpathStore* store)
+{
+	if( ! store->commands)
+	{
+		store->commands = (float*) malloc( sizeof( float) * NVG_INIT_COMMANDS_SIZE);
+		if( ! store->commands)
+			nvg__fatal( "cannot allocate a command buffer for a path store");
+		store->ccommands = NVG_INIT_COMMANDS_SIZE;
+	}
+	if( ! store->cache)
+	{
+		store->cache = nvg__allocPathCache();
+		if( ! store->cache)
+			nvg__fatal( "cannot allocate a cache for a path store");
+	}
+}
+
+
+//
+// While a store is the current one, the context owns the command buffer and
+// the cache and both can have been reallocated or thrown away since the store
+// was installed. Write them back before switching stores.
+//
+static void nvg__syncCurrentPathStore( NVGcontext* ctx)
+{
+	NVGpathStore   *store;
+
+	store = ctx->currentPathStore;
+	if( ! store)
+		return;
+	if( ! ctx->commands && ! ctx->cache)
+		return;
+
+	store->commands  = ctx->commands;
+	store->ccommands = ctx->ccommands;
+	store->ncommands = ctx->ncommands;
+	store->commandx  = ctx->commandx;
+	store->commandy  = ctx->commandy;
+	store->cache     = ctx->cache;
+}
+
+
+static NVGpathStore  *nvg__allocPathStore( void)
+{
+	NVGpathStore   *store;
+
+	store = (NVGpathStore*) malloc( sizeof( NVGpathStore));
+	if( ! store)
+		return( NULL);
+	if( ! nvg__initPathStore( store))
+	{
+		nvg__deletePathStore( store);
+		return( NULL);
+	}
+	return( store);
+}
+
+
+//
+// Deletes the current store plus the stores that pushed frames still hold.
+// Afterwards the context no longer owns a command buffer or a cache.
+//
+static void nvg__deleteFrames( NVGcontext* ctx)
+{
+	NVGframe   *frame;
+
+	nvg__syncCurrentPathStore( ctx);
+	if( ctx->currentPathStore)
+		nvg__deletePathStore( ctx->currentPathStore);
+	else
+	{
+		// nvgCreateInternal can fail after it allocated the command buffer and
+		// the cache but before it wrapped them into a store. Nothing owns them
+		// then, so they have to go here.
+		if( ctx->commands)
+			free( ctx->commands);
+		if( ctx->cache)
+			nvg__deletePathCache( ctx->cache);
+	}
+	ctx->currentPathStore = NULL;
+
+	while( ctx->frame)
+	{
+		frame      = ctx->frame;
+		ctx->frame = frame->previous;
+		nvg__deletePathStore( frame->store);
+		free( frame);
+	}
+	ctx->nframes = 0;
+
+	// the stores owned them
+	ctx->commands  = NULL;
+	ctx->ccommands = 0;
+	ctx->ncommands = 0;
+	ctx->cache     = NULL;
+}
+
+
+NVGcontext* nvgCreateInternal(NVGparams* params)
+{
+	FONSparams fontParams;
+	size_t extraBytes = (params->cStates - 1) * sizeof( NVGstate);
+	NVGcontext* ctx = (NVGcontext*)malloc(sizeof(NVGcontext) + extraBytes);
+	int i;
+	int fontImage;
+	struct NVGfontContext  *fctx;
+	NVGpathStore  *store;
+
+	if (ctx == NULL) goto error;
+	memset(ctx, 0, sizeof(NVGcontext));
+
+	ctx->params = *params;
+	ctx->emojiFontId = FONS_INVALID;
+
+	// font context does not do commands or need a cache
+	if( ctx->params.contextType != NVG_FONT_CONTEXT)
+	{
+		ctx->commands = (float*)malloc(sizeof(float)*NVG_INIT_COMMANDS_SIZE);
+		if (!ctx->commands) goto error;
+		ctx->ncommands = 0;
+		ctx->ccommands = NVG_INIT_COMMANDS_SIZE;
+		ctx->cache = nvg__allocPathCache();
+		if (ctx->cache == NULL) goto error;
+	}
+
+	// the command buffer and the cache become the context's first path store,
+	// nvgPush allocates further ones on demand
+	if( ctx->params.contextType != NVG_FONT_CONTEXT)
+	{
+		store = (NVGpathStore*) malloc( sizeof( NVGpathStore));
+		if( ! store)
+			goto error;
+		memset( store, 0, sizeof( *store));
+		store->commands        = ctx->commands;
+		store->ccommands       = ctx->ccommands;
+		store->cache           = ctx->cache;
+		ctx->currentPathStore  = store;
+	}
+
+	nvgSave(ctx);
+	nvgReset(ctx);
+
+	nvg__setDevicePixelRatio(ctx, 1.0f);
+
+	if( ctx->params.contextType == NVG_PATH_CONTEXT)
+		return( ctx);
+
+	memset(&fontParams, 0, sizeof(fontParams));
+	fontParams.width  = NVG_INIT_FONTIMAGE_SIZE;
+	fontParams.height = NVG_INIT_FONTIMAGE_SIZE;
+
+	// only in full context
+	if( ctx->params.contextType == NVG_FULL_CONTEXT)
+		if (ctx->params.renderCreate(ctx->params.userPtr) == 0) { fprintf(stderr, "nvgCreateInternal: renderCreate failed\n"); goto error; }
+
+	// Init font rendering
+	for( i = 0; i < ((params->clearType || params->emoji) ? 2 : 1); i++)
+	{
+		fctx = &ctx->fontContexts[ i];
+
+		fontParams.pixelsize = i ? 4 : 1;
+		fontParams.bytewidth = fontParams.pixelsize * fontParams.width;
+
+		fontParams.flags = FONS_ZERO_TOPLEFT;
+
+		fctx->fs = fonsCreateInternal(&fontParams);
+		if (fctx->fs == NULL) { fprintf(stderr, "nvgCreateInternal: fonsCreateInternal failed (i=%d)\n", i); goto error; }
+
+		// we have no cleartype in font context
+		if( ctx->params.contextType == NVG_FONT_CONTEXT)
+			break;
+
+		// Create font texture
+		fontImage = ctx->params.renderCreateTexture(ctx->params.userPtr,
+																  i
+																  ? NVG_CLEARTYPE_FONT_TEXTURE
+																  : NVG_FONT_TEXTURE,
+																  fontParams.width,
+																  fontParams.height,
+																  0,
+																  NULL);
+		fctx->fontImages[0] = fontImage;
+		if (fontImage == 0) { fprintf(stderr, "nvgCreateInternal: renderCreateTexture failed (i=%d)\n", i); goto error; }
+	}
+
+	return ctx;
+
+error:
+	nvgDeleteInternal(ctx);
+	return 0;
+}
+
+NVGparams* nvgInternalParams(NVGcontext* ctx)
+{
+	 return &ctx->params;
+}
+
+static void  nvg__deleteFontContext( NVGcontext* ctx, int i)
+{
+	NVGfontContext  *fctx;
+	int  j;
+	NVGstate* state = nvg__getState(ctx);
+
+	assert( i >= 0 && i < 2);
+
+	fctx = &ctx->fontContexts[ i];
+
+	if (fctx->fs)
+		fonsDeleteInternal(fctx->fs);
+
+	for (j = 0; j < NVG_MAX_FONTIMAGES; j++) {
+		if (fctx->fontImages[j] != 0) {
+			nvgDeleteImage(ctx, fctx->fontImages[j]);
+		}
+	}
+
+	memset( fctx, 0, sizeof( *fctx));
+	state->clearType = 0;
+}
+
+
+void nvgDeleteInternal(NVGcontext* ctx)
+{
+	if (ctx == NULL) return;
+	nvg__deleteFrames( ctx);
+	if (ctx->commands != NULL) free(ctx->commands);
+	if (ctx->cache != NULL) nvg__deletePathCache(ctx->cache);
+
+	nvg__deleteFontContext( ctx, 1);
+	nvg__deleteFontContext( ctx, 0);
+
+	if (ctx->traceName != NULL) free(ctx->traceName);
+
+	if (ctx->params.renderDelete != NULL)
+		ctx->params.renderDelete(ctx->params.userPtr);
+
+	free( ctx->clipImages);
+	free(ctx);
+}
+
+// Path clip masks are per frame, because every nvgBeginFrame resets the
+// clip state. They have to outlive the deferred draw calls, so they are only
+// deleted at the end of the frame.
+static void nvg__addClipImage(NVGcontext* ctx, int image)
+{
+	int   n;
+	int  *images;
+
+	if (ctx->nclipImages + 1 > ctx->cclipImages) {
+		n = ctx->nclipImages + 8 + ctx->cclipImages / 2;
+		images = (int*) realloc(ctx->clipImages, sizeof(int) * n);
+		if (images == NULL) {
+			nvgDeleteImage(ctx, image);
+			return;
+		}
+		ctx->clipImages = images;
+		ctx->cclipImages = n;
+	}
+	ctx->clipImages[ctx->nclipImages++] = image;
+}
+
+
+static void nvg__deleteClipImages(NVGcontext* ctx)
+{
+	int  i;
+
+	for (i = 0; i < ctx->nclipImages; i++)
+		nvgDeleteImage(ctx, ctx->clipImages[i]);
+	ctx->nclipImages = 0;
+}
+
+
+void nvgBeginFrame(NVGcontext* ctx, float windowWidth, float windowHeight, float devicePixelRatio)
+{
+  nvgBeginFrame_enter(ctx, windowWidth, windowHeight, devicePixelRatio);
+/*	printf("Tris: draws:%d  fill:%d  stroke:%d  text:%d  TOT:%d\n",
+		ctx->drawCallCount, ctx->fillTriCount, ctx->strokeTriCount, ctx->textTriCount,
+		ctx->fillTriCount+ctx->strokeTriCount+ctx->textTriCount);*/
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	ctx->nstates = 0;
+	nvgSave(ctx);
+	nvgReset(ctx);
+
+	nvg__setDevicePixelRatio(ctx, devicePixelRatio);
+
+	ctx->viewWidth  = windowWidth;
+	ctx->viewHeight = windowHeight;
+
+	ctx->params.renderViewport(ctx->params.userPtr, windowWidth, windowHeight, devicePixelRatio);
+
+	ctx->drawCallCount = 0;
+	ctx->fillTriCount = 0;
+	ctx->strokeTriCount = 0;
+	ctx->textTriCount = 0;
+}
+
+
+void nvgChangeFrame(NVGcontext* ctx, float windowWidth, float windowHeight, float devicePixelRatio)
+{
+  nvgChangeFrame_enter(ctx, windowWidth, windowHeight, devicePixelRatio);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	assert(ctx->nstates);
+
+	ctx->params.renderFlush(ctx->params.userPtr);
+
+	nvgReset(ctx);
+
+	nvg__setDevicePixelRatio(ctx, devicePixelRatio);
+	ctx->viewWidth  = windowWidth;
+	ctx->viewHeight = windowHeight;
+	ctx->params.renderViewport(ctx->params.userPtr, windowWidth, windowHeight, devicePixelRatio);
+}
+
+
+void nvgCancelFrame(NVGcontext* ctx)
+{
+  nvgCancelFrame_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+	ctx->params.renderCancel(ctx->params.userPtr);
+}
+
+
+void nvgFlushFrame(NVGcontext* ctx)
+{
+  nvgFlushFrame_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+	ctx->params.renderFlush(ctx->params.userPtr);
+}
+
+
+void nvgEndFrame(NVGcontext* ctx)
+{
+  nvgEndFrame_enter(ctx);
+	int  k;
+	NVGfontContext  *fctx;
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+	ctx->params.renderFlush(ctx->params.userPtr);
+
+	nvg__deleteClipImages(ctx);
+
+	for( k = 0; k < 2; k++)
+	{
+		fctx = &ctx->fontContexts[ k];
+		if (fctx->fontImageIdx != 0) {
+			int fontImage = fctx->fontImages[fctx->fontImageIdx];
+			fctx->fontImages[fctx->fontImageIdx] = 0;
+			int i, j, iw, ih;
+			// delete images that smaller than current one
+			if (fontImage == 0)
+				continue;
+
+			nvgImageSize(ctx, fontImage, &iw, &ih);
+			for (i = j = 0; i < fctx->fontImageIdx; i++) {
+				if (fctx->fontImages[i] != 0) {
+					int nw, nh;
+					int image = fctx->fontImages[i];
+					fctx->fontImages[i] = 0;
+					nvgImageSize(ctx, image, &nw, &nh);
+					if (nw < iw || nh < ih)
+						nvgDeleteImage(ctx, image);
+					else
+						fctx->fontImages[j++] = image;
+				}
+			}
+			// make current font image to first
+			fctx->fontImages[j] = fctx->fontImages[0];
+			fctx->fontImages[0] = fontImage;
+			fctx->fontImageIdx = 0;
+		}
+	}
+}
+
+
+void nvgPush(NVGcontext* ctx, float windowWidth, float windowHeight, float devicePixelRatio)
+{
+	NVGpathStore   *store;
+	NVGframe       *frame;
+
+	nvgTraceComment_enter( ctx, "nvgPush");
+
+	if( ! ctx)
+		nvg__fatal( "nvgPush: no context");
+	if( ctx->params.contextType != NVG_FULL_CONTEXT)
+		nvg__fatal( "nvgPush: frames are only available in a NVG_FULL_CONTEXT context");
+	// nvgCreateInternal leaves a saved state but no viewport behind, so a
+	// context that never began a frame would make nvgPop renderViewport( 0, 0)
+	if( ctx->nstates <= 0 || ctx->viewWidth <= 0.0f || ctx->viewHeight <= 0.0f)
+		nvg__fatal( "nvgPush: no frame is active, call nvgBeginFrame first");
+	if( ctx->nframes >= NVG_MAX_FRAMES)
+		nvg__fatal( "nvgPush: nesting depth exhausted, NVG_MAX_FRAMES is %d", NVG_MAX_FRAMES);
+
+	// the sub-frame draws into its own command buffer
+	store = nvg__allocPathStore();
+	if( ! store)
+		nvg__fatal( "nvgPush: cannot allocate a path store");
+
+	frame = (NVGframe*) malloc( sizeof( NVGframe) + (ctx->nstates - 1) * sizeof( NVGstate));
+	if( ! frame)
+	{
+		nvg__deletePathStore( store);
+		nvg__fatal( "nvgPush: cannot allocate a frame");
+	}
+
+	// the frame stores the viewport that has to be restored, not the one it
+	// starts with
+	frame->windowWidth      = ctx->viewWidth;
+	frame->windowHeight     = ctx->viewHeight;
+	frame->devicePixelRatio = ctx->devicePxRatio;
+	frame->pathOnly         = ctx->pathOnly;
+	frame->drawCallCount    = ctx->drawCallCount;
+	frame->fillTriCount     = ctx->fillTriCount;
+	frame->strokeTriCount   = ctx->strokeTriCount;
+	frame->textTriCount     = ctx->textTriCount;
+
+	frame->nstates = ctx->nstates;
+	memcpy( frame->states, ctx->states, sizeof( NVGstate) * ctx->nstates);
+
+	//
+	// detach the current path store, the sub-frame gets the fresh one
+	//
+	nvg__syncCurrentPathStore( ctx);
+	nvg__repairPathStore( ctx->currentPathStore);
+	frame->store = ctx->currentPathStore;
+
+	frame->previous            = ctx->frame;
+	ctx->frame                 = frame;
+	ctx->currentPathStore      = store;
+
+	ctx->commands  = store->commands;
+	ctx->ccommands = store->ccommands;
+	ctx->ncommands = 0;
+	ctx->commandx  = 0.0f;
+	ctx->commandy  = 0.0f;
+	ctx->cache     = store->cache;
+
+	// nvg__clearPathCache does not reset the command position, a stale
+	// commandx would add a line from the previous frame's last point
+	nvg__clearPathCache( ctx);
+
+	//
+	// start the clean frame, this mirrors nvgBeginFrame
+	//
+	ctx->nstates = 0;
+	nvgSave( ctx);
+	nvgReset( ctx);
+
+	nvg__setDevicePixelRatio( ctx, devicePixelRatio);
+	ctx->viewWidth  = windowWidth;
+	ctx->viewHeight = windowHeight;
+	ctx->params.renderViewport( ctx->params.userPtr,
+								windowWidth, windowHeight, devicePixelRatio);
+
+	ctx->drawCallCount  = 0;
+	ctx->fillTriCount   = 0;
+	ctx->strokeTriCount = 0;
+	ctx->textTriCount   = 0;
+
+	ctx->nframes++;
+}
+
+
+void nvgPop(NVGcontext* ctx)
+{
+	NVGframe       *frame;
+	NVGpathStore   *store;
+
+	nvgTraceComment_enter( ctx, "nvgPop");
+
+	if( ! ctx)
+		nvg__fatal( "nvgPop: no context");
+	if( ctx->params.contextType != NVG_FULL_CONTEXT)
+		nvg__fatal( "nvgPop: frames are only available in a NVG_FULL_CONTEXT context");
+	if( ctx->nframes <= 0)
+		nvg__fatal( "nvgPop: there is no pushed frame to pop");
+
+	ctx->nframes--;
+	frame      = ctx->frame;
+	ctx->frame = frame->previous;
+
+	//
+	// throw the sub-frame's path store away, the next push gets a fresh one
+	//
+	nvg__syncCurrentPathStore( ctx);
+	nvg__deletePathStore( ctx->currentPathStore);
+
+	//
+	// reinstate the detached path store
+	//
+	store                 = frame->store;
+	ctx->currentPathStore = store;
+	ctx->commands         = store->commands;
+	ctx->ccommands        = store->ccommands;
+	ctx->ncommands        = store->ncommands;
+	ctx->commandx         = store->commandx;
+	ctx->commandy         = store->commandy;
+	ctx->cache            = store->cache;
+
+	//
+	// reinstate the state stack
+	//
+	ctx->nstates = frame->nstates;
+	if( ctx->nstates > 0)
+		memcpy( ctx->states, frame->states, sizeof( NVGstate) * ctx->nstates);
+
+	//
+	// reinstate viewport, pixel ratio and counters
+	//
+	ctx->pathOnly       = frame->pathOnly;
+	ctx->drawCallCount  = frame->drawCallCount;
+	ctx->fillTriCount   = frame->fillTriCount;
+	ctx->strokeTriCount = frame->strokeTriCount;
+	ctx->textTriCount   = frame->textTriCount;
+
+	nvg__setDevicePixelRatio( ctx, frame->devicePixelRatio);
+	ctx->viewWidth  = frame->windowWidth;
+	ctx->viewHeight = frame->windowHeight;
+	ctx->params.renderViewport( ctx->params.userPtr,
+								frame->windowWidth, frame->windowHeight,
+								frame->devicePixelRatio);
+
+	free( frame);
+}
+
+
+NVGcolor nvgRGB(unsigned char r, unsigned char g, unsigned char b)
+{
+	return nvgRGBA(r,g,b,255);
+}
+
+NVGcolor nvgRGBf(float r, float g, float b)
+{
+	return nvgRGBAf(r,g,b,1.0f);
+}
+
+NVGcolor nvgRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+	NVGcolor color;
+	// Use longer initialization to suppress warning.
+	color.r = r / 255.0f;
+	color.g = g / 255.0f;
+	color.b = b / 255.0f;
+	color.a = a / 255.0f;
+	return color;
+}
+
+NVGcolor nvgRGBAf(float r, float g, float b, float a)
+{
+	NVGcolor color;
+	// Use longer initialization to suppress warning.
+	color.r = r;
+	color.g = g;
+	color.b = b;
+	color.a = a;
+	return color;
+}
+
+NVGcolor nvgTransRGBA(NVGcolor c, unsigned char a)
+{
+	c.a = a / 255.0f;
+	return c;
+}
+
+NVGcolor nvgTransRGBAf(NVGcolor c, float a)
+{
+	c.a = a;
+	return c;
+}
+
+NVGcolor nvgLerpRGBA(NVGcolor c0, NVGcolor c1, float u)
+{
+	int i;
+	float oneminu;
+	NVGcolor cint = {{{0}}};
+
+	u = nvg__clampf(u, 0.0f, 1.0f);
+	oneminu = 1.0f - u;
+	for( i = 0; i <4; i++ )
+	{
+		cint.rgba[i] = c0.rgba[i] * oneminu + c1.rgba[i] * u;
+	}
+
+	return cint;
+}
+
+NVGcolor nvgHSL(float h, float s, float l)
+{
+	return nvgHSLA(h,s,l,255);
+}
+
+static float nvg__hue(float h, float m1, float m2)
+{
+	if (h < 0) h += 1;
+	if (h > 1) h -= 1;
+	if (h < 1.0f/6.0f)
+		return m1 + (m2 - m1) * h * 6.0f;
+	else if (h < 3.0f/6.0f)
+		return m2;
+	else if (h < 4.0f/6.0f)
+		return m1 + (m2 - m1) * (2.0f/3.0f - h) * 6.0f;
+	return m1;
+}
+
+NVGcolor nvgHSLA(float h, float s, float l, unsigned char a)
+{
+	float m1, m2;
+	NVGcolor col;
+	h = nvg__modf(h, 1.0f);
+	if (h < 0.0f) h += 1.0f;
+	s = nvg__clampf(s, 0.0f, 1.0f);
+	l = nvg__clampf(l, 0.0f, 1.0f);
+	m2 = l <= 0.5f ? (l * (1 + s)) : (l + s - l * s);
+	m1 = 2 * l - m2;
+	col.r = nvg__clampf(nvg__hue(h + 1.0f/3.0f, m1, m2), 0.0f, 1.0f);
+	col.g = nvg__clampf(nvg__hue(h, m1, m2), 0.0f, 1.0f);
+	col.b = nvg__clampf(nvg__hue(h - 1.0f/3.0f, m1, m2), 0.0f, 1.0f);
+	col.a = a/255.0f;
+	return col;
+}
+
+void nvgTransformIdentity(float* t)
+{
+	t[0] = 1.0f; t[1] = 0.0f;
+	t[2] = 0.0f; t[3] = 1.0f;
+	t[4] = 0.0f; t[5] = 0.0f;
+}
+
+void nvgTransformTranslate(float* t, float tx, float ty)
+{
+	t[0] = 1.0f; t[1] = 0.0f;
+	t[2] = 0.0f; t[3] = 1.0f;
+	t[4] = tx; t[5] = ty;
+}
+
+void nvgTransformScale(float* t, float sx, float sy)
+{
+	t[0] = sx; t[1] = 0.0f;
+	t[2] = 0.0f; t[3] = sy;
+	t[4] = 0.0f; t[5] = 0.0f;
+}
+
+void nvgTransformRotate(float* t, float a)
+{
+	float cs = nvg__cosf(a), sn = nvg__sinf(a);
+	t[0] = cs; t[1] = sn;
+	t[2] = -sn; t[3] = cs;
+	t[4] = 0.0f; t[5] = 0.0f;
+}
+
+void nvgTransformSkewX(float* t, float a)
+{
+	t[0] = 1.0f; t[1] = 0.0f;
+	t[2] = nvg__tanf(a); t[3] = 1.0f;
+	t[4] = 0.0f; t[5] = 0.0f;
+}
+
+void nvgTransformSkewY(float* t, float a)
+{
+	t[0] = 1.0f; t[1] = nvg__tanf(a);
+	t[2] = 0.0f; t[3] = 1.0f;
+	t[4] = 0.0f; t[5] = 0.0f;
+}
+
+void nvgTransformMultiply(float* t, const float* s)
+{
+	float t0 = t[0] * s[0] + t[1] * s[2];
+	float t2 = t[2] * s[0] + t[3] * s[2];
+	float t4 = t[4] * s[0] + t[5] * s[2] + s[4];
+	t[1] = t[0] * s[1] + t[1] * s[3];
+	t[3] = t[2] * s[1] + t[3] * s[3];
+	t[5] = t[4] * s[1] + t[5] * s[3] + s[5];
+	t[0] = t0;
+	t[2] = t2;
+	t[4] = t4;
+}
+
+void nvgTransformPremultiply(float* t, const float* s)
+{
+	float s2[6];
+	memcpy(s2, s, sizeof(float)*6);
+	nvgTransformMultiply(s2, t);
+	memcpy(t, s2, sizeof(float)*6);
+}
+
+int nvgTransformInverse(float* inv, const float* t)
+{
+	double invdet, det = (double)t[0] * t[3] - (double)t[2] * t[1];
+	if (det > -1e-6 && det < 1e-6) {
+		nvgTransformIdentity(inv);
+		return 0;
+	}
+	invdet = 1.0 / det;
+	inv[0] = (float)(t[3] * invdet);
+	inv[2] = (float)(-t[2] * invdet);
+	inv[4] = (float)(((double)t[2] * t[5] - (double)t[3] * t[4]) * invdet);
+	inv[1] = (float)(-t[1] * invdet);
+	inv[3] = (float)(t[0] * invdet);
+	inv[5] = (float)(((double)t[1] * t[4] - (double)t[0] * t[5]) * invdet);
+	return 1;
+}
+
+
+float nvgDegToRad(float deg)
+{
+	return deg / 180.0f * NVG_PI;
+}
+
+float nvgRadToDeg(float rad)
+{
+	return rad / NVG_PI * 180.0f;
+}
+
+static void nvg__setPaintColor(NVGpaint* p, NVGcolor color)
+{
+	memset(p, 0, sizeof(*p));
+	nvgTransformIdentity(p->xform);
+	p->feather = 1.0f;
+	p->innerColor = color;
+	p->outerColor = color;
+}
+
+
+// State handling
+void nvgSave(NVGcontext* ctx)
+{
+  nvgSave_enter(ctx);
+	assert(ctx->nstates < ctx->params.cStates);
+
+	if (ctx->nstates >= ctx->params.cStates)
+		return;
+	if (ctx->nstates > 0)
+		memcpy(&ctx->states[ctx->nstates], &ctx->states[ctx->nstates-1], sizeof(NVGstate));
+	ctx->nstates++;
+}
+
+void nvgRestore(NVGcontext* ctx)
+{
+  nvgRestore_enter(ctx);
+	assert(ctx->nstates > 1);
+
+	if (ctx->nstates <= 1)
+		return;
+	ctx->nstates--;
+}
+
+void nvgReset(NVGcontext* ctx)
+{
+  nvgReset_enter(ctx);
+	NVGstate* state = nvg__getState(ctx);
+	memset(state, 0, sizeof(*state));
+
+	nvgTransformIdentity(state->xform);
+	state->tess = NVG_TESS_SUBDIVISION;
+	state->shapeAntiAlias = 1;
+	if( ctx->params.contextType == NVG_PATH_CONTEXT)
+		return;
+
+	state->fontSize = 16.0f;
+	state->lineHeight = 1.0f;
+	state->textAlign = NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE;
+
+	if( ctx->params.contextType == NVG_FONT_CONTEXT)
+		return;
+
+	nvg__setPaintColor(&state->fill, nvgRGBA(255,255,255,255));
+	nvg__setPaintColor(&state->stroke, nvgRGBA(0,0,0,255));
+	state->compositeOperation = nvg__compositeOperationState(NVG_SOURCE_OVER);
+	state->strokeWidth = 1.0f;
+	state->miterLimit = 10.0f;
+	state->lineCap = NVG_BUTT;
+	state->lineJoin = NVG_MITER;
+	state->alpha = 1.0f;
+
+	state->scissor.extent[0] = -1.0f;
+	state->scissor.extent[1] = -1.0f;
+}
+
+// @mulle-nanovg@ >>
+void nvgTraceName( NVGcontext* ctx, char *name)
+{
+   free( ctx->traceName);
+   ctx->traceName = name ? strdup( name) : NULL;
+}
+
+FILE *nvgTrace( NVGcontext* ctx, FILE * fp)
+{
+   FILE  *old;
+
+   old        = ctx->trace;
+   ctx->trace = fp;
+   return( old);
+}
+
+void nvgTraceComment( NVGcontext* ctx, const char *text)
+{
+   nvgTraceComment_enter( ctx, text);
+}
+
+// @mulle-nanovg@ <<
+
+// State setting
+void nvgShapeAntiAlias(NVGcontext* ctx, int enabled)
+{
+   nvgShapeAntiAlias_enter(ctx, enabled);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->shapeAntiAlias = enabled;
+}
+
+void nvgStrokeWidth(NVGcontext* ctx, float width)
+{
+	nvgStrokeWidth_enter(ctx, width);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->strokeWidth = width;
+}
+
+void nvgMiterLimit(NVGcontext* ctx, float limit)
+{
+	nvgMiterLimit_enter(ctx, limit);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->miterLimit = limit;
+}
+
+void nvgLineCap(NVGcontext* ctx, int cap)
+{
+	nvgLineCap_enter(ctx, cap);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->lineCap = cap;
+}
+
+void nvgLineJoin(NVGcontext* ctx, int join)
+{
+	nvgLineJoin_enter(ctx, join);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->lineJoin = join;
+}
+
+void nvgGlobalAlpha(NVGcontext* ctx, float alpha)
+{
+	nvgGlobalAlpha_enter(ctx, alpha);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->alpha = alpha;
+}
+
+void nvgBezierTessellation(NVGcontext* ctx, int tess)
+{
+	nvgBezierTessellation_enter(ctx, tess);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->tess = tess;
+}
+
+void nvgTransform(NVGcontext* ctx, float a, float b, float c, float d, float e, float f)
+{
+	nvgTransform_enter(ctx, a, b, c, d, e, f);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float t[6] = { a, b, c, d, e, f };
+	nvgTransformPremultiply(state->xform, t);
+}
+
+void nvgResetTransform(NVGcontext* ctx)
+{
+  nvgResetTransform_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	nvgTransformIdentity(state->xform);
+}
+
+void nvgTranslate(NVGcontext* ctx, float x, float y)
+{
+	nvgTranslate_enter(ctx, x, y);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float t[6];
+	nvgTransformTranslate(t, x,y);
+	nvgTransformPremultiply(state->xform, t);
+}
+
+void nvgRotate(NVGcontext* ctx, float angle)
+{
+	nvgRotate_enter(ctx, angle);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float t[6];
+	nvgTransformRotate(t, angle);
+	nvgTransformPremultiply(state->xform, t);
+}
+
+void nvgSkewX(NVGcontext* ctx, float angle)
+{
+	nvgSkewX_enter(ctx, angle);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float t[6];
+	nvgTransformSkewX(t, angle);
+	nvgTransformPremultiply(state->xform, t);
+}
+
+void nvgSkewY(NVGcontext* ctx, float angle)
+{
+	nvgSkewY_enter(ctx, angle);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float t[6];
+	nvgTransformSkewY(t, angle);
+	nvgTransformPremultiply(state->xform, t);
+}
+
+void nvgScale(NVGcontext* ctx, float x, float y)
+{
+	nvgScale_enter(ctx, x, y);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float t[6];
+	nvgTransformScale(t, x,y);
+	nvgTransformPremultiply(state->xform, t);
+}
+
+void nvgCurrentTransform(NVGcontext* ctx, float* xform)
+{
+	nvgCurrentTransform_enter(ctx, xform);
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	if (xform == NULL) return;
+	memcpy(xform, state->xform, sizeof(float)*6);
+
+	nvgCurrentTransform_leave(ctx, xform);
+}
+
+void nvgStrokeColor(NVGcontext* ctx, NVGcolor color)
+{
+	nvgStrokeColor_enter(ctx, color);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	nvg__setPaintColor(&state->stroke, color);
+}
+
+void nvgStrokePaint(NVGcontext* ctx, NVGpaint paint)
+{
+  nvgStrokePaint_enter(ctx, paint);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->stroke = paint;
+	nvgTransformMultiply(state->stroke.xform, state->xform);
+}
+
+void nvgFillColor(NVGcontext* ctx, NVGcolor color)
+{
+	nvgFillColor_enter(ctx, color);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	nvg__setPaintColor(&state->fill, color);
+}
+
+
+// State setting, a FONT_CONTEXT does not have cleartype support.
+//
+void nvgClearType(NVGcontext* ctx, int enabled)
+{
+	nvgClearType_enter(ctx, enabled);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	assert( ! enabled || ctx->params.clearType);
+
+	NVGstate* state = nvg__getState(ctx);
+	if( ctx->fontContexts[ 1].fs)
+		state->clearType = enabled ? 1 : 0; // need it as index later
+}
+
+
+void nvgTextColor( NVGcontext* ctx, NVGcolor color)
+{
+	nvgTextColor_enter(ctx, color);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState( ctx );
+	nvg__setPaintColor( &state->fill, color);
+
+	if( state->clearType)
+	{
+		if( (color.r + color.g + color.b) * color.a > 1.5f)
+			state->fill.outerColor = nvgRGBAf( 0.0f, 0.0f, 0.0f, 1.0f);
+		else
+			state->fill.outerColor = nvgRGBAf( 1.0f, 1.0f, 1.0f, 1.0f);
+	}
+}
+
+
+void nvgTextBackgroundColor( NVGcontext* ctx, NVGcolor color)
+{
+  nvgTextBackgroundColor_enter(ctx, color);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState( ctx );
+	state->fill.outerColor = color;
+}
+
+void nvgFillPaint(NVGcontext* ctx, NVGpaint paint)
+{
+	nvgFillPaint_enter(ctx, paint);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->fill = paint;
+	nvgTransformMultiply(state->fill.xform, state->xform);
+}
+
+#ifndef NVG_NO_STB
+int nvgCreateImage(NVGcontext* ctx, const char* filename, int imageFlags)
+{
+	nvgCreateImage_enter(ctx, filename, imageFlags);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int w, h, n, image;
+	unsigned char* img;
+	stbi_set_unpremultiply_on_load(1);
+	stbi_convert_iphone_png_to_rgb(1);
+	img = stbi_load(filename, &w, &h, &n, 4);
+	if (img == NULL) {
+//		printf("Failed to load %s - %s\n", filename, stbi_failure_reason());
+		nvgCreateImage_leave(ctx, filename, imageFlags, 0);
+		return 0;
+	}
+	image = nvgCreateImageRGBA(ctx, w, h, imageFlags, img);
+	stbi_image_free(img);
+	nvgCreateImage_leave(ctx, filename, imageFlags, image);
+	return image;
+}
+
+int nvgCreateImageMem(NVGcontext* ctx, int imageFlags, unsigned char* data, int ndata)
+{
+	nvgCreateImageMem_enter(ctx, imageFlags, data, ndata);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int w, h, n, image;
+	unsigned char* img = stbi_load_from_memory(data, ndata, &w, &h, &n, 4);
+	if (img == NULL) {
+//		printf("Failed to load %s - %s\n", filename, stbi_failure_reason());
+		nvgCreateImageMem_leave(ctx, imageFlags, data, ndata, 0);
+		return 0;
+	}
+	image = nvgCreateImageRGBA(ctx, w, h, imageFlags, img);
+	stbi_image_free(img);
+	nvgCreateImageMem_leave(ctx, imageFlags, data, ndata, image);
+	return image;
+}
+#endif
+
+int nvgCreateImageRGBA(NVGcontext* ctx, int w, int h, int imageFlags, const unsigned char* data)
+{
+	nvgCreateImageRGBA_enter(ctx, w, h, imageFlags, data);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = ctx->params.renderCreateTexture(ctx->params.userPtr, NVG_TEXTURE_RGBA, w, h, imageFlags, data);
+	nvgCreateImageRGBA_leave(ctx, w, h, imageFlags, data, result);
+	return result;
+}
+
+// @mulle-nanovg@ >>
+int nvgCreateImageTexture( NVGcontext* ctx, int w, int h, int imageFlags, int type, void **texture)
+{
+	nvgCreateImageTexture_enter(ctx, w, h, imageFlags, type, texture);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = ctx->params.renderDefineTexture( ctx->params.userPtr,
+														 w,
+														 h,
+														 imageFlags,
+														 type,
+														 texture);
+	nvgCreateImageTexture_leave(ctx, w, h, imageFlags, type, texture, result);
+	return result;
+}
+
+void  nvgImageTextureInfo( NVGcontext* ctx, int image, int *imageFlags, int *type, void **texture)
+{
+	nvgImageTextureInfo_enter(ctx, image, imageFlags, type, texture);
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	ctx->params.renderGetTextureInfo(ctx->params.userPtr, image, imageFlags, type, texture);
+
+	nvgImageTextureInfo_leave(ctx, image, imageFlags, type, texture);
+}
+
+void nvgForgetImageTexture(NVGcontext* ctx, int image)
+{
+	nvgForgetImageTexture_enter(ctx, image);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	ctx->params.renderForgetTexture(ctx->params.userPtr, image);
+}
+// @mulle-nanovg@ <<
+
+
+void nvgUpdateImage(NVGcontext* ctx, int image, const unsigned char* data)
+{
+	nvgUpdateImage_enter(ctx, image, data);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int w, h;
+	ctx->params.renderGetTextureSize(ctx->params.userPtr, image, &w, &h);
+	ctx->params.renderUpdateTexture(ctx->params.userPtr, image, 0,0, w,h, data);
+}
+
+void nvgImageSize(NVGcontext* ctx, int image, int* w, int* h)
+{
+	nvgImageSize_enter(ctx, image, w, h);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	ctx->params.renderGetTextureSize(ctx->params.userPtr, image, w, h);
+}
+
+void nvgDeleteImage(NVGcontext* ctx, int image)
+{
+	nvgDeleteImage_enter(ctx, image);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	ctx->params.renderDeleteTexture(ctx->params.userPtr, image);
+}
+
+NVGpaint nvgLinearGradient(NVGcontext* ctx,
+								  float sx, float sy, float ex, float ey,
+								  NVGcolor icol, NVGcolor ocol)
+{
+   nvgLinearGradient_enter(ctx, sx, sy, ex, ey, icol, ocol);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGpaint p;
+	float dx, dy, d;
+	const float large = 1e5;
+	NVG_NOTUSED(ctx);
+	memset(&p, 0, sizeof(p));
+
+	// Calculate transform aligned to the line
+	dx = ex - sx;
+	dy = ey - sy;
+	d = sqrtf(dx*dx + dy*dy);
+	if (d > 0.0001f) {
+		dx /= d;
+		dy /= d;
+	} else {
+		dx = 0;
+		dy = 1;
+	}
+
+	p.xform[0] = dy; p.xform[1] = -dx;
+	p.xform[2] = dx; p.xform[3] = dy;
+	p.xform[4] = sx - dx*large; p.xform[5] = sy - dy*large;
+
+	p.extent[0] = large;
+	p.extent[1] = large + d*0.5f;
+
+	p.feather = nvg__maxf(1.0f, d);
+
+	p.innerColor = icol;
+	p.outerColor = ocol;
+
+   nvgLinearGradient_leave(ctx, sx, sy, ex, ey, icol, ocol, p);
+
+	return p;
+}
+
+NVGpaint nvgRadialGradient(NVGcontext* ctx,
+								  float cx, float cy, float inr, float outr,
+								  NVGcolor icol, NVGcolor ocol)
+{
+   nvgRadialGradient_enter(ctx, cx, cy, inr, outr, icol, ocol);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGpaint p;
+	float r = (inr+outr)*0.5f;
+	float f = (outr-inr);
+	NVG_NOTUSED(ctx);
+	memset(&p, 0, sizeof(p));
+
+	nvgTransformIdentity(p.xform);
+	p.xform[4] = cx;
+	p.xform[5] = cy;
+
+	p.extent[0] = r;
+	p.extent[1] = r;
+
+	p.radius = r;
+
+	p.feather = nvg__maxf(1.0f, f);
+
+	p.innerColor = icol;
+	p.outerColor = ocol;
+
+   nvgRadialGradient_leave(ctx, cx, cy, inr, outr, icol, ocol, p);
+
+	return p;
+}
+
+NVGpaint nvgBoxGradient(NVGcontext* ctx,
+								float x, float y, float w, float h, float r, float f,
+								NVGcolor icol, NVGcolor ocol)
+{
+   nvgBoxGradient_enter(ctx, x, y, w, h, r, f, icol, ocol);
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGpaint p;
+	NVG_NOTUSED(ctx);
+	memset(&p, 0, sizeof(p));
+
+	nvgTransformIdentity(p.xform);
+	p.xform[4] = x+w*0.5f;
+	p.xform[5] = y+h*0.5f;
+
+	p.extent[0] = w*0.5f;
+	p.extent[1] = h*0.5f;
+
+	p.radius = r;
+
+	p.feather = nvg__maxf(1.0f, f);
+
+	p.innerColor = icol;
+	p.outerColor = ocol;
+
+   nvgBoxGradient_leave( ctx, x, y, w, h, r, f, icol, ocol, p);
+
+	return p;
+}
+
+
+NVGpaint nvgImagePattern(NVGcontext* ctx,
+								float cx, float cy, float w, float h, float angle,
+								int image, float alpha)
+{
+   nvgImagePattern_enter(ctx, cx, cy, w, h, angle, image, alpha);
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGpaint p;
+	NVG_NOTUSED(ctx);
+	memset(&p, 0, sizeof(p));
+
+	// ensure that image is valid as paint pattern (not MSAA)
+	assert( ctx->params.renderValidatePaintTexture(ctx->params.userPtr, image));
+
+	nvgTransformRotate(p.xform, angle);
+	p.xform[4] = cx;
+	p.xform[5] = cy;
+
+	p.extent[0] = w;
+	p.extent[1] = h;
+
+	p.image = image;
+
+	p.innerColor = p.outerColor = nvgRGBAf(1,1,1,alpha);
+
+   nvgImagePattern_leave(ctx, cx, cy, w, h, angle, image, alpha, p);
+
+	return p;
+}
+
+//
+// Multi stop gradients
+//
+// The color stops are baked into a 1D image, which the gradient shader samples.
+// This keeps the shader free of stop tables and works on every GLES version.
+//
+static void   nvg__gradientPremultiply( float *dst, NVGcolor color)
+{
+   dst[ 0] = color.r * color.a;
+   dst[ 1] = color.g * color.a;
+   dst[ 2] = color.b * color.a;
+   dst[ 3] = color.a;
+}
+
+
+static void   nvg__gradientMix( float *dst, const float *a, const float *b, float f)
+{
+   int   i;
+
+   for( i = 0; i < 4; i++)
+      dst[ i] = a[ i] + (b[ i] - a[ i]) * f;
+}
+
+
+static void   nvg__gradientStore( unsigned char *dst, const float *rgba)
+{
+   float   value;
+   int     i;
+
+   for( i = 0; i < 4; i++)
+   {
+      value = rgba[ i];
+      if( value < 0.0f)
+         value = 0.0f;
+      if( value > 1.0f)
+         value = 1.0f;
+      dst[ i] = (unsigned char) (value * 255.0f + 0.5f);
+   }
+}
+
+
+int   nvgCreateGradientLUT( NVGcontext *ctx,
+                            const NVGcolor *colors,
+                            const float *stops,
+                            int nstops,
+                            int width)
+{
+   unsigned char   *data;
+   float           ca[ 4];
+   float           cb[ 4];
+   float           f;
+   float           t;
+   int             i;
+   int             image;
+   int             x;
+
+   if( ! ctx || ! colors || ! stops || nstops < 2 || width < 2)
+      return( 0);
+
+   data = malloc( (size_t) width * 4);
+   if( ! data)
+      return( 0);
+
+   for( x = 0; x < width; x++)
+   {
+      // Sampling at the texel centers makes the GPU interpolation reproduce the
+      // ramp, instead of resampling a ramp that was sampled at the wrong places.
+      t = ((float) x + 0.5f) / (float) width;
+
+      if( t <= stops[ 0])
+      {
+         nvg__gradientPremultiply( ca, colors[ 0]);
+         nvg__gradientStore( &data[ x * 4], ca);
+         continue;
+      }
+      if( t >= stops[ nstops - 1])
+      {
+         nvg__gradientPremultiply( ca, colors[ nstops - 1]);
+         nvg__gradientStore( &data[ x * 4], ca);
+         continue;
+      }
+
+      // find the segment, where stops[i-1] <= t <= stops[i]
+      i = nstops - 1;
+      while( i > 1 && t < stops[ i - 1])
+         i--;
+
+      nvg__gradientPremultiply( ca, colors[ i - 1]);
+      nvg__gradientPremultiply( cb, colors[ i]);
+
+      // coincident stops are hard stops, they jump to the upper color
+      f = stops[ i] - stops[ i - 1];
+      f = f > 0.0f ? (t - stops[ i - 1]) / f : 1.0f;
+
+      nvg__gradientMix( ca, ca, cb, f);
+      nvg__gradientStore( &data[ x * 4], ca);
+   }
+
+   image = nvgCreateImageRGBA( ctx, width, 1, NVG_IMAGE_PREMULTIPLIED, data);
+   free( data);
+   return( image);
+}
+
+
+NVGpaint   nvgLinearGradientLUT( NVGcontext *ctx,
+                                 float sx, float sy, float ex, float ey,
+                                 int lutImage)
+{
+   NVGpaint     p;
+   const float  large = 1e5;
+   float        d;
+   float        dx;
+   float        dy;
+
+   NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+   NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+   memset( &p, 0, sizeof( p));
+
+   // Calculate transform aligned to the line, same as nvgLinearGradient
+   dx = ex - sx;
+   dy = ey - sy;
+   d  = sqrtf( dx * dx + dy * dy);
+   if( d > 0.0001f)
+   {
+      dx /= d;
+      dy /= d;
+   }
+   else
+   {
+      dx = 0.0f;
+      dy = 1.0f;
+   }
+
+   p.xform[ 0] = dy;  p.xform[ 1] = -dx;
+   p.xform[ 2] = dx;  p.xform[ 3] = dy;
+   p.xform[ 4] = sx - dx * large;  p.xform[ 5] = sy - dy * large;
+
+   p.extent[ 0] = large;
+   p.extent[ 1] = large + d * 0.5f;
+
+   p.feather = nvg__maxf( 1.0f, d);
+
+   // The LUT carries the colors, so the tint is plain white. It stays useful
+   // for global alpha, which nvgFill and nvgStroke multiply in.
+   p.innerColor  = nvgRGBAf( 1.0f, 1.0f, 1.0f, 1.0f);
+   p.outerColor  = p.innerColor;
+   p.gradientImage = lutImage;
+
+   return( p);
+}
+
+
+// Scissoring
+void nvgScissor(NVGcontext* ctx, float x, float y, float w, float h)
+{
+	nvgScissor_enter(ctx, x, y, w, h);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+
+	w = nvg__maxf(0.0f, w);
+	h = nvg__maxf(0.0f, h);
+
+	nvgTransformIdentity(state->scissor.xform);
+	state->scissor.xform[4] = x+w*0.5f;
+	state->scissor.xform[5] = y+h*0.5f;
+	nvgTransformMultiply(state->scissor.xform, state->xform);
+
+	state->scissor.extent[0] = w*0.5f;
+	state->scissor.extent[1] = h*0.5f;
+}
+
+static void nvg__isectRects(float* dst,
+							float ax, float ay, float aw, float ah,
+							float bx, float by, float bw, float bh)
+{
+	float minx = nvg__maxf(ax, bx);
+	float miny = nvg__maxf(ay, by);
+	float maxx = nvg__minf(ax+aw, bx+bw);
+	float maxy = nvg__minf(ay+ah, by+bh);
+	dst[0] = minx;
+	dst[1] = miny;
+	dst[2] = nvg__maxf(0.0f, maxx - minx);
+	dst[3] = nvg__maxf(0.0f, maxy - miny);
+}
+
+void nvgIntersectScissor(NVGcontext* ctx, float x, float y, float w, float h)
+{
+	nvgIntersectScissor_enter(ctx, x, y, w, h);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float pxform[6], invxorm[6];
+	float rect[4];
+	float ex, ey, tex, tey;
+
+	// If no previous scissor has been set, set the scissor as current scissor.
+	if (state->scissor.extent[0] < 0) {
+		nvgScissor(ctx, x, y, w, h);
+		return;
+	}
+
+	// Transform the current scissor rect into current transform space.
+	// If there is difference in rotation, this will be approximation.
+	memcpy(pxform, state->scissor.xform, sizeof(float)*6);
+	ex = state->scissor.extent[0];
+	ey = state->scissor.extent[1];
+	nvgTransformInverse(invxorm, state->xform);
+	nvgTransformMultiply(pxform, invxorm);
+	tex = ex*nvg__absf(pxform[0]) + ey*nvg__absf(pxform[2]);
+	tey = ex*nvg__absf(pxform[1]) + ey*nvg__absf(pxform[3]);
+
+	// Intersect rects.
+	nvg__isectRects(rect, pxform[4]-tex,pxform[5]-tey,tex*2,tey*2, x,y,w,h);
+
+	nvgScissor(ctx, rect[0], rect[1], rect[2], rect[3]);
+}void nvgResetScissor(NVGcontext* ctx)
+{
+  nvgResetScissor_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	memset(state->scissor.xform, 0, sizeof(state->scissor.xform));
+	state->scissor.extent[0] = -1.0f;
+	state->scissor.extent[1] = -1.0f;
+}
+
+
+static void nvg__flattenPaths(NVGcontext* ctx);
+static void nvg__analyzePaths(NVGcontext* ctx);
+static int  nvg__expandFill(NVGcontext* ctx, float w, int lineJoin, float miterLimit);
+
+
+// Path clipping
+//
+// The path is expanded exactly like a fill, so the mask gets the same anti
+// aliasing as a fill: the fringe strip carries the coverage ramp and the
+// stencil pass keeps the even-odd parity. Without anti aliasing the fringe is
+// dropped and the mask edges are hard.
+// Each clip allocates its own viewport sized mask, which means a clip that
+// is saved and restored comes back correctly, but two clips in a row do not
+// intersect yet: the newer one replaces the older.
+void nvgClipPath(NVGcontext* ctx)
+{
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state;
+	float     fringe;
+	int       w, h, image, previous;
+
+	if (ctx->params.renderClipMask == NULL)
+		return;
+
+	w = (int) (ctx->viewWidth + 0.5f);
+	h = (int) (ctx->viewHeight + 0.5f);
+	if (w <= 0 || h <= 0)
+		return;
+
+	state  = nvg__getState(ctx);
+	fringe = 0.0f;
+	if (ctx->params.edgeAntiAlias && state->shapeAntiAlias)
+		fringe = ctx->fringeWidth;
+
+	nvg__flattenPaths(ctx);
+	nvg__analyzePaths(ctx);
+	nvg__expandFill(ctx, fringe, NVG_MITER, 2.4f);
+	if (ctx->cache->npaths == 0)
+		return;
+
+	state    = nvg__getState(ctx);
+	previous = state->scissor.clipImage;
+
+	// Without a fringe the mask holds hard coverage, so it has to be sampled
+	// nearest: a linear tap would put a soft edge back on the clip.
+	image = nvgCreateImageRGBA(ctx, w, h, fringe > 0.0f ? 0 : NVG_IMAGE_NEAREST, NULL);
+	if (image == 0)
+		return;
+	nvg__addClipImage(ctx, image);
+
+	ctx->params.renderClipMask(ctx->params.userPtr, image, previous,
+							ctx->cache->bounds, ctx->cache->paths,
+							ctx->cache->npaths);
+
+	state = nvg__getState(ctx);
+	state->scissor.clipImage = image;
+}
+
+
+void nvgResetClipPath(NVGcontext* ctx)
+{
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	nvg__getState(ctx)->scissor.clipImage = 0;
+}
+
+
+// some value additions
+// these functions must be get/set together with the normal transform
+//
+void nvgGetScissor(NVGcontext* ctx, NVGscissor *scissor)
+{
+   nvgGetScissor_enter(ctx, scissor);
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+
+	memcpy( scissor, &state->scissor, sizeof(NVGscissor));
+   nvgGetScissor_leave(ctx, scissor);
+}
+
+
+void nvgSetScissor(NVGcontext* ctx, NVGscissor *scissor)
+{
+   nvgSetScissor_enter(ctx, scissor);
+
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+
+	memcpy( &state->scissor, scissor, sizeof(NVGscissor));
+}
+
+// Global composite operation.
+void nvgGlobalCompositeOperation(NVGcontext* ctx, int op)
+{
+	nvgGlobalCompositeOperation_enter(ctx, op);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->compositeOperation = nvg__compositeOperationState(op);
+}
+
+void nvgGlobalCompositeBlendFunc(NVGcontext* ctx, int sfactor, int dfactor)
+{
+	nvgGlobalCompositeBlendFunc_enter(ctx, sfactor, dfactor);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	nvgGlobalCompositeBlendFuncSeparate(ctx, sfactor, dfactor, sfactor, dfactor);
+}
+
+void nvgGlobalCompositeBlendFuncSeparate(NVGcontext* ctx, int srcRGB, int dstRGB, int srcAlpha, int dstAlpha)
+{
+	nvgGlobalCompositeBlendFuncSeparate_enter(ctx, srcRGB, dstRGB, srcAlpha, dstAlpha);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGcompositeOperationState op;
+	op.srcRGB = srcRGB;
+	op.dstRGB = dstRGB;
+	op.srcAlpha = srcAlpha;
+	op.dstAlpha = dstAlpha;
+
+	NVGstate* state = nvg__getState(ctx);
+	state->compositeOperation = op;
+}
+
+static int nvg__ptEquals(float x1, float y1, float x2, float y2, float tol)
+{
+	float dx = x2 - x1;
+	float dy = y2 - y1;
+	return dx*dx + dy*dy < tol*tol;
+}
+
+static float nvg__distPtSeg(float x, float y, float px, float py, float qx, float qy)
+{
+	float pqx, pqy, dx, dy, d, t;
+	pqx = qx-px;
+	pqy = qy-py;
+	dx = x-px;
+	dy = y-py;
+	d = pqx*pqx + pqy*pqy;
+	t = pqx*dx + pqy*dy;
+	if (d > 0) t /= d;
+	if (t < 0) t = 0;
+	else if (t > 1) t = 1;
+	dx = px + t*pqx - x;
+	dy = py + t*pqy - y;
+	return dx*dx + dy*dy;
+}
+
+static void nvg__appendCommands(NVGcontext* ctx, float* vals, int nvals)
+{
+	NVGstate* state = nvg__getState(ctx);
+	int i;
+
+	if (ctx->ncommands+nvals > ctx->ccommands) {
+		float* commands;
+		int ccommands = ctx->ncommands+nvals + ctx->ccommands/2;
+		commands = (float*)realloc(ctx->commands, sizeof(float)*ccommands);
+		if (commands == NULL) return;
+		ctx->commands = commands;
+		ctx->ccommands = ccommands;
+	}
+
+	if ((int)vals[0] != NVG_CLOSE && (int)vals[0] != NVG_WINDING) {
+		ctx->commandx = vals[nvals-2];
+		ctx->commandy = vals[nvals-1];
+	}
+
+	// copy first into destination, then transform there — never modify the source
+	memcpy(&ctx->commands[ctx->ncommands], vals, nvals*sizeof(float));
+
+	i = 0;
+	{
+		float *dst = &ctx->commands[ctx->ncommands];
+		while (i < nvals) {
+			int cmd = (int)dst[i];
+			switch (cmd) {
+			case NVG_MOVETO:
+				nvgTransformPoint(&dst[i+1],&dst[i+2], state->xform, dst[i+1],dst[i+2]);
+				i += 3;
+				break;
+			case NVG_LINETO:
+				nvgTransformPoint(&dst[i+1],&dst[i+2], state->xform, dst[i+1],dst[i+2]);
+				i += 3;
+				break;
+			case NVG_BEZIERTO:
+				nvgTransformPoint(&dst[i+1],&dst[i+2], state->xform, dst[i+1],dst[i+2]);
+				nvgTransformPoint(&dst[i+3],&dst[i+4], state->xform, dst[i+3],dst[i+4]);
+				nvgTransformPoint(&dst[i+5],&dst[i+6], state->xform, dst[i+5],dst[i+6]);
+				i += 7;
+				break;
+			case NVG_CLOSE:
+				i++;
+				break;
+			case NVG_WINDING:
+				i += 2;
+				break;
+			default:
+				i++;
+			}
+		}
+	}
+
+	ctx->ncommands += nvals;
+}
+
+
+static void nvg__clearPathCache(NVGcontext* ctx)
+{
+	ctx->cache->npoints = 0;
+	ctx->cache->npaths = 0;
+	ctx->cache->bounds[ 0] = INFINITY;
+}
+
+static NVGpath* nvg__lastPath(NVGcontext* ctx)
+{
+	if (ctx->cache->npaths > 0)
+		return &ctx->cache->paths[ctx->cache->npaths-1];
+	return NULL;
+}
+
+static void nvg__addPath(NVGcontext* ctx)
+{
+	NVGpath* path;
+	if (ctx->cache->npaths+1 > ctx->cache->cpaths) {
+		NVGpath* paths;
+		int cpaths = ctx->cache->npaths+1 + ctx->cache->cpaths/2;
+		paths = (NVGpath*)realloc(ctx->cache->paths, sizeof(NVGpath)*cpaths);
+		if (paths == NULL) return;
+		ctx->cache->paths = paths;
+		ctx->cache->cpaths = cpaths;
+	}
+	path = &ctx->cache->paths[ctx->cache->npaths];
+	memset(path, 0, sizeof(*path));
+	path->first = ctx->cache->npoints;
+	path->winding = NVG_CCW;
+
+	ctx->cache->npaths++;
+}
+
+static NVGpoint* nvg__lastPoint(NVGcontext* ctx)
+{
+	if (ctx->cache->npoints > 0)
+		return &ctx->cache->points[ctx->cache->npoints-1];
+	return NULL;
+}
+
+static void nvg__addPoint(NVGcontext* ctx, float x, float y, int flags)
+{
+	NVGpath* path = nvg__lastPath(ctx);
+	NVGpoint* pt;
+	if (path == NULL) return;
+
+	if (path->count > 0 && ctx->cache->npoints > 0) {
+		pt = nvg__lastPoint(ctx);
+		if (nvg__ptEquals(pt->x,pt->y, x,y, ctx->distTol)) {
+			pt->flags |= flags;
+			return;
+		}
+	}
+
+	if (ctx->cache->npoints+1 > ctx->cache->cpoints) {
+		NVGpoint* points;
+		int cpoints = ctx->cache->npoints+1 + ctx->cache->cpoints/2;
+		points = (NVGpoint*)realloc(ctx->cache->points, sizeof(NVGpoint)*cpoints);
+		if (points == NULL) return;
+		ctx->cache->points = points;
+		ctx->cache->cpoints = cpoints;
+	}
+
+	pt = &ctx->cache->points[ctx->cache->npoints];
+	memset(pt, 0, sizeof(*pt));
+	pt->x = x;
+	pt->y = y;
+	pt->flags = (unsigned char)flags;
+
+	ctx->cache->npoints++;
+	path->count++;
+}
+
+static void nvg__closePath(NVGcontext* ctx)
+{
+	NVGpath* path = nvg__lastPath(ctx);
+	if (path == NULL) return;
+	path->closed = 1;
+}
+
+static void nvg__pathWinding(NVGcontext* ctx, int winding)
+{
+	NVGpath* path = nvg__lastPath(ctx);
+	if (path == NULL) return;
+	path->winding = winding;
+}
+
+static float nvg__getAverageScale(float *t)
+{
+	float sx = sqrtf(t[0]*t[0] + t[2]*t[2]);
+	float sy = sqrtf(t[1]*t[1] + t[3]*t[3]);
+	return (sx + sy) * 0.5f;
+}
+
+static NVGvertex* nvg__allocTempVerts(NVGcontext* ctx, int nverts)
+{
+	if (nverts > ctx->cache->cverts) {
+		NVGvertex* verts;
+		int cverts = (nverts + 0xff) & ~0xff; // Round up to prevent allocations when things change just slightly.
+		verts = (NVGvertex*)realloc(ctx->cache->verts, sizeof(NVGvertex)*cverts);
+		if (verts == NULL) return NULL;
+		ctx->cache->verts = verts;
+		ctx->cache->cverts = cverts;
+	}
+
+	return ctx->cache->verts;
+}
+
+static float nvg__triarea2(float ax, float ay, float bx, float by, float cx, float cy)
+{
+	float abx = bx - ax;
+	float aby = by - ay;
+	float acx = cx - ax;
+	float acy = cy - ay;
+	return acx*aby - abx*acy;
+}
+
+static float nvg__polyArea(NVGpoint* pts, int npts)
+{
+	int i;
+	float area = 0;
+	for (i = 2; i < npts; i++) {
+		NVGpoint* a = &pts[0];
+		NVGpoint* b = &pts[i-1];
+		NVGpoint* c = &pts[i];
+		area += nvg__triarea2(a->x,a->y, b->x,b->y, c->x,c->y);
+	}
+	return area * 0.5f;
+}
+
+static void nvg__polyReverse(NVGpoint* pts, int npts)
+{
+	NVGpoint tmp;
+	int i = 0, j = npts-1;
+	while (i < j) {
+		tmp = pts[i];
+		pts[i] = pts[j];
+		pts[j] = tmp;
+		i++;
+		j--;
+	}
+}
+
+
+static void nvg__vset(NVGvertex* vtx, float x, float y, float u, float v)
+{
+	vtx->x = x;
+	vtx->y = y;
+	vtx->u = u;
+	vtx->v = v;
+}
+
+static void nvg__tesselateBezier(NVGcontext* ctx,
+								 float x1, float y1, float x2, float y2,
+								 float x3, float y3, float x4, float y4,
+								 int level, int type)
+{
+	float x12,y12,x23,y23,x34,y34,x123,y123,x234,y234,x1234,y1234;
+	float dx,dy,d2,d3;
+
+	if (level > 10) return;
+
+	x12 = (x1+x2)*0.5f;
+	y12 = (y1+y2)*0.5f;
+	x23 = (x2+x3)*0.5f;
+	y23 = (y2+y3)*0.5f;
+	x34 = (x3+x4)*0.5f;
+	y34 = (y3+y4)*0.5f;
+	x123 = (x12+x23)*0.5f;
+	y123 = (y12+y23)*0.5f;
+
+	dx = x4 - x1;
+	dy = y4 - y1;
+	d2 = nvg__absf(((x2 - x4) * dy - (y2 - y4) * dx));
+	d3 = nvg__absf(((x3 - x4) * dy - (y3 - y4) * dx));
+
+	if ((d2 + d3)*(d2 + d3) < ctx->tessTol * (dx*dx + dy*dy)) {
+		nvg__addPoint(ctx, x4, y4, type);
+		return;
+	}
+
+/*	if (nvg__absf(x1+x3-x2-x2) + nvg__absf(y1+y3-y2-y2) + nvg__absf(x2+x4-x3-x3) + nvg__absf(y2+y4-y3-y3) < ctx->tessTol) {
+		nvg__addPoint(ctx, x4, y4, type);
+		return;
+	}*/
+
+	x234 = (x23+x34)*0.5f;
+	y234 = (y23+y34)*0.5f;
+	x1234 = (x123+x234)*0.5f;
+	y1234 = (y123+y234)*0.5f;
+
+	nvg__tesselateBezier(ctx, x1,y1, x12,y12, x123,y123, x1234,y1234, level+1, 0);
+	nvg__tesselateBezier(ctx, x1234,y1234, x234,y234, x34,y34, x4,y4, level+1, type);
+}
+
+// Adaptive forward differencing for bezier tesselation.
+// See Lien, Sheue-Ling, Michael Shantz, and Vaughan Pratt. "Adaptive forward differencing for rendering curves and surfaces." ACM SIGGRAPH Computer Graphics. Vol. 21. No. 4. ACM, 1987.
+void nvg__tesselateBezierAFD(NVGcontext* ctx, float x1, float y1, float x2, float y2,
+										 float x3, float y3, float x4, float y4, int type)
+{
+
+	// Power basis.
+	float ax = -x1 + 3*x2 - 3*x3 + x4;
+	float ay = -y1 + 3*y2 - 3*y3 + y4;
+	float bx = 3*x1 - 6*x2 + 3*x3;
+	float by = 3*y1 - 6*y2 + 3*y3;
+	float cx = -3*x1 + 3*x2;
+	float cy = -3*y1 + 3*y2;
+
+	// Transform to forward difference basis (stepsize 1)
+	float px = x1;
+	float py = y1;
+	float dx = ax + bx + cx;
+	float dy = ay + by + cy;
+	float ddx = 6*ax + 2*bx;
+	float ddy = 6*ay + 2*by;
+	float dddx = 6*ax;
+	float dddy = 6*ay;
+
+	//printf("dx: %f, dy: %f\n", dx, dy);
+	//printf("ddx: %f, ddy: %f\n", ddx, ddy);
+	//printf("dddx: %f, dddy: %f\n", dddx, dddy);
+
+	#define AFD_ONE (1<<10)
+
+	int t = 0;
+	int dt = AFD_ONE;
+
+	float tol = ctx->tessTol * 4.0;
+
+	while(t < AFD_ONE) {
+
+		// Flatness measure.
+		float d = ddx*ddx + ddy*ddy + dddx*dddx + dddy*dddy;
+
+		// printf("d: %f, th: %f\n", d, th);
+
+		// Go to higher resolution if we're moving a lot
+		// or overshooting the end.
+		while( (d > tol && dt > 1) || (t+dt > AFD_ONE) ) {
+
+			// printf("up\n");
+
+			// Apply L to the curve. Increase curve resolution.
+			dx = .5 * dx - (1.0/8.0)*ddx + (1.0/16.0)*dddx;
+			dy = .5 * dy - (1.0/8.0)*ddy + (1.0/16.0)*dddy;
+			ddx = (1.0/4.0) * ddx - (1.0/8.0) * dddx;
+			ddy = (1.0/4.0) * ddy - (1.0/8.0) * dddy;
+			dddx = (1.0/8.0) * dddx;
+			dddy = (1.0/8.0) * dddy;
+
+			// Half the stepsize.
+			dt >>= 1;
+
+			// Recompute d
+			d = ddx*ddx + ddy*ddy + dddx*dddx + dddy*dddy;
+
+		}
+
+		// Go to lower resolution if we're really flat
+		// and we aren't going to overshoot the end.
+		// XXX: tol/32 is just a guess for when we are too flat.
+		while ( (d > 0 && d < tol/32.0f && dt < AFD_ONE) && (t+2*dt <= AFD_ONE) ) {
+
+			// printf("down\n");
+
+			// Apply L^(-1) to the curve. Decrease curve resolution.
+			dx = 2 * dx + ddx;
+			dy = 2 * dy + ddy;
+			ddx = 4 * ddx + 4 * dddx;
+			ddy = 4 * ddy + 4 * dddy;
+			dddx = 8 * dddx;
+			dddy = 8 * dddy;
+
+			// Double the stepsize.
+			dt <<= 1;
+
+			// Recompute d
+			d = ddx*ddx + ddy*ddy + dddx*dddx + dddy*dddy;
+
+		}
+
+		// Forward differencing.
+		px += dx;
+		py += dy;
+		dx += ddx;
+		dy += ddy;
+		ddx += dddx;
+		ddy += dddy;
+
+		// Output a point.
+		nvg__addPoint(ctx, px, py, t > 0 ? type : 0);
+
+		// Advance along the curve.
+		t += dt;
+
+		// Ensure we don't overshoot.
+		assert(t <= AFD_ONE);
+
+	}
+
+}
+
+
+static void nvg__analyzePaths(NVGcontext* ctx)
+{
+	NVGpathCache* cache = ctx->cache;
+// NVGstate* state = nvg__getState(ctx);
+	NVGpoint* p0;
+	NVGpoint* p1;
+	NVGpoint* pts;
+	NVGpath* path;
+	int i, j;
+	float area;
+
+	if( ! isinf( cache->bounds[ 0]))
+		return;
+
+	cache->bounds[0] = cache->bounds[1] = 1e6f;
+	cache->bounds[2] = cache->bounds[3] = -1e6f;
+
+	// Calculate the direction and length of line segments.
+	for (j = 0; j < cache->npaths; j++) {
+		path = &cache->paths[j];
+		pts = &cache->points[path->first];
+
+		// If the first and last points are the same, remove the last, mark as closed path.
+		p0 = &pts[path->count-1];
+		p1 = &pts[0];
+		if (nvg__ptEquals(p0->x,p0->y, p1->x,p1->y, ctx->distTol)) {
+			path->count--;
+			p0 = &pts[path->count-1];
+			path->closed = 1;
+		}
+
+		// Enforce winding.
+		if (path->count > 2) {
+			area = nvg__polyArea(pts, path->count);
+			if (path->winding == NVG_CCW && area < 0.0f)
+				nvg__polyReverse(pts, path->count);
+			if (path->winding == NVG_CW && area > 0.0f)
+				nvg__polyReverse(pts, path->count);
+		}
+
+		for(i = 0; i < path->count; i++) {
+			// Calculate segment direction and length
+			p0->dx = p1->x - p0->x;
+			p0->dy = p1->y - p0->y;
+			p0->len = nvg__normalize(&p0->dx, &p0->dy);
+			// Update bounds
+			cache->bounds[0] = nvg__minf(cache->bounds[0], p0->x);
+			cache->bounds[1] = nvg__minf(cache->bounds[1], p0->y);
+			cache->bounds[2] = nvg__maxf(cache->bounds[2], p0->x);
+			cache->bounds[3] = nvg__maxf(cache->bounds[3], p0->y);
+			// Advance
+			p0 = p1++;
+		}
+	}
+}
+
+
+static void nvg__flattenPaths(NVGcontext* ctx)
+{
+	NVGpathCache* cache = ctx->cache;
+//	NVGstate* state = nvg__getState(ctx);
+	NVGpoint* last;
+	int i;
+	float* cp1;
+	float* cp2;
+	float* p;
+
+	if (cache->npaths > 0)
+		return;
+
+	// Flatten
+	i = 0;
+	while (i < ctx->ncommands) {
+		int cmd = (int)ctx->commands[i];
+		switch (cmd) {
+		case NVG_MOVETO:
+			nvg__addPath(ctx);
+			p = &ctx->commands[i+1];
+			nvg__addPoint(ctx, p[0], p[1], NVG_PT_CORNER);
+			i += 3;
+			break;
+		case NVG_LINETO:
+			p = &ctx->commands[i+1];
+			nvg__addPoint(ctx, p[0], p[1], NVG_PT_CORNER);
+			i += 3;
+			break;
+		case NVG_BEZIERTO:
+			last = nvg__lastPoint(ctx);
+			if (last != NULL) {
+				cp1 = &ctx->commands[i+1];
+				cp2 = &ctx->commands[i+3];
+				p = &ctx->commands[i+5];
+				if(nvg__getState(ctx)->tess == NVG_TESS_AFD) {
+					nvg__tesselateBezierAFD(ctx, last->x,last->y, cp1[0],cp1[1], cp2[0],cp2[1], p[0],p[1], NVG_PT_CORNER);
+				} else {
+					nvg__tesselateBezier(ctx, last->x,last->y, cp1[0],cp1[1], cp2[0],cp2[1], p[0],p[1], 0, NVG_PT_CORNER);
+				}
+			}
+			i += 7;
+			break;
+		case NVG_CLOSE:
+			nvg__closePath(ctx);
+			i++;
+			break;
+		case NVG_WINDING:
+			nvg__pathWinding(ctx, (int)ctx->commands[i+1]);
+			i += 2;
+			break;
+		default:
+			i++;
+		}
+	}
+}
+
+static int nvg__curveDivs(float r, float arc, float tol)
+{
+	float da = acosf(r / (r + tol)) * 2.0f;
+	return nvg__maxi(2, (int)ceilf(arc / da));
+}
+
+static void nvg__chooseBevel(int bevel, NVGpoint* p0, NVGpoint* p1, float w,
+							float* x0, float* y0, float* x1, float* y1)
+{
+	if (bevel) {
+		*x0 = p1->x + p0->dy * w;
+		*y0 = p1->y - p0->dx * w;
+		*x1 = p1->x + p1->dy * w;
+		*y1 = p1->y - p1->dx * w;
+	} else {
+		*x0 = p1->x + p1->dmx * w;
+		*y0 = p1->y + p1->dmy * w;
+		*x1 = p1->x + p1->dmx * w;
+		*y1 = p1->y + p1->dmy * w;
+	}
+}
+
+static NVGvertex* nvg__roundJoin(NVGvertex* dst, NVGpoint* p0, NVGpoint* p1,
+								 float lw, float rw, float lu, float ru, int ncap,
+								 float fringe)
+{
+	int i, n;
+	float dlx0 = p0->dy;
+	float dly0 = -p0->dx;
+	float dlx1 = p1->dy;
+	float dly1 = -p1->dx;
+	NVG_NOTUSED(fringe);
+
+	if (p1->flags & NVG_PT_LEFT) {
+		float lx0,ly0,lx1,ly1,a0,a1;
+		nvg__chooseBevel(p1->flags & NVG_PR_INNERBEVEL, p0, p1, lw, &lx0,&ly0, &lx1,&ly1);
+		a0 = atan2f(-dly0, -dlx0);
+		a1 = atan2f(-dly1, -dlx1);
+		if (a1 > a0) a1 -= NVG_PI*2;
+
+		nvg__vset(dst, lx0, ly0, lu,1); dst++;
+		nvg__vset(dst, p1->x - dlx0*rw, p1->y - dly0*rw, ru,1); dst++;
+
+		n = nvg__clampi((int)ceilf(((a0 - a1) / NVG_PI) * ncap), 2, ncap);
+		for (i = 0; i < n; i++) {
+			float u = i/(float)(n-1);
+			float a = a0 + u*(a1-a0);
+			float rx = p1->x + cosf(a) * rw;
+			float ry = p1->y + sinf(a) * rw;
+			nvg__vset(dst, p1->x, p1->y, 0.5f,1); dst++;
+			nvg__vset(dst, rx, ry, ru,1); dst++;
+		}
+
+		nvg__vset(dst, lx1, ly1, lu,1); dst++;
+		nvg__vset(dst, p1->x - dlx1*rw, p1->y - dly1*rw, ru,1); dst++;
+
+	} else {
+		float rx0,ry0,rx1,ry1,a0,a1;
+		nvg__chooseBevel(p1->flags & NVG_PR_INNERBEVEL, p0, p1, -rw, &rx0,&ry0, &rx1,&ry1);
+		a0 = atan2f(dly0, dlx0);
+		a1 = atan2f(dly1, dlx1);
+		if (a1 < a0) a1 += NVG_PI*2;
+
+		nvg__vset(dst, p1->x + dlx0*rw, p1->y + dly0*rw, lu,1); dst++;
+		nvg__vset(dst, rx0, ry0, ru,1); dst++;
+
+		n = nvg__clampi((int)ceilf(((a1 - a0) / NVG_PI) * ncap), 2, ncap);
+		for (i = 0; i < n; i++) {
+			float u = i/(float)(n-1);
+			float a = a0 + u*(a1-a0);
+			float lx = p1->x + cosf(a) * lw;
+			float ly = p1->y + sinf(a) * lw;
+			nvg__vset(dst, lx, ly, lu,1); dst++;
+			nvg__vset(dst, p1->x, p1->y, 0.5f,1); dst++;
+		}
+
+		nvg__vset(dst, p1->x + dlx1*rw, p1->y + dly1*rw, lu,1); dst++;
+		nvg__vset(dst, rx1, ry1, ru,1); dst++;
+
+	}
+	return dst;
+}
+
+static NVGvertex* nvg__bevelJoin(NVGvertex* dst, NVGpoint* p0, NVGpoint* p1,
+										float lw, float rw, float lu, float ru, float fringe)
+{
+	float rx0,ry0,rx1,ry1;
+	float lx0,ly0,lx1,ly1;
+	float dlx0 = p0->dy;
+	float dly0 = -p0->dx;
+	float dlx1 = p1->dy;
+	float dly1 = -p1->dx;
+	NVG_NOTUSED(fringe);
+
+	if (p1->flags & NVG_PT_LEFT) {
+		nvg__chooseBevel(p1->flags & NVG_PR_INNERBEVEL, p0, p1, lw, &lx0,&ly0, &lx1,&ly1);
+
+		nvg__vset(dst, lx0, ly0, lu,1); dst++;
+		nvg__vset(dst, p1->x - dlx0*rw, p1->y - dly0*rw, ru,1); dst++;
+
+		if (p1->flags & NVG_PT_BEVEL) {
+			nvg__vset(dst, lx0, ly0, lu,1); dst++;
+			nvg__vset(dst, p1->x - dlx0*rw, p1->y - dly0*rw, ru,1); dst++;
+
+			nvg__vset(dst, lx1, ly1, lu,1); dst++;
+			nvg__vset(dst, p1->x - dlx1*rw, p1->y - dly1*rw, ru,1); dst++;
+		} else {
+			rx0 = p1->x - p1->dmx * rw;
+			ry0 = p1->y - p1->dmy * rw;
+
+			nvg__vset(dst, p1->x, p1->y, 0.5f,1); dst++;
+			nvg__vset(dst, p1->x - dlx0*rw, p1->y - dly0*rw, ru,1); dst++;
+
+			nvg__vset(dst, rx0, ry0, ru,1); dst++;
+			nvg__vset(dst, rx0, ry0, ru,1); dst++;
+
+			nvg__vset(dst, p1->x, p1->y, 0.5f,1); dst++;
+			nvg__vset(dst, p1->x - dlx1*rw, p1->y - dly1*rw, ru,1); dst++;
+		}
+
+		nvg__vset(dst, lx1, ly1, lu,1); dst++;
+		nvg__vset(dst, p1->x - dlx1*rw, p1->y - dly1*rw, ru,1); dst++;
+
+	} else {
+		nvg__chooseBevel(p1->flags & NVG_PR_INNERBEVEL, p0, p1, -rw, &rx0,&ry0, &rx1,&ry1);
+
+		nvg__vset(dst, p1->x + dlx0*lw, p1->y + dly0*lw, lu,1); dst++;
+		nvg__vset(dst, rx0, ry0, ru,1); dst++;
+
+		if (p1->flags & NVG_PT_BEVEL) {
+			nvg__vset(dst, p1->x + dlx0*lw, p1->y + dly0*lw, lu,1); dst++;
+			nvg__vset(dst, rx0, ry0, ru,1); dst++;
+
+			nvg__vset(dst, p1->x + dlx1*lw, p1->y + dly1*lw, lu,1); dst++;
+			nvg__vset(dst, rx1, ry1, ru,1); dst++;
+		} else {
+			lx0 = p1->x + p1->dmx * lw;
+			ly0 = p1->y + p1->dmy * lw;
+
+			nvg__vset(dst, p1->x + dlx0*lw, p1->y + dly0*lw, lu,1); dst++;
+			nvg__vset(dst, p1->x, p1->y, 0.5f,1); dst++;
+
+			nvg__vset(dst, lx0, ly0, lu,1); dst++;
+			nvg__vset(dst, lx0, ly0, lu,1); dst++;
+
+			nvg__vset(dst, p1->x + dlx1*lw, p1->y + dly1*lw, lu,1); dst++;
+			nvg__vset(dst, p1->x, p1->y, 0.5f,1); dst++;
+		}
+
+		nvg__vset(dst, p1->x + dlx1*lw, p1->y + dly1*lw, lu,1); dst++;
+		nvg__vset(dst, rx1, ry1, ru,1); dst++;
+	}
+
+	return dst;
+}
+
+static NVGvertex* nvg__buttCapStart(NVGvertex* dst, NVGpoint* p,
+									float dx, float dy, float w, float d,
+									float aa, float u0, float u1)
+{
+	float px = p->x - dx*d;
+	float py = p->y - dy*d;
+	float dlx = dy;
+	float dly = -dx;
+	nvg__vset(dst, px + dlx*w - dx*aa, py + dly*w - dy*aa, u0,0); dst++;
+	nvg__vset(dst, px - dlx*w - dx*aa, py - dly*w - dy*aa, u1,0); dst++;
+	nvg__vset(dst, px + dlx*w, py + dly*w, u0,1); dst++;
+	nvg__vset(dst, px - dlx*w, py - dly*w, u1,1); dst++;
+	return dst;
+}
+
+static NVGvertex* nvg__buttCapEnd(NVGvertex* dst, NVGpoint* p,
+								  float dx, float dy, float w, float d,
+								  float aa, float u0, float u1)
+{
+	float px = p->x + dx*d;
+	float py = p->y + dy*d;
+	float dlx = dy;
+	float dly = -dx;
+	nvg__vset(dst, px + dlx*w, py + dly*w, u0,1); dst++;
+	nvg__vset(dst, px - dlx*w, py - dly*w, u1,1); dst++;
+	nvg__vset(dst, px + dlx*w + dx*aa, py + dly*w + dy*aa, u0,0); dst++;
+	nvg__vset(dst, px - dlx*w + dx*aa, py - dly*w + dy*aa, u1,0); dst++;
+	return dst;
+}
+
+
+static NVGvertex* nvg__roundCapStart(NVGvertex* dst, NVGpoint* p,
+									 float dx, float dy, float w, int ncap,
+									 float aa, float u0, float u1)
+{
+	int i;
+	float px = p->x;
+	float py = p->y;
+	float dlx = dy;
+	float dly = -dx;
+	NVG_NOTUSED(aa);
+	for (i = 0; i < ncap; i++) {
+		float a = i/(float)(ncap-1)*NVG_PI;
+		float ax = cosf(a) * w, ay = sinf(a) * w;
+		nvg__vset(dst, px - dlx*ax - dx*ay, py - dly*ax - dy*ay, u0,1); dst++;
+		nvg__vset(dst, px, py, 0.5f,1); dst++;
+	}
+	nvg__vset(dst, px + dlx*w, py + dly*w, u0,1); dst++;
+	nvg__vset(dst, px - dlx*w, py - dly*w, u1,1); dst++;
+	return dst;
+}
+
+static NVGvertex* nvg__roundCapEnd(NVGvertex* dst, NVGpoint* p,
+									float dx, float dy, float w, int ncap,
+									float aa, float u0, float u1)
+{
+	int i;
+	float px = p->x;
+	float py = p->y;
+	float dlx = dy;
+	float dly = -dx;
+	NVG_NOTUSED(aa);
+	nvg__vset(dst, px + dlx*w, py + dly*w, u0,1); dst++;
+	nvg__vset(dst, px - dlx*w, py - dly*w, u1,1); dst++;
+	for (i = 0; i < ncap; i++) {
+		float a = i/(float)(ncap-1)*NVG_PI;
+		float ax = cosf(a) * w, ay = sinf(a) * w;
+		nvg__vset(dst, px, py, 0.5f,1); dst++;
+		nvg__vset(dst, px - dlx*ax + dx*ay, py - dly*ax + dy*ay, u0,1); dst++;
+	}
+	return dst;
+}
+
+
+static void nvg__calculateJoins(NVGcontext* ctx, float w, int lineJoin, float miterLimit)
+{
+	NVGpathCache* cache = ctx->cache;
+	int i, j;
+	float iw = 0.0f;
+
+	if (w > 0.0f) iw = 1.0f / w;
+
+	// Calculate which joins needs extra vertices to append, and gather vertex count.
+	for (i = 0; i < cache->npaths; i++) {
+		NVGpath* path = &cache->paths[i];
+		NVGpoint* pts = &cache->points[path->first];
+		NVGpoint* p0 = &pts[path->count-1];
+		NVGpoint* p1 = &pts[0];
+		int nleft = 0;
+
+		path->nbevel = 0;
+
+		for (j = 0; j < path->count; j++) {
+			float dlx0, dly0, dlx1, dly1, dmr2, cross, limit;
+			dlx0 = p0->dy;
+			dly0 = -p0->dx;
+			dlx1 = p1->dy;
+			dly1 = -p1->dx;
+			// Calculate extrusions
+			p1->dmx = (dlx0 + dlx1) * 0.5f;
+			p1->dmy = (dly0 + dly1) * 0.5f;
+			dmr2 = p1->dmx*p1->dmx + p1->dmy*p1->dmy;
+			if (dmr2 > 0.000001f) {
+				float scale = 1.0f / dmr2;
+				if (scale > 600.0f) {
+					scale = 600.0f;
+				}
+				p1->dmx *= scale;
+				p1->dmy *= scale;
+			}
+
+			// Clear flags, but keep the corner.
+			p1->flags = (p1->flags & NVG_PT_CORNER) ? NVG_PT_CORNER : 0;
+
+			// Keep track of left turns.
+			cross = p1->dx * p0->dy - p0->dx * p1->dy;
+			if (cross > 0.0f) {
+				nleft++;
+				p1->flags |= NVG_PT_LEFT;
+			}
+
+			// Calculate if we should use bevel or miter for inner join.
+			limit = nvg__maxf(1.01f, nvg__minf(p0->len, p1->len) * iw);
+			if ((dmr2 * limit*limit) < 1.0f)
+				p1->flags |= NVG_PR_INNERBEVEL;
+
+			// Check to see if the corner needs to be beveled.
+			if (p1->flags & NVG_PT_CORNER) {
+				if ((dmr2 * miterLimit*miterLimit) < 1.0f || lineJoin == NVG_BEVEL || lineJoin == NVG_ROUND) {
+					p1->flags |= NVG_PT_BEVEL;
+				}
+			}
+
+			if ((p1->flags & (NVG_PT_BEVEL | NVG_PR_INNERBEVEL)) != 0)
+				path->nbevel++;
+
+			p0 = p1++;
+		}
+
+		path->convex = (nleft == path->count) ? 1 : 0;
+	}
+}
+
+
+static int nvg__expandStroke(NVGcontext* ctx, float w, float fringe, int lineCap, int lineJoin, float miterLimit)
+{
+	NVGpathCache* cache = ctx->cache;
+	NVGvertex* verts;
+	NVGvertex* dst;
+	int cverts, i, j;
+	float aa = fringe;//ctx->fringeWidth;
+	float u0 = 0.0f, u1 = 1.0f;
+	int ncap = nvg__curveDivs(w, NVG_PI, ctx->tessTol);	// Calculate divisions per half circle.
+
+	w += aa * 0.5f;
+
+	// Disable the gradient used for antialiasing when antialiasing is not used.
+	if (aa == 0.0f) {
+		u0 = 0.5f;
+		u1 = 0.5f;
+	}
+
+	nvg__calculateJoins(ctx, w, lineJoin, miterLimit);
+
+	// Calculate max vertex usage.
+	cverts = 0;
+	for (i = 0; i < cache->npaths; i++) {
+		NVGpath* path = &cache->paths[i];
+		int loop = (path->closed == 0) ? 0 : 1;
+		if (lineJoin == NVG_ROUND)
+			cverts += (path->count + path->nbevel*(ncap+2) + 1) * 2; // plus one for loop
+		else
+			cverts += (path->count + path->nbevel*5 + 1) * 2; // plus one for loop
+		if (loop == 0) {
+			// space for caps
+			if (lineCap == NVG_ROUND) {
+				cverts += (ncap*2 + 2)*2;
+			} else {
+				cverts += (3+3)*2;
+			}
+		}
+	}
+
+	verts = nvg__allocTempVerts(ctx, cverts);
+	if (verts == NULL) return 0;
+
+	for (i = 0; i < cache->npaths; i++) {
+		NVGpath* path = &cache->paths[i];
+		NVGpoint* pts = &cache->points[path->first];
+		NVGpoint* p0;
+		NVGpoint* p1;
+		int s, e, loop;
+		float dx, dy;
+
+		path->fill = 0;
+		path->nfill = 0;
+
+		// Calculate fringe or stroke
+		loop = (path->closed == 0) ? 0 : 1;
+		dst = verts;
+		path->stroke = dst;
+
+		if (loop) {
+			// Looping
+			p0 = &pts[path->count-1];
+			p1 = &pts[0];
+			s = 0;
+			e = path->count;
+		} else {
+			// Add cap
+			p0 = &pts[0];
+			p1 = &pts[1];
+			s = 1;
+			e = path->count-1;
+		}
+
+		if (loop == 0) {
+			// Add cap
+			dx = p1->x - p0->x;
+			dy = p1->y - p0->y;
+			nvg__normalize(&dx, &dy);
+			if (lineCap == NVG_BUTT)
+				dst = nvg__buttCapStart(dst, p0, dx, dy, w, -aa*0.5f, aa, u0, u1);
+			else if (lineCap == NVG_BUTT || lineCap == NVG_SQUARE)
+				dst = nvg__buttCapStart(dst, p0, dx, dy, w, w-aa, aa, u0, u1);
+			else if (lineCap == NVG_ROUND)
+				dst = nvg__roundCapStart(dst, p0, dx, dy, w, ncap, aa, u0, u1);
+		}
+
+		for (j = s; j < e; ++j) {
+			if ((p1->flags & (NVG_PT_BEVEL | NVG_PR_INNERBEVEL)) != 0) {
+				if (lineJoin == NVG_ROUND) {
+					dst = nvg__roundJoin(dst, p0, p1, w, w, u0, u1, ncap, aa);
+				} else {
+					dst = nvg__bevelJoin(dst, p0, p1, w, w, u0, u1, aa);
+				}
+			} else {
+				nvg__vset(dst, p1->x + (p1->dmx * w), p1->y + (p1->dmy * w), u0,1); dst++;
+				nvg__vset(dst, p1->x - (p1->dmx * w), p1->y - (p1->dmy * w), u1,1); dst++;
+			}
+			p0 = p1++;
+		}
+
+		if (loop) {
+			// Loop it
+			nvg__vset(dst, verts[0].x, verts[0].y, u0,1); dst++;
+			nvg__vset(dst, verts[1].x, verts[1].y, u1,1); dst++;
+		} else {
+			// Add cap
+			dx = p1->x - p0->x;
+			dy = p1->y - p0->y;
+			nvg__normalize(&dx, &dy);
+			if (lineCap == NVG_BUTT)
+				dst = nvg__buttCapEnd(dst, p1, dx, dy, w, -aa*0.5f, aa, u0, u1);
+			else if (lineCap == NVG_BUTT || lineCap == NVG_SQUARE)
+				dst = nvg__buttCapEnd(dst, p1, dx, dy, w, w-aa, aa, u0, u1);
+			else if (lineCap == NVG_ROUND)
+				dst = nvg__roundCapEnd(dst, p1, dx, dy, w, ncap, aa, u0, u1);
+		}
+
+		path->nstroke = (int)(dst - verts);
+
+		verts = dst;
+	}
+
+	return 1;
+}
+
+static int nvg__expandFill(NVGcontext* ctx, float w, int lineJoin, float miterLimit)
+{
+	NVGpathCache* cache = ctx->cache;
+	NVGvertex* verts;
+	NVGvertex* dst;
+	int cverts, convex, i, j;
+	float aa = ctx->fringeWidth;
+	int fringe = w > 0.0f;
+
+	nvg__calculateJoins(ctx, w, lineJoin, miterLimit);
+
+	// Calculate max vertex usage.
+	cverts = 0;
+	for (i = 0; i < cache->npaths; i++) {
+		NVGpath* path = &cache->paths[i];
+		cverts += path->count + path->nbevel + 1;
+		if (fringe)
+			cverts += (path->count + path->nbevel*5 + 1) * 2; // plus one for loop
+	}
+
+	verts = nvg__allocTempVerts(ctx, cverts);
+	if (verts == NULL) return 0;
+
+	convex = cache->npaths == 1 && cache->paths[0].convex;
+
+	for (i = 0; i < cache->npaths; i++) {
+		NVGpath* path = &cache->paths[i];
+		NVGpoint* pts = &cache->points[path->first];
+		NVGpoint* p0;
+		NVGpoint* p1;
+		float rw, lw, woff;
+		float ru, lu;
+
+		// Calculate shape vertices.
+		woff = 0.5f*aa;
+		dst = verts;
+		path->fill = dst;
+
+		if (fringe) {
+			// Looping
+			p0 = &pts[path->count-1];
+			p1 = &pts[0];
+			for (j = 0; j < path->count; ++j) {
+				if (p1->flags & NVG_PT_BEVEL) {
+					float dlx0 = p0->dy;
+					float dly0 = -p0->dx;
+					float dlx1 = p1->dy;
+					float dly1 = -p1->dx;
+					if (p1->flags & NVG_PT_LEFT) {
+						float lx = p1->x + p1->dmx * woff;
+						float ly = p1->y + p1->dmy * woff;
+						nvg__vset(dst, lx, ly, 0.5f,1); dst++;
+					} else {
+						float lx0 = p1->x + dlx0 * woff;
+						float ly0 = p1->y + dly0 * woff;
+						float lx1 = p1->x + dlx1 * woff;
+						float ly1 = p1->y + dly1 * woff;
+						nvg__vset(dst, lx0, ly0, 0.5f,1); dst++;
+						nvg__vset(dst, lx1, ly1, 0.5f,1); dst++;
+					}
+				} else {
+					nvg__vset(dst, p1->x + (p1->dmx * woff), p1->y + (p1->dmy * woff), 0.5f,1); dst++;
+				}
+				p0 = p1++;
+			}
+		} else {
+			for (j = 0; j < path->count; ++j) {
+				nvg__vset(dst, pts[j].x, pts[j].y, 0.5f,1);
+				dst++;
+			}
+		}
+
+		path->nfill = (int)(dst - verts);
+		verts = dst;
+
+		// Calculate fringe
+		if (fringe) {
+			lw = w + woff;
+			rw = w - woff;
+			lu = 0;
+			ru = 1;
+			dst = verts;
+			path->stroke = dst;
+
+			// Create only half a fringe for convex shapes so that
+			// the shape can be rendered without stenciling.
+			if (convex) {
+				lw = woff;	// This should generate the same vertex as fill inset above.
+				lu = 0.5f;	// Set outline fade at middle.
+			}
+
+			// Looping
+			p0 = &pts[path->count-1];
+			p1 = &pts[0];
+
+			for (j = 0; j < path->count; ++j) {
+				if ((p1->flags & (NVG_PT_BEVEL | NVG_PR_INNERBEVEL)) != 0) {
+					dst = nvg__bevelJoin(dst, p0, p1, lw, rw, lu, ru, ctx->fringeWidth);
+				} else {
+					nvg__vset(dst, p1->x + (p1->dmx * lw), p1->y + (p1->dmy * lw), lu,1); dst++;
+					nvg__vset(dst, p1->x - (p1->dmx * rw), p1->y - (p1->dmy * rw), ru,1); dst++;
+				}
+				p0 = p1++;
+			}
+
+			// Loop it
+			nvg__vset(dst, verts[0].x, verts[0].y, lu,1); dst++;
+			nvg__vset(dst, verts[1].x, verts[1].y, ru,1); dst++;
+
+			path->nstroke = (int)(dst - verts);
+			verts = dst;
+		} else {
+			path->stroke = NULL;
+			path->nstroke = 0;
+		}
+	}
+
+	return 1;
+}
+
+
+// Draw
+void nvgBeginPath(NVGcontext* ctx)
+{
+	nvgBeginPath_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	ctx->ncommands = 0;
+	nvg__clearPathCache(ctx);
+}
+
+
+void nvgCopyPath(NVGcontext* ctx, NVGcontext *path)
+{
+	nvgCopyPath_enter(ctx, path);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+
+	nvgBeginPath( ctx);
+	if( ! path)
+		return;
+
+	nvg__appendCommands( ctx, path->commands, path->ncommands);
+
+	//
+	// Appending commands is foolproof, but now lets check if we can
+	// also copy tesselation info (which will be more of a win). That is the
+	// case, if there are only translations involved in the current transform.
+	// If so, copy and translate the cached points. If we scaled though, a
+	// new tesselation step will have increased or decreased detail.
+	//
+	if( nvg__isTransformTranslate( state->xform))
+	{
+		if( ! nvg__copyPathCache( ctx->cache, path->cache))
+		{
+			nvg__deletePathCache( ctx->cache);
+			ctx->cache = NULL;
+			return;
+		}
+
+		// use current transform to change already cached points
+		nvg__transformPathCachePoints( ctx->cache, state->xform);
+	}
+}
+
+
+void  nvgPrecompilePath( NVGcontext *ctx)
+{
+	nvgPrecompilePath_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	ONLY_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	nvg__flattenPaths(ctx);
+	nvg__analyzePaths(ctx);
+}
+
+
+void nvgMoveTo(NVGcontext* ctx, float x, float y)
+{
+	nvgMoveTo_enter(ctx, x, y);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = { NVG_MOVETO, x, y };
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgLineTo(NVGcontext* ctx, float x, float y)
+{
+	nvgLineTo_enter(ctx, x, y);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = { NVG_LINETO, x, y };
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgBezierTo(NVGcontext* ctx, float c1x, float c1y, float c2x, float c2y, float x, float y)
+{
+	nvgBezierTo_enter(ctx, c1x, c1y, c2x, c2y, x, y);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = { NVG_BEZIERTO, c1x, c1y, c2x, c2y, x, y };
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgQuadTo(NVGcontext* ctx, float cx, float cy, float x, float y)
+{
+	nvgQuadTo_enter(ctx, cx, cy, x, y);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	 float x0 = ctx->commandx;
+	 float y0 = ctx->commandy;
+	 float vals[] = { NVG_BEZIERTO,
+		  x0 + 2.0f/3.0f*(cx - x0), y0 + 2.0f/3.0f*(cy - y0),
+		  x + 2.0f/3.0f*(cx - x), y + 2.0f/3.0f*(cy - y),
+		  x, y };
+	 nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgArcTo(NVGcontext* ctx, float x1, float y1, float x2, float y2, float radius)
+{
+	nvgArcTo_enter(ctx, x1, y1, x2, y2, radius);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float x0 = ctx->commandx;
+	float y0 = ctx->commandy;
+	float dx0,dy0, dx1,dy1, a, d, cx,cy, a0,a1;
+	int dir;
+
+	if (ctx->ncommands == 0) {
+		return;
+	}
+
+	// Handle degenerate cases.
+	if (nvg__ptEquals(x0,y0, x1,y1, ctx->distTol) ||
+		nvg__ptEquals(x1,y1, x2,y2, ctx->distTol) ||
+		nvg__distPtSeg(x1,y1, x0,y0, x2,y2) < ctx->distTol*ctx->distTol ||
+		radius < ctx->distTol) {
+		nvgLineTo(ctx, x1,y1);
+		return;
+	}
+
+	// Calculate tangential circle to lines (x0,y0)-(x1,y1) and (x1,y1)-(x2,y2).
+	dx0 = x0-x1;
+	dy0 = y0-y1;
+	dx1 = x2-x1;
+	dy1 = y2-y1;
+	nvg__normalize(&dx0,&dy0);
+	nvg__normalize(&dx1,&dy1);
+	a = nvg__acosf(dx0*dx1 + dy0*dy1);
+	d = radius / nvg__tanf(a/2.0f);
+
+//	printf("a=%f° d=%f\n", a/NVG_PI*180.0f, d);
+
+	if (d > 10000.0f) {
+		nvgLineTo(ctx, x1,y1);
+		return;
+	}
+
+	if (nvg__cross(dx0,dy0, dx1,dy1) > 0.0f) {
+		cx = x1 + dx0*d + dy0*radius;
+		cy = y1 + dy0*d + -dx0*radius;
+		a0 = nvg__atan2f(dx0, -dy0);
+		a1 = nvg__atan2f(-dx1, dy1);
+		dir = NVG_CW;
+//		printf("CW c=(%f, %f) a0=%f° a1=%f°\n", cx, cy, a0/NVG_PI*180.0f, a1/NVG_PI*180.0f);
+	} else {
+		cx = x1 + dx0*d + -dy0*radius;
+		cy = y1 + dy0*d + dx0*radius;
+		a0 = nvg__atan2f(-dx0, dy0);
+		a1 = nvg__atan2f(dx1, -dy1);
+		dir = NVG_CCW;
+//		printf("CCW c=(%f, %f) a0=%f° a1=%f°\n", cx, cy, a0/NVG_PI*180.0f, a1/NVG_PI*180.0f);
+	}
+
+	nvgArc(ctx, cx, cy, radius, a0, a1, dir);
+}
+
+void nvgClosePath(NVGcontext* ctx)
+{
+	nvgClosePath_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = { NVG_CLOSE };
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgPathWinding(NVGcontext* ctx, int dir)
+{
+	nvgPathWinding_enter(ctx, dir);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = { NVG_WINDING, (float)dir };
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgArc(NVGcontext* ctx, float cx, float cy, float r, float a0, float a1, int dir)
+{
+	nvgArc_enter(ctx, cx, cy, r, a0, a1, dir);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float a = 0, da = 0, hda = 0, kappa = 0;
+	float dx = 0, dy = 0, x = 0, y = 0, tanx = 0, tany = 0;
+	float px = 0, py = 0, ptanx = 0, ptany = 0;
+	float vals[3 + 5*7 + 100];
+	int i, ndivs, nvals;
+	int move = ctx->ncommands > 0 ? NVG_LINETO : NVG_MOVETO;
+
+	// Clamp angles
+	da = a1 - a0;
+	if (dir == NVG_CW) {
+		if (nvg__absf(da) >= NVG_PI*2) {
+			da = NVG_PI*2;
+		} else {
+			while (da < 0.0f) da += NVG_PI*2;
+		}
+	} else {
+		if (nvg__absf(da) >= NVG_PI*2) {
+			da = -NVG_PI*2;
+		} else {
+			while (da > 0.0f) da -= NVG_PI*2;
+		}
+	}
+
+	// Split arc into max 90 degree segments.
+	ndivs = nvg__maxi(1, nvg__mini((int)(nvg__absf(da) / (NVG_PI*0.5f) + 0.5f), 5));
+	hda = (da / (float)ndivs) / 2.0f;
+	kappa = nvg__absf(4.0f / 3.0f * (1.0f - nvg__cosf(hda)) / nvg__sinf(hda));
+
+	if (dir == NVG_CCW)
+		kappa = -kappa;
+
+	nvals = 0;
+	for (i = 0; i <= ndivs; i++) {
+		a = a0 + da * (i/(float)ndivs);
+		dx = nvg__cosf(a);
+		dy = nvg__sinf(a);
+		x = cx + dx*r;
+		y = cy + dy*r;
+		tanx = -dy*r*kappa;
+		tany = dx*r*kappa;
+
+		if (i == 0) {
+			vals[nvals++] = (float)move;
+			vals[nvals++] = x;
+			vals[nvals++] = y;
+		} else {
+			vals[nvals++] = NVG_BEZIERTO;
+			vals[nvals++] = px+ptanx;
+			vals[nvals++] = py+ptany;
+			vals[nvals++] = x-tanx;
+			vals[nvals++] = y-tany;
+			vals[nvals++] = x;
+			vals[nvals++] = y;
+		}
+		px = x;
+		py = y;
+		ptanx = tanx;
+		ptany = tany;
+	}
+
+	nvg__appendCommands(ctx, vals, nvals);
+}
+
+void nvgRect(NVGcontext* ctx, float x, float y, float w, float h)
+{
+	nvgRect_enter(ctx, x, y, w, h);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = {
+		NVG_MOVETO, x,y,
+		NVG_LINETO, x,y+h,
+		NVG_LINETO, x+w,y+h,
+		NVG_LINETO, x+w,y,
+		NVG_CLOSE
+	};
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgRoundedRect(NVGcontext* ctx, float x, float y, float w, float h, float r)
+{
+	nvgRoundedRect_enter(ctx, x, y, w, h, r);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	nvgRoundedRectVarying(ctx, x, y, w, h, r, r, r, r);
+}
+
+void nvgRoundedRectVarying(NVGcontext* ctx, float x, float y, float w, float h, float radTopLeft, float radTopRight, float radBottomRight, float radBottomLeft)
+{
+	nvgRoundedRectVarying_enter(ctx, x, y, w, h, radTopLeft, radTopRight, radBottomRight, radBottomLeft);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	if(radTopLeft < 0.1f && radTopRight < 0.1f && radBottomRight < 0.1f && radBottomLeft < 0.1f) {
+		nvgRect(ctx, x, y, w, h);
+		return;
+	} else {
+		float halfw = nvg__absf(w)*0.5f;
+		float halfh = nvg__absf(h)*0.5f;
+		float rxBL = nvg__minf(radBottomLeft, halfw) * nvg__signf(w), ryBL = nvg__minf(radBottomLeft, halfh) * nvg__signf(h);
+		float rxBR = nvg__minf(radBottomRight, halfw) * nvg__signf(w), ryBR = nvg__minf(radBottomRight, halfh) * nvg__signf(h);
+		float rxTR = nvg__minf(radTopRight, halfw) * nvg__signf(w), ryTR = nvg__minf(radTopRight, halfh) * nvg__signf(h);
+		float rxTL = nvg__minf(radTopLeft, halfw) * nvg__signf(w), ryTL = nvg__minf(radTopLeft, halfh) * nvg__signf(h);
+		float vals[] = {
+			NVG_MOVETO, x, y + ryTL,
+			NVG_LINETO, x, y + h - ryBL,
+			NVG_BEZIERTO, x, y + h - ryBL*(1 - NVG_KAPPA90), x + rxBL*(1 - NVG_KAPPA90), y + h, x + rxBL, y + h,
+			NVG_LINETO, x + w - rxBR, y + h,
+			NVG_BEZIERTO, x + w - rxBR*(1 - NVG_KAPPA90), y + h, x + w, y + h - ryBR*(1 - NVG_KAPPA90), x + w, y + h - ryBR,
+			NVG_LINETO, x + w, y + ryTR,
+			NVG_BEZIERTO, x + w, y + ryTR*(1 - NVG_KAPPA90), x + w - rxTR*(1 - NVG_KAPPA90), y, x + w - rxTR, y,
+			NVG_LINETO, x + rxTL, y,
+			NVG_BEZIERTO, x + rxTL*(1 - NVG_KAPPA90), y, x, y + ryTL*(1 - NVG_KAPPA90), x, y + ryTL,
+			NVG_CLOSE
+		};
+		nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+	}
+}
+
+void nvgEllipse(NVGcontext* ctx, float cx, float cy, float rx, float ry)
+{
+	nvgEllipse_enter(ctx, cx, cy, rx, ry);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	float vals[] = {
+		NVG_MOVETO, cx-rx, cy,
+		NVG_BEZIERTO, cx-rx, cy+ry*NVG_KAPPA90, cx-rx*NVG_KAPPA90, cy+ry, cx, cy+ry,
+		NVG_BEZIERTO, cx+rx*NVG_KAPPA90, cy+ry, cx+rx, cy+ry*NVG_KAPPA90, cx+rx, cy,
+		NVG_BEZIERTO, cx+rx, cy-ry*NVG_KAPPA90, cx+rx*NVG_KAPPA90, cy-ry, cx, cy-ry,
+		NVG_BEZIERTO, cx-rx*NVG_KAPPA90, cy-ry, cx-rx, cy-ry*NVG_KAPPA90, cx-rx, cy,
+		NVG_CLOSE
+	};
+	nvg__appendCommands(ctx, vals, NVG_COUNTOF(vals));
+}
+
+void nvgCircle(NVGcontext* ctx, float cx, float cy, float r)
+{
+	nvgCircle_enter(ctx, cx, cy, r);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+	nvgEllipse(ctx, cx,cy, r,r);
+}
+
+
+void nvgDebugDumpPathCache(NVGcontext* ctx)
+{
+   NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+
+   const NVGpath* path;
+   int i, j;
+
+   printf("Dumping %d cached paths\n", ctx->cache->npaths);
+   for (i = 0; i < ctx->cache->npaths; i++) {
+      path = &ctx->cache->paths[i];
+      printf(" - Path %d\n", i);
+      if (path->nfill) {
+              printf("   - fill: %d\n", path->nfill);
+              for (j = 0; j < path->nfill; j++)
+                      printf("%f\t%f\n", path->fill[j].x, path->fill[j].y);
+      }
+      if (path->nstroke) {
+              printf("   - stroke: %d\n", path->nstroke);
+              for (j = 0; j < path->nstroke; j++)
+                      printf("%f\t%f\n", path->stroke[j].x, path->stroke[j].y);
+      }
+   }
+}
+
+
+void nvgFill(NVGcontext* ctx)
+{
+	nvgFill_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	const NVGpath* path;
+	NVGpaint fillPaint = state->fill;
+	int i;
+
+	nvg__flattenPaths(ctx);
+	nvg__analyzePaths( ctx);
+	if (ctx->params.edgeAntiAlias && state->shapeAntiAlias)
+		nvg__expandFill(ctx, ctx->fringeWidth, NVG_MITER, 2.4f);
+	else
+		nvg__expandFill(ctx, 0.0f, NVG_MITER, 2.4f);
+
+	// Apply global alpha
+	fillPaint.innerColor.a *= state->alpha;
+	fillPaint.outerColor.a *= state->alpha;
+
+	ctx->params.renderFill(ctx->params.userPtr, &fillPaint, state->compositeOperation, &state->scissor, ctx->fringeWidth,
+							ctx->cache->bounds, ctx->cache->paths, ctx->cache->npaths);
+
+	// Count triangles
+	for (i = 0; i < ctx->cache->npaths; i++) {
+		path = &ctx->cache->paths[i];
+		ctx->fillTriCount += path->nfill-2;
+		ctx->fillTriCount += path->nstroke-2;
+		ctx->drawCallCount += 2;
+	}
+}
+
+void nvgStroke(NVGcontext* ctx)
+{
+	nvgStroke_enter(ctx);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getAverageScale(state->xform);
+	float strokeWidth = nvg__clampf(state->strokeWidth * scale, 0.0f, 200.0f);
+	NVGpaint strokePaint = state->stroke;
+	const NVGpath* path;
+	int i;
+
+
+	if (strokeWidth < ctx->fringeWidth) {
+		// If the stroke width is less than pixel size, use alpha to emulate coverage.
+		// Since coverage is area, scale by alpha*alpha.
+		float alpha = nvg__clampf(strokeWidth / ctx->fringeWidth, 0.0f, 1.0f);
+		strokePaint.innerColor.a *= alpha*alpha;
+		strokePaint.outerColor.a *= alpha*alpha;
+		strokeWidth = ctx->fringeWidth;
+	}
+
+	// Apply global alpha
+	strokePaint.innerColor.a *= state->alpha;
+	strokePaint.outerColor.a *= state->alpha;
+
+	nvg__flattenPaths(ctx);
+	nvg__analyzePaths( ctx);
+	if (ctx->params.edgeAntiAlias && state->shapeAntiAlias)
+		nvg__expandStroke(ctx, strokeWidth*0.5f, ctx->fringeWidth, state->lineCap, state->lineJoin, state->miterLimit);
+	else
+		nvg__expandStroke(ctx, strokeWidth*0.5f, 0.0f, state->lineCap, state->lineJoin, state->miterLimit);
+
+	ctx->params.renderStroke(ctx->params.userPtr, &strokePaint, state->compositeOperation, &state->scissor, ctx->fringeWidth,
+							 strokeWidth, ctx->cache->paths, ctx->cache->npaths);
+
+	// Count triangles
+	for (i = 0; i < ctx->cache->npaths; i++) {
+		path = &ctx->cache->paths[i];
+		ctx->strokeTriCount += path->nstroke-2;
+		ctx->drawCallCount++;
+	}
+}
+
+
+// Add fonts
+// Font loading is done into both clearType and regular font rendering
+// if available, because otherwise I feel its too much work for the user
+// Since we add and remove in unison, the fontIndex should remain stable
+//
+static int nvg__createFont(NVGcontext* ctx, const char* name, const char* filename, const int fontIndex)
+{
+	int  handle[ 2];
+	int  i;
+
+	handle[ 0] = fonsAddFont(ctx->fontContexts[ 0].fs, name, filename, fontIndex);
+	if( handle[ 0] == FONS_INVALID)
+		return( -1);
+
+	if( ctx->fontContexts[ 1].fs)
+	{
+		handle[ 1] = fonsAddFont(ctx->fontContexts[ 1].fs, name, filename, fontIndex);
+		if( handle[ 1] != handle[ 0])
+		{
+			nvg__deleteFontContext( ctx, 1);
+			fprintf( stderr, "Font \"%s\" (%s) forced degradation to non-ClearType\n",
+							name ? name : "???",
+							filename ? filename  : "");
+		}
+	}
+
+	// Auto-add emoji fallback to new font
+	if( ctx->emojiFontId != FONS_INVALID && handle[ 0] != ctx->emojiFontId)
+	{
+		for( i = 0; i < 2; i++)
+			if( ctx->fontContexts[i].fs)
+				fonsAddFallbackFont( ctx->fontContexts[i].fs, handle[ 0], ctx->emojiFontId);
+	}
+	return( handle[ 0]);
+}
+
+
+int nvgCreateFont(NVGcontext* ctx, const char* name, const char* filename)
+{
+	nvgCreateFont_enter(ctx, name, filename);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = nvg__createFont( ctx, name, filename, 0);
+	nvgCreateFont_leave(ctx, name, filename, result);
+	return result;
+}
+
+
+int nvgCreateFontAtIndex(NVGcontext* ctx, const char* name, const char* filename, const int fontIndex)
+{
+	nvgCreateFontAtIndex_enter(ctx, name, filename, fontIndex);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = nvg__createFont( ctx, name, filename, fontIndex);
+	nvgCreateFontAtIndex_leave(ctx, name, filename, fontIndex, result);
+	return result;
+}
+
+
+static int nvg__createFontMem(NVGcontext* ctx, const char* name, unsigned char* data, int ndata, int freeData, int fontIndex)
+{
+	int  handle[ 2];
+	int  i;
+
+	handle[ 0] = fonsAddFontMem(ctx->fontContexts[ 0].fs, name, data, ndata, freeData, fontIndex);
+	if( handle[ 0] == FONS_INVALID)
+		return( -1);
+
+	if( ctx->fontContexts[ 1].fs)
+	{
+		handle[ 1] = fonsAddFontMem(ctx->fontContexts[ 1].fs, name, data, ndata, freeData, fontIndex);
+		if( handle[ 1] != handle[ 0])
+		{
+			assert( ! "can't load font as LCD for some reason (memory?)");
+			nvg__deleteFontContext( ctx, 1);
+		}
+	}
+
+	// Auto-add emoji fallback to new font
+	if( ctx->emojiFontId != FONS_INVALID && handle[ 0] != ctx->emojiFontId)
+	{
+		for( i = 0; i < 2; i++)
+			if( ctx->fontContexts[i].fs)
+				fonsAddFallbackFont( ctx->fontContexts[i].fs, handle[ 0], ctx->emojiFontId);
+	}
+	return( handle[ 0]);
+}
+
+
+int nvgCreateFontMem(NVGcontext* ctx, const char* name, unsigned char* data, int ndata, int freeData)
+{
+	nvgCreateFontMem_enter(ctx, name, data, ndata, freeData);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = nvg__createFontMem( ctx, name, data, ndata, freeData, 0);
+	nvgCreateFontMem_leave(ctx, name, data, ndata, freeData, result);
+	return result;
+}
+
+int nvgCreateFontMemAtIndex(NVGcontext* ctx, const char* name, unsigned char* data, int ndata, int freeData, const int fontIndex)
+{
+	nvgCreateFontMemAtIndex_enter(ctx, name, data, ndata, freeData, fontIndex);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = nvg__createFontMem( ctx, name, data, ndata, freeData, fontIndex);
+	nvgCreateFontMemAtIndex_leave(ctx, name, data, ndata, freeData, fontIndex, result);
+	return result;
+}
+
+
+int nvgFindFont(NVGcontext* ctx, const char* name)
+{
+	nvgFindFont_enter(ctx, name);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	if (name == NULL) {
+		nvgFindFont_leave(ctx, name, -1);
+		return -1;
+	}
+
+	int result = fonsGetFontByName(ctx->fontContexts[ 0].fs, name);
+	nvgFindFont_leave(ctx, name, result);
+	return result;
+}
+
+
+int nvgAddFallbackFontId(NVGcontext* ctx, int baseFont, int fallbackFont)
+{
+	nvgAddFallbackFontId_enter(ctx, baseFont, fallbackFont);
+	int  i;
+	int  rc;
+
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	if(baseFont == -1 || fallbackFont == -1) {
+		nvgAddFallbackFontId_leave(ctx, baseFont, fallbackFont, 0);
+		return 0;
+	}
+
+	rc = 0;
+	for( i = 0; i < 2; i++)
+		if( ctx->fontContexts[ i].fs)
+		  rc |= fonsAddFallbackFont(ctx->fontContexts[ i].fs, baseFont, fallbackFont);
+	nvgAddFallbackFontId_leave(ctx, baseFont, fallbackFont, rc);
+	return( rc);
+}
+
+
+int nvgAddFallbackFont(NVGcontext* ctx, const char* baseFont, const char* fallbackFont)
+{
+	nvgAddFallbackFont_enter(ctx, baseFont, fallbackFont);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	int result = nvgAddFallbackFontId(ctx, nvgFindFont(ctx, baseFont), nvgFindFont(ctx, fallbackFont));
+	nvgAddFallbackFont_leave(ctx, baseFont, fallbackFont, result);
+	return result;
+}
+
+
+void nvgResetFallbackFontsId(NVGcontext* ctx, int baseFont)
+{
+	nvgResetFallbackFontsId_enter(ctx, baseFont);
+	int  i;
+
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	if(baseFont == -1) return;
+
+	for( i = 0; i < 2; i++)
+		if( ctx->fontContexts[ i].fs)
+		  fonsResetFallbackFont( ctx->fontContexts[ i].fs, baseFont);
+}
+
+
+void nvgResetFallbackFonts(NVGcontext* ctx, const char* baseFont)
+{
+	nvgResetFallbackFonts_enter(ctx, baseFont);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	nvgResetFallbackFontsId(ctx, nvgFindFont(ctx, baseFont));
+}
+
+
+int nvgSetEmojiFontId(NVGcontext* ctx, int fontId)
+{
+   int i, k, n;
+
+   if( fontId == FONS_INVALID)
+      return( 0);
+
+   ctx->emojiFontId = fontId;
+
+   // Add emoji as fallback to all existing fonts in both contexts
+   for( k = 0; k < 2; k++)
+   {
+      if( ! ctx->fontContexts[k].fs)
+         continue;
+      n = fonsGetNumFonts( ctx->fontContexts[k].fs);
+      for( i = 0; i < n; i++)
+      {
+         if( i == fontId)
+            continue;  // don't add emoji as its own fallback
+         fonsAddFallbackFont( ctx->fontContexts[k].fs, i, fontId);
+      }
+   }
+   return( 1);
+}
+
+
+int nvgSetEmojiFont(NVGcontext* ctx, const char* name)
+{
+   return( nvgSetEmojiFontId( ctx, nvgFindFont( ctx, name)));
+}
+
+
+// State setting
+void nvgFontSize(NVGcontext* ctx, float size)
+{
+	nvgFontSize_enter(ctx, size);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->fontSize = size;
+}
+
+// not used by cleartype
+void nvgFontBlur(NVGcontext* ctx, float blur)
+{
+	nvgFontBlur_enter(ctx, blur);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+	NVGstate* state = nvg__getState(ctx);
+
+	state->fontBlur = blur;
+}
+
+void nvgTextLetterSpacing(NVGcontext* ctx, float spacing)
+{
+	nvgTextLetterSpacing_enter(ctx, spacing);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->letterSpacing = spacing;
+}
+
+void nvgTextLineHeight(NVGcontext* ctx, float lineHeight)
+{
+	nvgTextLineHeight_enter(ctx, lineHeight);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->lineHeight = lineHeight;
+}
+
+void nvgTextAlign(NVGcontext* ctx, int align)
+{
+	nvgTextAlign_enter(ctx, align);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->textAlign = align;
+}
+
+void nvgFontFaceId(NVGcontext* ctx, int font)
+{
+	nvgFontFaceId_enter(ctx, font);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->fontId = font;
+}
+
+void nvgFontFace(NVGcontext* ctx, const char* font)
+{
+	nvgFontFace_enter(ctx, font);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	state->fontId = fonsGetFontByName(ctx->fontContexts[ state->clearType].fs, font);
+}
+
+static float nvg__quantize(float a, float d)
+{
+	return ((int)(a / d + 0.5f)) * d;
+}
+
+static float nvg__getFontScale(NVGstate* state)
+{
+	return nvg__minf(nvg__quantize(nvg__getAverageScale(state->xform), 0.01f), 4.0f);
+}
+
+static void nvg__flushTextTexture(NVGcontext* ctx)
+{
+	int dirty[4];
+	NVGstate* state = nvg__getState(ctx);
+	NVGfontContext *fctx;
+
+	assert( ctx->params.contextType == NVG_FULL_CONTEXT);
+
+	fctx = &ctx->fontContexts[ state->clearType];
+	if (fonsValidateTexture(fctx->fs, dirty)) {
+		int fontImage = fctx->fontImages[fctx->fontImageIdx];
+		// Update texture
+		if (fontImage != 0) {
+			int iw, ih;
+			const unsigned char* data = fonsGetTextureData( fctx->fs, &iw, &ih);
+			int x = dirty[0];
+			int y = dirty[1];
+			int w = dirty[2] - dirty[0];
+			int h = dirty[3] - dirty[1];
+			ctx->params.renderUpdateTexture(ctx->params.userPtr, fontImage, x,y, w,h, data);
+		}
+	}
+}
+
+
+static void nvg__flushEmojiTexture(NVGcontext* ctx)
+{
+	int dirty[4];
+	NVGfontContext *fctx;
+
+	fctx = &ctx->fontContexts[1];
+	if( ! fctx->fs)
+		return;
+	if (fonsValidateTexture(fctx->fs, dirty)) {
+		int fontImage = fctx->fontImages[fctx->fontImageIdx];
+		if (fontImage != 0) {
+			int iw, ih;
+			const unsigned char* data = fonsGetTextureData( fctx->fs, &iw, &ih);
+			int x = dirty[0];
+			int y = dirty[1];
+			int w = dirty[2] - dirty[0];
+			int h = dirty[3] - dirty[1];
+			ctx->params.renderUpdateTexture(ctx->params.userPtr, fontImage, x,y, w,h, data);
+		}
+	}
+}
+
+static int nvg__allocTextAtlas(NVGcontext* ctx)
+{
+	assert( ctx->params.contextType == NVG_FULL_CONTEXT);
+	int iw, ih;
+	NVGstate* state = nvg__getState(ctx);
+	NVGfontContext *fctx;
+	int fontImage;
+
+	nvg__flushTextTexture(ctx);
+
+	fctx = &ctx->fontContexts[ state->clearType];
+	if (fctx->fontImageIdx >= NVG_MAX_FONTIMAGES-1)
+	{
+#ifdef DEBUG
+		abort();
+#endif
+		return 0;
+	}
+
+	// if next fontImage already have a texture
+	if (fctx->fontImages[fctx->fontImageIdx+1] != 0)
+		nvgImageSize(ctx, fctx->fontImages[fctx->fontImageIdx+1], &iw, &ih);
+	else { // calculate the new font image size and create it.
+		nvgImageSize(ctx, fctx->fontImages[fctx->fontImageIdx], &iw, &ih);
+		if (iw > ih)
+			ih *= 2;
+		else
+			iw *= 2;
+		if (iw > NVG_MAX_FONTIMAGE_SIZE || ih > NVG_MAX_FONTIMAGE_SIZE)
+			iw = ih = NVG_MAX_FONTIMAGE_SIZE;
+		fontImage = ctx->params.renderCreateTexture(ctx->params.userPtr,
+																  state->clearType
+																  ? NVG_CLEARTYPE_FONT_TEXTURE
+																  : NVG_FONT_TEXTURE,
+																  iw,
+																  ih,
+																  0,
+																  NULL);
+		fctx->fontImages[fctx->fontImageIdx+1] = fontImage;
+	}
+	++fctx->fontImageIdx;
+	fonsResetAtlas(fctx->fs, iw, ih, state->clearType ? 4 : 1);
+	return 1;
+}
+
+static void nvg__renderText(NVGcontext* ctx, NVGvertex* verts, int nverts)
+{
+	NVGstate* state = nvg__getState(ctx);
+	NVGpaint paint = state->fill;
+	NVGfontContext *fctx;
+
+	assert( ctx->params.contextType == NVG_FULL_CONTEXT);
+
+	fctx = &ctx->fontContexts[ state->clearType];
+	// Render triangles.
+	paint.image = fctx->fontImages[fctx->fontImageIdx];
+
+	// Apply global alpha
+	paint.innerColor.a *= state->alpha;
+	paint.outerColor.a *= state->alpha;
+
+	paint.clearType = state->clearType;
+	paint.isEmoji   = 0;
+	ctx->params.renderTriangles(ctx->params.userPtr, &paint, state->compositeOperation, &state->scissor, verts, nverts, ctx->fringeWidth);
+
+	ctx->drawCallCount++;
+	ctx->textTriCount += nverts/3;
+}
+
+
+static void nvg__renderTextEmoji(NVGcontext* ctx, NVGvertex* verts, int nverts)
+{
+	NVGstate* state = nvg__getState(ctx);
+	NVGpaint paint = state->fill;
+	NVGfontContext *fctx;
+
+	assert( ctx->params.contextType == NVG_FULL_CONTEXT);
+
+	fctx = &ctx->fontContexts[1];
+	paint.image = fctx->fontImages[fctx->fontImageIdx];
+
+	paint.innerColor.a *= state->alpha;
+	paint.outerColor.a *= state->alpha;
+
+	paint.clearType = 0;
+	paint.isEmoji   = 1;
+	ctx->params.renderTriangles(ctx->params.userPtr, &paint, state->compositeOperation, &state->scissor, verts, nverts, ctx->fringeWidth);
+
+	ctx->drawCallCount++;
+	ctx->textTriCount += nverts/3;
+}
+
+
+float nvgText(NVGcontext* ctx, float x, float y, const char* string, const char* end)
+{
+	nvgText_enter(ctx, x, y, string, end);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	FONStextIter iter, prevIter;
+	FONSquad q;
+	NVGvertex* verts;
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	int cverts = 0;
+	int nverts = 0;
+	int isFlipped = nvg__isTransformFlipped(state->xform);
+	int hasColor = 0;
+	FONScontext *fs;
+
+	if (end == NULL)
+		end = string + strlen(string);
+
+	if (state->fontId == FONS_INVALID) {
+		nvgText_leave(ctx, x, y, string, end, x);
+		return x;
+	}
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	// ClearType: snap x to integer screen pixel after alignment
+	if( state->clearType && ! (state->textAlign & NVG_ALIGN_LEFT))
+	{
+	   float width = fonsTextBounds(fs, x*scale, y*scale, string, end, NULL);
+	   if( state->textAlign & NVG_ALIGN_CENTER)
+	      x -= (width * invscale) * 0.5f;
+	   else
+	      x -= width * invscale;
+	   {
+	      float sx = x * state->xform[0] + state->xform[4];
+	      sx = roundf( sx);
+	      x = (sx - state->xform[4]) / state->xform[0];
+	   }
+	   fonsSetAlign(fs, (state->textAlign & ~(NVG_ALIGN_CENTER|NVG_ALIGN_RIGHT)) | NVG_ALIGN_LEFT);
+	}
+
+	cverts = nvg__maxi(2, (int)(end - string)) * 6; // conservative estimate.
+	verts = nvg__allocTempVerts(ctx, cverts);
+	if (verts == NULL) {
+		nvgText_leave(ctx, x, y, string, end, x);
+		return x;
+	}
+
+	// Pass 1: grayscale glyphs only, skip color glyphs
+	fonsTextIterInit(fs, &iter, x*scale, y*scale, string, end, FONS_GLYPH_BITMAP_REQUIRED);
+	prevIter = iter;
+	while (fonsTextIterNext(fs, &iter, &q)) {
+		float c[4*2];
+		if (iter.prevGlyphIndex == -1) { // can not retrieve glyph?
+			if (nverts != 0) {
+				nvg__renderText(ctx, verts, nverts);
+				nverts = 0;
+			}
+			if (!nvg__allocTextAtlas(ctx))
+				break; // no memory :(
+			iter = prevIter;
+			fonsTextIterNext(fs, &iter, &q); // try again
+			if (iter.prevGlyphIndex == -1) // still can not find glyph?
+				break;
+		}
+		prevIter = iter;
+		if( iter.isColor) {
+			hasColor = 1;
+			continue;  // skip vertex emission, cursor already advanced
+		}
+		if(isFlipped) {
+			float tmp;
+
+			tmp = q.y0; q.y0 = q.y1; q.y1 = tmp;
+			tmp = q.t0; q.t0 = q.t1; q.t1 = tmp;
+		}
+		// Transform corners.
+		nvgTransformPoint(&c[0],&c[1], state->xform, q.x0*invscale, q.y0*invscale);
+		nvgTransformPoint(&c[2],&c[3], state->xform, q.x1*invscale, q.y0*invscale);
+		nvgTransformPoint(&c[4],&c[5], state->xform, q.x1*invscale, q.y1*invscale);
+		nvgTransformPoint(&c[6],&c[7], state->xform, q.x0*invscale, q.y1*invscale);
+		// Create triangles
+		if (nverts+6 <= cverts) {
+			nvg__vset(&verts[nverts], c[0], c[1], q.s0, q.t0); nverts++;
+			nvg__vset(&verts[nverts], c[4], c[5], q.s1, q.t1); nverts++;
+			nvg__vset(&verts[nverts], c[2], c[3], q.s1, q.t0); nverts++;
+			nvg__vset(&verts[nverts], c[0], c[1], q.s0, q.t0); nverts++;
+			nvg__vset(&verts[nverts], c[6], c[7], q.s0, q.t1); nverts++;
+			nvg__vset(&verts[nverts], c[4], c[5], q.s1, q.t1); nverts++;
+		}
+	}
+
+	// TODO: add back-end bit to do this just once per frame.
+	nvg__flushTextTexture(ctx);
+
+	nvg__renderText(ctx, verts, nverts);
+
+	// Pass 2: color emoji glyphs (if any and fontContexts[1] exists)
+	if( hasColor && ctx->fontContexts[1].fs)
+	{
+		FONScontext *efs;
+		int          enverts;
+
+		efs = ctx->fontContexts[1].fs;
+		fonsSetSize(efs, state->fontSize*scale);
+		fonsSetSpacing(efs, state->letterSpacing*scale);
+		fonsSetAlign(efs, state->textAlign);
+		fonsSetFont(efs, state->fontId);
+
+		enverts = 0;
+		fonsTextIterInit(efs, &iter, x*scale, y*scale, string, end, FONS_GLYPH_BITMAP_REQUIRED);
+		while (fonsTextIterNext(efs, &iter, &q)) {
+			float c[4*2];
+			if (iter.prevGlyphIndex == -1) {
+				if (enverts != 0) {
+					nvg__renderTextEmoji(ctx, verts, enverts);
+					enverts = 0;
+				}
+				// TODO: allocate emoji atlas if full
+				break;
+			}
+			if( ! iter.isColor)
+				continue;  // skip grayscale glyphs in pass 2
+			if(isFlipped) {
+				float tmp;
+
+				tmp = q.y0; q.y0 = q.y1; q.y1 = tmp;
+				tmp = q.t0; q.t0 = q.t1; q.t1 = tmp;
+			}
+			nvgTransformPoint(&c[0],&c[1], state->xform, q.x0*invscale, q.y0*invscale);
+			nvgTransformPoint(&c[2],&c[3], state->xform, q.x1*invscale, q.y0*invscale);
+			nvgTransformPoint(&c[4],&c[5], state->xform, q.x1*invscale, q.y1*invscale);
+			nvgTransformPoint(&c[6],&c[7], state->xform, q.x0*invscale, q.y1*invscale);
+			if (enverts+6 <= cverts) {
+				nvg__vset(&verts[enverts], c[0], c[1], q.s0, q.t0); enverts++;
+				nvg__vset(&verts[enverts], c[4], c[5], q.s1, q.t1); enverts++;
+				nvg__vset(&verts[enverts], c[2], c[3], q.s1, q.t0); enverts++;
+				nvg__vset(&verts[enverts], c[0], c[1], q.s0, q.t0); enverts++;
+				nvg__vset(&verts[enverts], c[6], c[7], q.s0, q.t1); enverts++;
+				nvg__vset(&verts[enverts], c[4], c[5], q.s1, q.t1); enverts++;
+			}
+		}
+		if( enverts > 0)
+		{
+			nvg__flushEmojiTexture(ctx);
+			nvg__renderTextEmoji(ctx, verts, enverts);
+		}
+	}
+
+	float result = iter.nextx / scale;
+	nvgText_leave(ctx, x, y, string, end, result);
+	return result;
+}
+
+// @mulle-nanovg@ >>
+float nvgAttributedText(NVGcontext* ctx, float x, float y,
+                        const char* string, const char* end,
+                        struct NVGtextAttribute* attributes, int nAttributes)
+{
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	NVGvertex* verts;
+	FONSquad q;
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	int cverts = 0;
+	int nverts = 0;
+	int isFlipped = nvg__isTransformFlipped(state->xform);
+	int hasColor = 0;
+	FONScontext *fs;
+	NVGcolor savedInner, savedOuter;
+	float cx, cy;
+
+	if( nAttributes <= 0 || attributes == NULL)
+		return x;
+
+	if( end == NULL)
+		end = string + strlen(string);
+
+	if( state->fontId == FONS_INVALID)
+		return x;
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	// Save original colors
+	savedInner = state->fill.innerColor;
+	savedOuter = state->fill.outerColor;
+
+	cverts = nvg__maxi(2, (int)(end - string)) * 6;
+	verts  = nvg__allocTempVerts(ctx, cverts);
+	if( verts == NULL)
+	{
+		state->fill.innerColor = savedInner;
+		state->fill.outerColor = savedOuter;
+		return x;
+	}
+
+	// Pass 1: grayscale glyphs with own iteration
+	{
+		const char     *str = string;
+		unsigned int   utf8state = 0;
+		unsigned int   codepoint = 0;
+		int            prevGlyphIndex = -1;
+		int            attrIdx = 0;
+		int            fontId;
+		float          fontSize;
+		FONSfont       *font;
+		short          isize;
+		float          fscale, spacing;
+		float          yOff;
+
+		// Set up initial attribute
+		state->fill.innerColor = attributes[0].textColor;
+		state->fill.outerColor = attributes[0].backgroundColor;
+		fontId   = attributes[0].fontId >= 0 ? attributes[0].fontId : state->fontId;
+		fontSize = attributes[0].fontSize > 0 ? attributes[0].fontSize : state->fontSize;
+		yOff     = attributes[0].yOffset * scale;
+		font     = fs->fonts[fontId];
+		isize    = (short)(fontSize * scale * 10.0f);
+		fscale   = fons__tt_getPixelHeightScale(&font->font, (float)isize / 10.0f);
+		spacing  = state->letterSpacing * scale;
+
+		// Compute initial y with vertical alignment
+		cy = (y * scale) + fons__getVertAlign(fs, font, state->textAlign, isize);
+		cx = x * scale;
+
+		for( ; str < end; str++)
+		{
+			if( fons__decutf8(&utf8state, &codepoint, *(const unsigned char*)str))
+				continue;
+
+			// Attribute boundary: str points to last byte of codepoint,
+			// attr->end points past last byte of run.
+			if( attrIdx < nAttributes - 1 && (str + 1) > attributes[attrIdx].end)
+			{
+				// Flush current run
+				if( nverts != 0)
+				{
+					nvg__flushTextTexture(ctx);
+					nvg__renderText(ctx, verts, nverts);
+					nverts = 0;
+				}
+				attrIdx++;
+				state->fill.innerColor = attributes[attrIdx].textColor;
+				state->fill.outerColor = attributes[attrIdx].backgroundColor;
+				fontId   = attributes[attrIdx].fontId >= 0 ? attributes[attrIdx].fontId : state->fontId;
+				fontSize = attributes[attrIdx].fontSize > 0 ? attributes[attrIdx].fontSize : state->fontSize;
+				yOff     = attributes[attrIdx].yOffset * scale;
+				font     = fs->fonts[fontId];
+				isize    = (short)(fontSize * scale * 10.0f);
+				fscale   = fons__tt_getPixelHeightScale(&font->font, (float)isize / 10.0f);
+				prevGlyphIndex = -1;  // no kerning across attribute boundary
+			}
+
+			FONSglyph *glyph = fons__getGlyph(fs, font, codepoint, isize,
+			                                   state->clearType ? 0 : (short)(state->fontBlur * scale),
+			                                   FONS_GLYPH_BITMAP_REQUIRED);
+			if( glyph == NULL)
+				continue;
+
+			if( glyph->isColor)
+			{
+				// Still advance x for color glyphs
+				fons__getQuad(fs, font, prevGlyphIndex, glyph, fscale, spacing, &cx, &cy, &q);
+				prevGlyphIndex = glyph->index;
+				hasColor = 1;
+				continue;
+			}
+
+			fons__getQuad(fs, font, prevGlyphIndex, glyph, fscale, spacing, &cx, &cy, &q);
+			prevGlyphIndex = glyph->index;
+
+			// Apply yOffset
+			q.y0 += yOff;
+			q.y1 += yOff;
+
+			if( isFlipped)
+			{
+				float tmp;
+				tmp = q.y0; q.y0 = q.y1; q.y1 = tmp;
+				tmp = q.t0; q.t0 = q.t1; q.t1 = tmp;
+			}
+
+			float c[4*2];
+			nvgTransformPoint(&c[0],&c[1], state->xform, q.x0*invscale, q.y0*invscale);
+			nvgTransformPoint(&c[2],&c[3], state->xform, q.x1*invscale, q.y0*invscale);
+			nvgTransformPoint(&c[4],&c[5], state->xform, q.x1*invscale, q.y1*invscale);
+			nvgTransformPoint(&c[6],&c[7], state->xform, q.x0*invscale, q.y1*invscale);
+			if( nverts+6 <= cverts)
+			{
+				nvg__vset(&verts[nverts], c[0], c[1], q.s0, q.t0); nverts++;
+				nvg__vset(&verts[nverts], c[4], c[5], q.s1, q.t1); nverts++;
+				nvg__vset(&verts[nverts], c[2], c[3], q.s1, q.t0); nverts++;
+				nvg__vset(&verts[nverts], c[0], c[1], q.s0, q.t0); nverts++;
+				nvg__vset(&verts[nverts], c[6], c[7], q.s0, q.t1); nverts++;
+				nvg__vset(&verts[nverts], c[4], c[5], q.s1, q.t1); nverts++;
+			}
+		}
+
+		// Flush remaining grayscale glyphs
+		nvg__flushTextTexture(ctx);
+		nvg__renderText(ctx, verts, nverts);
+	}
+
+	// Pass 2: color emoji (if any)
+	if( hasColor && ctx->fontContexts[1].fs)
+	{
+		FONScontext    *efs = ctx->fontContexts[1].fs;
+		const char     *str = string;
+		unsigned int   utf8state = 0;
+		unsigned int   codepoint = 0;
+		int            prevGlyphIndex = -1;
+		int            attrIdx = 0;
+		int            fontId;
+		float          fontSize;
+		FONSfont       *font;
+		short          isize;
+		float          fscale, spacing;
+		float          yOff;
+		int            enverts = 0;
+
+		state->fill.innerColor = attributes[0].textColor;
+		state->fill.outerColor = attributes[0].backgroundColor;
+		fontId   = attributes[0].fontId >= 0 ? attributes[0].fontId : state->fontId;
+		fontSize = attributes[0].fontSize > 0 ? attributes[0].fontSize : state->fontSize;
+		yOff     = attributes[0].yOffset * scale;
+		font     = efs->fonts[fontId];
+		isize    = (short)(fontSize * scale * 10.0f);
+		fscale   = fons__tt_getPixelHeightScale(&font->font, (float)isize / 10.0f);
+		spacing  = state->letterSpacing * scale;
+
+		cy = (y * scale) + fons__getVertAlign(efs, font, state->textAlign, isize);
+		cx = x * scale;
+
+		for( ; str < end; str++)
+		{
+			if( fons__decutf8(&utf8state, &codepoint, *(const unsigned char*)str))
+				continue;
+
+			if( attrIdx < nAttributes - 1 && (str + 1) > attributes[attrIdx].end)
+			{
+				if( enverts != 0)
+				{
+					nvg__flushEmojiTexture(ctx);
+					nvg__renderTextEmoji(ctx, verts, enverts);
+					enverts = 0;
+				}
+				attrIdx++;
+				state->fill.innerColor = attributes[attrIdx].textColor;
+				state->fill.outerColor = attributes[attrIdx].backgroundColor;
+				fontId   = attributes[attrIdx].fontId >= 0 ? attributes[attrIdx].fontId : state->fontId;
+				fontSize = attributes[attrIdx].fontSize > 0 ? attributes[attrIdx].fontSize : state->fontSize;
+				yOff     = attributes[attrIdx].yOffset * scale;
+				font     = efs->fonts[fontId];
+				isize    = (short)(fontSize * scale * 10.0f);
+				fscale   = fons__tt_getPixelHeightScale(&font->font, (float)isize / 10.0f);
+				prevGlyphIndex = -1;
+			}
+
+			FONSglyph *glyph = fons__getGlyph(efs, font, codepoint, isize, 0, FONS_GLYPH_BITMAP_REQUIRED);
+			if( glyph == NULL)
+				continue;
+
+			fons__getQuad(efs, font, prevGlyphIndex, glyph, fscale, spacing, &cx, &cy, &q);
+			prevGlyphIndex = glyph->index;
+
+			if( ! glyph->isColor)
+				continue;
+
+			q.y0 += yOff;
+			q.y1 += yOff;
+
+			if( isFlipped)
+			{
+				float tmp;
+				tmp = q.y0; q.y0 = q.y1; q.y1 = tmp;
+				tmp = q.t0; q.t0 = q.t1; q.t1 = tmp;
+			}
+
+			float c[4*2];
+			nvgTransformPoint(&c[0],&c[1], state->xform, q.x0*invscale, q.y0*invscale);
+			nvgTransformPoint(&c[2],&c[3], state->xform, q.x1*invscale, q.y0*invscale);
+			nvgTransformPoint(&c[4],&c[5], state->xform, q.x1*invscale, q.y1*invscale);
+			nvgTransformPoint(&c[6],&c[7], state->xform, q.x0*invscale, q.y1*invscale);
+			if( enverts+6 <= cverts)
+			{
+				nvg__vset(&verts[enverts], c[0], c[1], q.s0, q.t0); enverts++;
+				nvg__vset(&verts[enverts], c[4], c[5], q.s1, q.t1); enverts++;
+				nvg__vset(&verts[enverts], c[2], c[3], q.s1, q.t0); enverts++;
+				nvg__vset(&verts[enverts], c[0], c[1], q.s0, q.t0); enverts++;
+				nvg__vset(&verts[enverts], c[6], c[7], q.s0, q.t1); enverts++;
+				nvg__vset(&verts[enverts], c[4], c[5], q.s1, q.t1); enverts++;
+			}
+		}
+		if( enverts > 0)
+		{
+			nvg__flushEmojiTexture(ctx);
+			nvg__renderTextEmoji(ctx, verts, enverts);
+		}
+	}
+
+	// Restore colors
+	state->fill.innerColor = savedInner;
+	state->fill.outerColor = savedOuter;
+
+	return cx / scale;
+}
+// @mulle-nanovg@ <<
+
+void nvgTextBox(NVGcontext* ctx, float x, float y, float breakRowWidth, const char* string, const char* end)
+{
+	nvgTextBox_enter(ctx, x, y, breakRowWidth, string, end);
+	NOT_AVAILABLE_IN_FONT_CONTEXT( ctx);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	NVGtextRow rows[2];
+	int nrows = 0, i;
+	int oldAlign = state->textAlign;
+	int halign = state->textAlign & (NVG_ALIGN_LEFT | NVG_ALIGN_CENTER | NVG_ALIGN_RIGHT);
+	int valign = state->textAlign & (NVG_ALIGN_TOP | NVG_ALIGN_MIDDLE | NVG_ALIGN_BOTTOM | NVG_ALIGN_BASELINE);
+	float lineh = 0;
+
+	if (state->fontId == FONS_INVALID) return;
+
+	nvgTextMetrics(ctx, NULL, NULL, &lineh);
+
+	state->textAlign = NVG_ALIGN_LEFT | valign;
+
+	while ((nrows = nvgTextBreakLines(ctx, string, end, breakRowWidth, rows, 2))) {
+		for (i = 0; i < nrows; i++) {
+			NVGtextRow* row = &rows[i];
+			if (halign & NVG_ALIGN_LEFT)
+				nvgText(ctx, x, y, row->start, row->end);
+			else if (halign & NVG_ALIGN_CENTER)
+				nvgText(ctx, x + breakRowWidth*0.5f - row->width*0.5f, y, row->start, row->end);
+			else if (halign & NVG_ALIGN_RIGHT)
+				nvgText(ctx, x + breakRowWidth - row->width, y, row->start, row->end);
+			y += lineh * state->lineHeight;
+		}
+		string = rows[nrows-1].next;
+	}
+
+	state->textAlign = oldAlign;
+}
+
+int nvgTextGlyphPositions(NVGcontext* ctx, float x, float y, const char* string, const char* end, NVGglyphPosition* positions, int maxPositions)
+{
+	nvgTextGlyphPositions_enter(ctx, x, y, string, end, positions, maxPositions);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	FONStextIter iter, prevIter;
+	FONSquad q;
+	int npos = 0;
+	FONScontext *fs;
+
+	if (state->fontId == FONS_INVALID) {
+		nvgTextGlyphPositions_leave(ctx, x, y, string, end, positions, maxPositions, 0);
+		return 0;
+	}
+
+	if (end == NULL)
+		end = string + strlen(string);
+
+	if (string == end) {
+		nvgTextGlyphPositions_leave(ctx, x, y, string, end, positions, maxPositions, 0);
+		return 0;
+	}
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	// MEMO: the nvg__allocTextAtlas is not called when
+	//       FONS_GLYPH_BITMAP_OPTIONAL is set
+	fonsTextIterInit(fs, &iter, x*scale, y*scale, string, end, FONS_GLYPH_BITMAP_OPTIONAL);
+	prevIter = iter;
+	while (fonsTextIterNext(fs, &iter, &q)) {
+		if (iter.prevGlyphIndex < 0 && nvg__allocTextAtlas(ctx)) { // can not retrieve glyph?
+			iter = prevIter;
+			fonsTextIterNext(fs, &iter, &q); // try again
+		}
+		prevIter = iter;
+		positions[npos].str = iter.str;
+		positions[npos].x = iter.x * invscale;
+		positions[npos].minx = nvg__minf(iter.x, q.x0) * invscale;
+		positions[npos].maxx = nvg__maxf(iter.nextx, q.x1) * invscale;
+		positions[npos].miny = q.y0 * invscale;
+		positions[npos].maxy = q.y1 * invscale;
+		npos++;
+		if (npos >= maxPositions)
+			break;
+	}
+
+	int result = npos;
+	nvgTextGlyphPositions_leave(ctx, x, y, string, end, positions, maxPositions, result);
+	return result;
+}
+
+enum NVGcodepointType {
+	NVG_SPACE,
+	NVG_NEWLINE,
+	NVG_CHAR,
+	NVG_CJK_CHAR,
+};
+
+int nvgTextBreakLines(NVGcontext* ctx, const char* string, const char* end, float breakRowWidth, NVGtextRow* rows, int maxRows)
+{
+	nvgTextBreakLines_enter(ctx, string, end, breakRowWidth, rows, maxRows);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	FONStextIter iter, prevIter;
+	FONSquad q;
+	int nrows = 0;
+	float rowStartX = 0;
+	float rowWidth = 0;
+	float rowMinX = 0;
+	float rowMaxX = 0;
+	const char* rowStart = NULL;
+	const char* rowEnd = NULL;
+	const char* wordStart = NULL;
+	float wordStartX = 0;
+	float wordMinX = 0;
+	const char* breakEnd = NULL;
+	float breakWidth = 0;
+	float breakMaxX = 0;
+	int type = NVG_SPACE, ptype = NVG_SPACE;
+	unsigned int pcodepoint = 0;
+	FONScontext *fs;
+
+	if (maxRows == 0) {
+		nvgTextBreakLines_leave(ctx, string, end, breakRowWidth, rows, maxRows, 0);
+		return 0;
+	}
+	if (state->fontId == FONS_INVALID) {
+		nvgTextBreakLines_leave(ctx, string, end, breakRowWidth, rows, maxRows, 0);
+		return 0;
+	}
+
+	if (end == NULL)
+		end = string + strlen(string);
+
+	if (string == end) {
+		nvgTextBreakLines_leave(ctx, string, end, breakRowWidth, rows, maxRows, 0);
+		return 0;
+	}
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	breakRowWidth *= scale;
+
+	fonsTextIterInit(fs, &iter, 0, 0, string, end, FONS_GLYPH_BITMAP_OPTIONAL);
+	prevIter = iter;
+	while (fonsTextIterNext(fs, &iter, &q)) {
+		if (iter.prevGlyphIndex < 0 && nvg__allocTextAtlas(ctx)) { // can not retrieve glyph?
+			iter = prevIter;
+			fonsTextIterNext(fs, &iter, &q); // try again
+		}
+		prevIter = iter;
+		switch (iter.codepoint) {
+			case 9:			// \t
+			case 11:		// \v
+			case 12:		// \f
+			case 32:		// space
+			case 0x00a0:	// NBSP
+				type = NVG_SPACE;
+				break;
+			case 10:		// \n
+				type = pcodepoint == 13 ? NVG_SPACE : NVG_NEWLINE;
+				break;
+			case 13:		// \r
+				type = pcodepoint == 10 ? NVG_SPACE : NVG_NEWLINE;
+				break;
+			case 0x0085:	// NEL
+				type = NVG_NEWLINE;
+				break;
+			default:
+				if ((iter.codepoint >= 0x4E00 && iter.codepoint <= 0x9FFF) ||
+					(iter.codepoint >= 0x3000 && iter.codepoint <= 0x30FF) ||
+					(iter.codepoint >= 0xFF00 && iter.codepoint <= 0xFFEF) ||
+					(iter.codepoint >= 0x1100 && iter.codepoint <= 0x11FF) ||
+					(iter.codepoint >= 0x3130 && iter.codepoint <= 0x318F) ||
+					(iter.codepoint >= 0xAC00 && iter.codepoint <= 0xD7AF))
+					type = NVG_CJK_CHAR;
+				else
+					type = NVG_CHAR;
+				break;
+		}
+
+		if (type == NVG_NEWLINE) {
+			// Always handle new lines.
+         if( rows)
+         {
+   			rows[nrows].start = rowStart != NULL ? rowStart : iter.str;
+   			rows[nrows].end = rowEnd != NULL ? rowEnd : iter.str;
+   			rows[nrows].width = rowWidth * invscale;
+   			rows[nrows].minx = rowMinX * invscale;
+   			rows[nrows].maxx = rowMaxX * invscale;
+   			rows[nrows].next = iter.next;
+         }
+			nrows++;
+			if (nrows >= maxRows)
+				return nrows;
+			// Set null break point
+			breakEnd = rowStart;
+			breakWidth = 0.0;
+			breakMaxX = 0.0;
+			// Indicate to skip the white space at the beginning of the row.
+			rowStart = NULL;
+			rowEnd = NULL;
+			rowWidth = 0;
+			rowMinX = rowMaxX = 0;
+		} else {
+			if (rowStart == NULL) {
+				// Skip white space until the beginning of the line
+				if (type == NVG_CHAR || type == NVG_CJK_CHAR) {
+					// The current char is the row so far
+					rowStartX = iter.x;
+					rowStart = iter.str;
+					rowEnd = iter.next;
+					rowWidth = iter.nextx - rowStartX;
+					rowMinX = q.x0 - rowStartX;
+					rowMaxX = q.x1 - rowStartX;
+					wordStart = iter.str;
+					wordStartX = iter.x;
+					wordMinX = q.x0 - rowStartX;
+					// Set null break point
+					breakEnd = rowStart;
+					breakWidth = 0.0;
+					breakMaxX = 0.0;
+				}
+			} else {
+				float nextWidth = iter.nextx - rowStartX;
+
+				// track last non-white space character
+				if (type == NVG_CHAR || type == NVG_CJK_CHAR) {
+					rowEnd = iter.next;
+					rowWidth = iter.nextx - rowStartX;
+					rowMaxX = q.x1 - rowStartX;
+				}
+				// track last end of a word
+				if (((ptype == NVG_CHAR || ptype == NVG_CJK_CHAR) && type == NVG_SPACE) || type == NVG_CJK_CHAR) {
+					breakEnd = iter.str;
+					breakWidth = rowWidth;
+					breakMaxX = rowMaxX;
+				}
+				// track last beginning of a word
+				if ((ptype == NVG_SPACE && (type == NVG_CHAR || type == NVG_CJK_CHAR)) || type == NVG_CJK_CHAR) {
+					wordStart = iter.str;
+					wordStartX = iter.x;
+					wordMinX = q.x0;
+				}
+
+				// Break to new line when a character is beyond break width.
+				if ((type == NVG_CHAR || type == NVG_CJK_CHAR) && nextWidth > breakRowWidth) {
+					// The run length is too long, need to break to new line.
+					if (breakEnd == rowStart) {
+						// The current word is longer than the row length, just break it from here.
+                  if( rows)
+                  {
+   						rows[nrows].start = rowStart;
+   						rows[nrows].end = iter.str;
+   						rows[nrows].width = rowWidth * invscale;
+   						rows[nrows].minx = rowMinX * invscale;
+   						rows[nrows].maxx = rowMaxX * invscale;
+   						rows[nrows].next = iter.str;
+                  }
+						nrows++;
+						if (nrows >= maxRows)
+							return nrows;
+						rowStartX = iter.x;
+						rowStart = iter.str;
+						rowEnd = iter.next;
+						rowWidth = iter.nextx - rowStartX;
+						rowMinX = q.x0 - rowStartX;
+						rowMaxX = q.x1 - rowStartX;
+						wordStart = iter.str;
+						wordStartX = iter.x;
+						wordMinX = q.x0 - rowStartX;
+					} else {
+						// Break the line from the end of the last word, and start new line from the beginning of the new.
+                  if( rows)
+                  {
+   						rows[nrows].start = rowStart;
+   						rows[nrows].end = breakEnd;
+   						rows[nrows].width = breakWidth * invscale;
+   						rows[nrows].minx = rowMinX * invscale;
+   						rows[nrows].maxx = breakMaxX * invscale;
+   						rows[nrows].next = wordStart;
+                  }
+						nrows++;
+						if (nrows >= maxRows)
+							return nrows;
+						// Update row
+						rowStartX = wordStartX;
+						rowStart = wordStart;
+						rowEnd = iter.next;
+						rowWidth = iter.nextx - rowStartX;
+						rowMinX = wordMinX - rowStartX;
+						rowMaxX = q.x1 - rowStartX;
+					}
+					// Set null break point
+					breakEnd = rowStart;
+					breakWidth = 0.0;
+					breakMaxX = 0.0;
+				}
+			}
+		}
+
+		pcodepoint = iter.codepoint;
+		ptype = type;
+	}
+
+	// Break the line from the end of the last word, and start new line from the beginning of the new.
+	if (rowStart != NULL) {
+      if( rows)
+      {
+   		rows[nrows].start = rowStart;
+   		rows[nrows].end = rowEnd;
+   		rows[nrows].width = rowWidth * invscale;
+   		rows[nrows].minx = rowMinX * invscale;
+   		rows[nrows].maxx = rowMaxX * invscale;
+   		rows[nrows].next = end;
+      }
+		nrows++;
+	}
+
+	int result = nrows;
+	nvgTextBreakLines_leave(ctx, string, end, breakRowWidth, rows, maxRows, result);
+	return result;
+}
+
+float nvgTextBounds(NVGcontext* ctx, float x, float y, const char* string, const char* end, float* bounds)
+{
+   nvgTextBounds_enter(ctx, x, y, string, end, bounds);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	float width;
+	FONScontext *fs;
+   float return_value;
+
+	if (state->fontId == FONS_INVALID) {
+		if (bounds != NULL)
+			bounds[0] = bounds[1] = bounds[2] = bounds[3] = 0.0f;
+      return_value = 0.0;
+      nvgTextBounds_leave(ctx, x, y, string, end, bounds, return_value);
+		return return_value;
+	}
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	width = fonsTextBounds(fs, x*scale, y*scale, string, end, bounds);
+	if (bounds != NULL) {
+		// Use line bounds for height.
+		fonsLineBounds(fs, y*scale, &bounds[1], &bounds[3]);
+		bounds[0] *= invscale;
+		bounds[1] *= invscale;
+		bounds[2] *= invscale;
+		bounds[3] *= invscale;
+	}
+   return_value = width * invscale;
+   nvgTextBounds_leave(ctx, x, y, string, end, bounds, return_value);
+   return( return_value);
+}
+
+void   nvgTextVisualBounds(NVGcontext* ctx, float x, float y, const char* string, const char* end, float bounds[ 6])
+{
+	nvgTextVisualBounds_enter(ctx, x, y, string, end, bounds);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	FONStextIter iter, prevIter;
+	FONSquad q;
+	int npos = 0;
+	float minx;
+	float miny;
+	float maxx = 0.0f;
+	float maxy;
+	FONScontext *fs;
+
+	if ( ! bounds) {
+		nvgTextVisualBounds_leave(ctx, x, y, string, end, bounds);
+		return;
+	}
+
+	// set to 0 as "error" mode, also if fonsTextIterInit doesn't produce anything
+	// which I guess it might ?
+	bounds[0] = bounds[1] = bounds[2] = bounds[3] = bounds[4] = bounds[5] = 0.0f;
+	if (state->fontId == FONS_INVALID) {
+		nvgTextVisualBounds_leave(ctx, x, y, string, end, bounds);
+		return;
+	}
+
+	if (end == NULL)
+		end = string + strlen(string);
+
+	if (string == end) {
+		nvgTextVisualBounds_leave(ctx, x, y, string, end, bounds);
+		return;
+	}
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	fonsTextIterInit(fs, &iter, x*scale, y*scale, string, end, FONS_GLYPH_BITMAP_OPTIONAL);
+	prevIter = iter;
+	while (fonsTextIterNext(fs, &iter, &q)) {
+		if (iter.prevGlyphIndex < 0 && nvg__allocTextAtlas(ctx)) { // can not retrieve glyph?
+			iter = prevIter;
+			fonsTextIterNext(fs, &iter, &q); // try again
+		}
+		prevIter = iter;
+
+		minx = q.x0 * invscale;
+		maxx = q.x1 * invscale;
+		miny = q.y0 * invscale;
+		maxy = q.y1 * invscale;
+
+		if( npos == 0)
+		{
+			bounds[ 0] = minx;
+			bounds[ 1] = miny;
+			bounds[ 3] = maxy;
+		}
+		else
+		{
+			bounds[ 1] = miny < bounds[ 1] ? miny : bounds[ 1];
+			bounds[ 3] = maxy > bounds[ 3] ? maxy : bounds[ 3];
+		}
+		++npos;
+	}
+	bounds[ 2] = maxx; // sic
+
+	// get textBoxBounds top and height
+	fonsLineBounds(fs, y*scale, &bounds[ 4], &bounds[ 5]);
+	bounds[ 4] *= invscale;
+	bounds[ 5] *= invscale;
+	nvgTextVisualBounds_leave(ctx, x, y, string, end, bounds);
+}
+
+
+void nvgTextBoxBounds(NVGcontext* ctx, float x, float y, float breakRowWidth, const char* string, const char* end, float* bounds)
+{
+	nvgTextBoxBounds_enter(ctx, x, y, breakRowWidth, string, end, bounds);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	NVGtextRow rows[2];
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	int nrows = 0, i;
+	int oldAlign = state->textAlign;
+	int halign = state->textAlign & (NVG_ALIGN_LEFT | NVG_ALIGN_CENTER | NVG_ALIGN_RIGHT);
+	int valign = state->textAlign & (NVG_ALIGN_TOP | NVG_ALIGN_MIDDLE | NVG_ALIGN_BOTTOM | NVG_ALIGN_BASELINE);
+	float lineh = 0, rminy = 0, rmaxy = 0;
+	float minx, miny, maxx, maxy;
+	FONScontext *fs;
+
+	if (state->fontId == FONS_INVALID) {
+		if (bounds != NULL)
+			bounds[0] = bounds[1] = bounds[2] = bounds[3] = 0.0f;
+		nvgTextBoxBounds_leave(ctx, x, y, breakRowWidth, string, end, bounds);
+		return;
+	}
+
+	nvgTextMetrics(ctx, NULL, NULL, &lineh);
+
+	state->textAlign = NVG_ALIGN_LEFT | valign;
+
+	minx = maxx = x;
+	miny = maxy = y;
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+	fonsLineBounds(fs, 0, &rminy, &rmaxy);
+	rminy *= invscale;
+	rmaxy *= invscale;
+
+	while ((nrows = nvgTextBreakLines(ctx, string, end, breakRowWidth, rows, 2))) {
+		for (i = 0; i < nrows; i++) {
+			NVGtextRow* row = &rows[i];
+			float rminx, rmaxx, dx = 0;
+			// Horizontal bounds
+			if (halign & NVG_ALIGN_LEFT)
+				dx = 0;
+			else if (halign & NVG_ALIGN_CENTER)
+				dx = breakRowWidth*0.5f - row->width*0.5f;
+			else if (halign & NVG_ALIGN_RIGHT)
+				dx = breakRowWidth - row->width;
+			rminx = x + row->minx + dx;
+			rmaxx = x + row->maxx + dx;
+			minx = nvg__minf(minx, rminx);
+			maxx = nvg__maxf(maxx, rmaxx);
+			// Vertical bounds.
+			miny = nvg__minf(miny, y + rminy);
+			maxy = nvg__maxf(maxy, y + rmaxy);
+
+			y += lineh * state->lineHeight;
+		}
+		string = rows[nrows-1].next;
+	}
+
+	state->textAlign = oldAlign;
+
+	if (bounds != NULL) {
+		bounds[0] = minx;
+		bounds[1] = miny;
+		bounds[2] = maxx;
+		bounds[3] = maxy;
+	}
+	nvgTextBoxBounds_leave(ctx, x, y, breakRowWidth, string, end, bounds);
+}
+
+void nvgTextMetrics(NVGcontext* ctx, float* ascender, float* descender, float* lineh)
+{
+	nvgTextMetrics_enter(ctx, ascender, descender, lineh);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	FONScontext *fs;
+
+	if (state->fontId == FONS_INVALID) {
+		nvgTextMetrics_leave(ctx, ascender, descender, lineh);
+		return;
+	}
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	fonsVertMetrics(fs, ascender, descender, lineh);
+	if (ascender != NULL)
+		*ascender *= invscale;
+	if (descender != NULL)
+		*descender *= invscale;
+	if (lineh != NULL)
+		*lineh *= invscale;
+	nvgTextMetrics_leave(ctx, ascender, descender, lineh);
+}
+
+
+void nvgTextMetricsWithGap(NVGcontext* ctx, float* ascender, float* descender, float* lineh, float* lineGap)
+{
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+	float scale = nvg__getFontScale(state) * ctx->devicePxRatio;
+	float invscale = 1.0f / scale;
+	FONScontext *fs;
+
+	if (state->fontId == FONS_INVALID)
+		return;
+
+	fs = ctx->fontContexts[ state->clearType].fs;
+	fonsSetSize(fs, state->fontSize*scale);
+	fonsSetSpacing(fs, state->letterSpacing*scale);
+	if( ! state->clearType)
+	  fonsSetBlur(fs, state->fontBlur*scale);
+	fonsSetAlign(fs, state->textAlign);
+	fonsSetFont(fs, state->fontId);
+
+	fonsVertMetrics4(fs, ascender, descender, lineh, lineGap);
+	if (ascender != NULL)
+		*ascender *= invscale;
+	if (descender != NULL)
+		*descender *= invscale;
+	if (lineh != NULL)
+		*lineh *= invscale;
+	if (lineGap != NULL)
+		*lineGap *= invscale;
+}
+
+
+void nvgTextVisualMetrics(NVGcontext* ctx, float* ascender, float* descender, float* lineh)
+{
+   nvgTextVisualMetrics_enter(ctx, ascender, descender, lineh);
+   NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+   float bounds[ 6];
+
+   nvgTextVisualBounds( ctx, 0, 0, "y|`_;", NULL, bounds);
+   if (ascender != NULL)
+      *ascender = -bounds[ 1];
+   if (descender != NULL)
+      *descender = -bounds[ 3];
+   if (lineh != NULL)
+      *lineh = - (bounds[ 3] + bounds[ 1]);
+   nvgTextVisualMetrics_leave(ctx, ascender, descender, lineh);
+}
+
+
+void *nvgGetFontHandle(NVGcontext* ctx, int fontId)
+{
+	nvgGetFontHandle_enter(ctx, fontId);
+	NOT_AVAILABLE_IN_PATH_CONTEXT( ctx);
+
+	NVGstate* state = nvg__getState(ctx);
+
+	if( fontId == -1)
+	{
+		if (state->fontId == FONS_INVALID) {
+			nvgGetFontHandle_leave(ctx, fontId, NULL);
+			return( NULL);
+		}
+		fontId = state->fontId;
+	}
+	void *result = fonsGetFontHandle( ctx->fontContexts[ state->clearType].fs, fontId);
+	nvgGetFontHandle_leave(ctx, fontId, result);
+	return( result);
+}
+
+#ifdef NANOVG_EXTENSION_SOURCE
+# include NANOVG_EXTENSION_SOURCE
+#endif
+
+// vim: ft=c nu noet ts=4

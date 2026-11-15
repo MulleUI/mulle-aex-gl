@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600" font-family="Helvetica, Arial, sans-serif">
+  <title>AEX register file: a register is a column of 256 lanes</title>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#333"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="600" fill="#fbfbfb"/>
+
+  <text x="24" y="32" font-size="18" font-weight="bold" fill="#222">AEX register file: one “register” is a column of 256 lanes</text>
+  <text x="24" y="56" font-size="12" fill="#555">The shader sees scalar, vecN and matN values. The engine stores each scalar component as a column.</text>
+
+  <!-- Left: columnar register file -->
+  <rect x="28" y="82" width="540" height="404" rx="8" fill="#ffffff" stroke="#d8dee8"/>
+  <text x="44" y="108" font-size="13" font-weight="bold" fill="#1c2b45">fragment shader register bank</text>
+  <text x="44" y="126" font-size="11" fill="#667085">row index = one fragment lane · column index = one virtual scalar register</text>
+
+  <!-- Column headers -->
+  <text x="126" y="154" font-size="11" text-anchor="middle" fill="#4a6fa5">reg 0</text>
+  <text x="202" y="154" font-size="11" text-anchor="middle" fill="#4a6fa5">reg 1</text>
+  <text x="278" y="154" font-size="11" text-anchor="middle" fill="#4a6fa5">reg 2</text>
+  <text x="354" y="154" font-size="11" text-anchor="middle" fill="#4a6fa5">reg 3</text>
+  <text x="430" y="154" font-size="11" text-anchor="middle" fill="#667085">…</text>
+  <text x="506" y="154" font-size="11" text-anchor="middle" fill="#4a6fa5">reg 251</text>
+
+  <!-- Row labels -->
+  <g font-size="10" fill="#667085" text-anchor="end">
+    <text x="92" y="180">row 0</text>
+    <text x="92" y="216">row 1</text>
+    <text x="92" y="252">row 2</text>
+    <text x="92" y="288">row 3</text>
+    <text x="92" y="324">…</text>
+    <text x="92" y="360">row 255</text>
+  </g>
+
+  <!-- Cells: reg 0..3 and reg 251, with ellipsis column -->
+  <g stroke="#cfd8e3" stroke-width="1">
+    <!-- reg 0 -->
+    <rect x="100" y="164" width="52" height="28" fill="#ffffff"/>
+    <rect x="100" y="200" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="100" y="236" width="52" height="28" fill="#ffffff"/>
+    <rect x="100" y="272" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="100" y="308" width="52" height="28" fill="#eef3fb"/>
+    <rect x="100" y="344" width="52" height="28" fill="#ffffff"/>
+
+    <!-- reg 1, highlighted -->
+    <rect x="176" y="164" width="52" height="28" fill="#e4eefc"/>
+    <rect x="176" y="200" width="52" height="28" fill="#dce8f8"/>
+    <rect x="176" y="236" width="52" height="28" fill="#e4eefc"/>
+    <rect x="176" y="272" width="52" height="28" fill="#dce8f8"/>
+    <rect x="176" y="308" width="52" height="28" fill="#dce8f8"/>
+    <rect x="176" y="344" width="52" height="28" fill="#e4eefc"/>
+
+    <!-- reg 2 -->
+    <rect x="252" y="164" width="52" height="28" fill="#ffffff"/>
+    <rect x="252" y="200" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="252" y="236" width="52" height="28" fill="#ffffff"/>
+    <rect x="252" y="272" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="252" y="308" width="52" height="28" fill="#eef3fb"/>
+    <rect x="252" y="344" width="52" height="28" fill="#ffffff"/>
+
+    <!-- reg 3 -->
+    <rect x="328" y="164" width="52" height="28" fill="#ffffff"/>
+    <rect x="328" y="200" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="328" y="236" width="52" height="28" fill="#ffffff"/>
+    <rect x="328" y="272" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="328" y="308" width="52" height="28" fill="#eef3fb"/>
+    <rect x="328" y="344" width="52" height="28" fill="#ffffff"/>
+
+    <!-- reg 251 -->
+    <rect x="480" y="164" width="52" height="28" fill="#ffffff"/>
+    <rect x="480" y="200" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="480" y="236" width="52" height="28" fill="#ffffff"/>
+    <rect x="480" y="272" width="52" height="28" fill="#f4f7fb"/>
+    <rect x="480" y="308" width="52" height="28" fill="#eef3fb"/>
+    <rect x="480" y="344" width="52" height="28" fill="#ffffff"/>
+  </g>
+
+  <g font-size="10" fill="#667085" text-anchor="middle">
+    <text x="430" y="184">…</text>
+    <text x="430" y="220">…</text>
+    <text x="430" y="256">…</text>
+    <text x="430" y="292">…</text>
+    <text x="430" y="328">…</text>
+    <text x="430" y="364">…</text>
+  </g>
+
+  <!-- One column callout -->
+  <rect x="112" y="392" width="128" height="58" rx="5" fill="#eef3fb" stroke="#4a6fa5"/>
+  <text x="176" y="412" font-size="11" text-anchor="middle" font-weight="bold" fill="#1c2b45">one register</text>
+  <text x="176" y="428" font-size="10" text-anchor="middle" fill="#1c2b45">256 × float</text>
+  <text x="176" y="442" font-size="10" text-anchor="middle" fill="#1c2b45">= 1 KiB</text>
+
+  <!-- vec4 note -->
+  <rect x="272" y="392" width="128" height="58" rx="5" fill="#e8f5ee" stroke="#2e7d52"/>
+  <text x="336" y="412" font-size="11" text-anchor="middle" font-weight="bold" fill="#123322">a vec4</text>
+  <text x="336" y="428" font-size="10" text-anchor="middle" fill="#123322">4 columns</text>
+  <text x="336" y="442" font-size="10" text-anchor="middle" fill="#123322">= 4 KiB</text>
+
+  <path d="M 240 420 L 270 420" stroke="#333" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <!-- Right: bank sizes -->
+  <rect x="592" y="82" width="380" height="404" rx="8" fill="#ffffff" stroke="#d8dee8"/>
+  <text x="612" y="108" font-size="13" font-weight="bold" fill="#1c2b45">actual size of the nanovg program</text>
+
+  <g font-size="11" fill="#344054">
+    <text x="612" y="138">stage</text>
+    <text x="700" y="138">float</text>
+    <text x="762" y="138">int64</text>
+    <text x="824" y="138">bool</text>
+    <text x="880" y="138">sampler</text>
+
+    <line x1="612" y1="148" x2="952" y2="148" stroke="#d8dee8"/>
+
+    <text x="612" y="172">vertex</text>
+    <text x="700" y="172">24</text>
+    <text x="762" y="172">10</text>
+    <text x="824" y="172">0</text>
+    <text x="880" y="172">0</text>
+
+    <text x="612" y="198">fragment</text>
+    <text x="700" y="198">252</text>
+    <text x="762" y="198">15</text>
+    <text x="824" y="198">2</text>
+    <text x="880" y="198">2</text>
+  </g>
+
+  <text x="612" y="228" font-size="10" fill="#667085">columns per stage · each column has 256 rows</text>
+
+  <!-- Size table -->
+  <g font-size="11" fill="#344054">
+    <rect x="612" y="248" width="340" height="106" rx="5" fill="#f8fafc" stroke="#e4e7ec"/>
+    <text x="626" y="270" font-weight="bold">fragment register bank</text>
+    <text x="626" y="290">float       252 × 1 KiB   = 252 KiB</text>
+    <text x="626" y="308">int64        15 × 2 KiB   =  30 KiB</text>
+    <text x="626" y="326">bool          2 × 256 B   = 512 B</text>
+    <text x="626" y="344">sampler2D     2 × 2 KiB   =   4 KiB</text>
+  </g>
+
+  <text x="612" y="382" font-size="12" font-weight="bold" fill="#c0392b">total ≈ 286 KiB per fragment stage</text>
+  <text x="612" y="402" font-size="10" fill="#667085">A typical L1 cache is 32–48 KiB. This bank does not fit.</text>
+
+  <!-- Comparison bar -->
+  <text x="612" y="432" font-size="10" fill="#344054">fragment float bank</text>
+  <rect x="724" y="422" width="220" height="12" rx="3" fill="#dce8f8" stroke="#4a6fa5"/>
+  <text x="612" y="454" font-size="10" fill="#344054">typical L1</text>
+  <rect x="724" y="444" width="36" height="12" rx="3" fill="#fdf0e6" stroke="#b5651d"/>
+  <text x="768" y="454" font-size="10" fill="#b5651d">≈ 32–48 KiB</text>
+
+  <!-- Bottom note -->
+  <text x="44" y="518" font-size="11" fill="#344054">A scalar GLSL value uses one column. A vec4 uses four columns. A mat4 uses sixteen columns.</text>
+  <text x="44" y="538" font-size="11" fill="#344054">So a “register move” is a vector copy over up to 256 lanes, not a single CPU mov instruction.</text>
+  <text x="44" y="566" font-size="10" fill="#667085">Counts measured from the nanovg demo program under gdb; they are shader-specific, not constants.</text>
+</svg>

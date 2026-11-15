@@ -65,6 +65,17 @@ src/generic/include.h
 set( PUBLIC_HEADERS
 ../src/GLES2/gl2ext.h
 ../src/GLES2/gl2.h
+../src/aex_attrib_fetch.h
+../src/aex_backend.h
+../src/aex_d3d11_backend.h
+../src/aex_draw_params.h
+../src/aex_hlsl_emitter.h
+../src/aex_simd_alpha.h
+../src/aex_simd_math.h
+../src/aex_simd_sample.h
+../src/aex_spirv_emitter.h
+../src/aex_uniform_pack.h
+../src/aex_vulkan_backend.h
 ../src/attrib_binding_table.h
 ../src/attrib_routing.h
 ../src/attrib_set.h
@@ -87,6 +98,7 @@ src/demo-version.h
 ../src/glsl_es_1.h
 ../src/ir.h
 ../src/ir_registry.h
+src/main-nanovg.h
 ../src/mulle-aex-gl.h
 ../src/named_object_table.h
 ../src/perspective_division.h

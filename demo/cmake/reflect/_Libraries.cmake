@@ -48,3 +48,126 @@ else()
       message( SEND_ERROR "M_LIBRARY was not found in m")
    endif()
 endif()
+
+
+#
+# Generated from sourcetree: B71486C6-8CD1-46FE-BF9F-5CD5AA90742C;d3d11;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark d3d11 `
+# Disable for this platform: `mulle-sourcetree mark d3d11 no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark d3d11 no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "d3d11")
+   else()
+      if( NOT D3D11_LIBRARY)
+         foreach( _TMP_D3D11_LIBRARY_TARGET d3d11)
+            if( TARGET ${_TMP_D3D11_LIBRARY_TARGET})
+               set( D3D11_LIBRARY ${_TMP_D3D11_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT D3D11_LIBRARY)
+            find_library( D3D11_LIBRARY NAMES
+               d3d11
+            )
+         endif()
+         message( STATUS "D3D11_LIBRARY is ${D3D11_LIBRARY}")
+      endif()
+      if( D3D11_LIBRARY)
+            #
+            # Add D3D11_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark d3d11 no-cmake-add`
+            #
+            if( NOT ${D3D11_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${D3D11_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Disable with: `mulle-sourcetree mark d3d11 no-require-link`
+         message( SEND_ERROR "D3D11_LIBRARY was not found in d3d11")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 3D416204-D936-486A-B003-630C4A6ECA27;d3dcompiler;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark d3dcompiler `
+# Disable for this platform: `mulle-sourcetree mark d3dcompiler no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark d3dcompiler no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "d3dcompiler")
+   else()
+      if( NOT D3DCOMPILER_LIBRARY)
+         foreach( _TMP_D3DCOMPILER_LIBRARY_TARGET d3dcompiler)
+            if( TARGET ${_TMP_D3DCOMPILER_LIBRARY_TARGET})
+               set( D3DCOMPILER_LIBRARY ${_TMP_D3DCOMPILER_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT D3DCOMPILER_LIBRARY)
+            find_library( D3DCOMPILER_LIBRARY NAMES
+               d3dcompiler
+            )
+         endif()
+         message( STATUS "D3DCOMPILER_LIBRARY is ${D3DCOMPILER_LIBRARY}")
+      endif()
+      if( D3DCOMPILER_LIBRARY)
+            #
+            # Add D3DCOMPILER_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark d3dcompiler no-cmake-add`
+            #
+            if( NOT ${D3DCOMPILER_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${D3DCOMPILER_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Disable with: `mulle-sourcetree mark d3dcompiler no-require-link`
+         message( SEND_ERROR "D3DCOMPILER_LIBRARY was not found in d3dcompiler")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 8AA757A7-10B8-4B13-A6E9-6175D3F8252D;vulkan;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-linux;
+# Disable with : `mulle-sourcetree mark vulkan `
+# Disable for this platform: `mulle-sourcetree mark vulkan no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark vulkan no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Linux")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "vulkan")
+   else()
+      if( NOT VULKAN_LIBRARY)
+         foreach( _TMP_VULKAN_LIBRARY_TARGET vulkan)
+            if( TARGET ${_TMP_VULKAN_LIBRARY_TARGET})
+               set( VULKAN_LIBRARY ${_TMP_VULKAN_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT VULKAN_LIBRARY)
+            find_library( VULKAN_LIBRARY NAMES
+               vulkan
+            )
+         endif()
+         message( STATUS "VULKAN_LIBRARY is ${VULKAN_LIBRARY}")
+      endif()
+      if( VULKAN_LIBRARY)
+            #
+            # Add VULKAN_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark vulkan no-cmake-add`
+            #
+            if( NOT ${VULKAN_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${VULKAN_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Disable with: `mulle-sourcetree mark vulkan no-require-link`
+         message( SEND_ERROR "VULKAN_LIBRARY was not found in vulkan")
+      endif()
+   endif()
+endif()
