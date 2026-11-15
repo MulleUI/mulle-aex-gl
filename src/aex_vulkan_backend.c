@@ -1027,30 +1027,69 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   if (!width || !height) return 0;
   has_depth = (params->zbuf_ != NULL) || params->enable_zbuf_test_;
 
-  /* Index buffer, expanded to uint32. */
-  if (params->indices_) {
+  /* Index buffer, expanded to uint32. Triangle-fan and line-loop have no Vulkan
+   * topology, so expand them here into a triangle-list / line-list index
+   * sequence (the same element order the software rasterizer walks). */
+  {
+    uint32_t *src32 = NULL;
     size_t i;
-    own_indices = (uint32_t *) malloc(num_vertices * sizeof(uint32_t));
-    if (!own_indices) return 0;
-    switch (params->index_type_) {
-      case PAIT_UNSIGNED_BYTE: {
-        const uint8_t *src = (const uint8_t *) params->indices_;
-        for (i = 0; i < num_vertices; i++) own_indices[i] = src[i];
-        break;
+    if (params->indices_) {
+      src32 = (uint32_t *) malloc(num_vertices * sizeof(uint32_t));
+      if (!src32) return 0;
+      switch (params->index_type_) {
+        case PAIT_UNSIGNED_BYTE: {
+          const uint8_t *src = (const uint8_t *) params->indices_;
+          for (i = 0; i < num_vertices; i++) src32[i] = src[i];
+          break;
+        }
+        case PAIT_UNSIGNED_SHORT: {
+          const uint16_t *src = (const uint16_t *) params->indices_;
+          for (i = 0; i < num_vertices; i++) src32[i] = src[i];
+          break;
+        }
+        case PAIT_UNSIGNED_INT:
+          memcpy(src32, params->indices_, num_vertices * sizeof(uint32_t));
+          break;
+        default:
+          free(src32);
+          return 0;
       }
-      case PAIT_UNSIGNED_SHORT: {
-        const uint16_t *src = (const uint16_t *) params->indices_;
-        for (i = 0; i < num_vertices; i++) own_indices[i] = src[i];
-        break;
-      }
-      case PAIT_UNSIGNED_INT:
-        memcpy(own_indices, params->indices_, num_vertices * sizeof(uint32_t));
-        break;
-      default:
-        free(own_indices);
-        return 0;
     }
-    indices32 = own_indices;
+    if (params->mode_ == PAM_TRIANGLE_FAN && num_vertices >= 3) {
+      size_t ntri = (num_vertices - 2) * 3;
+      own_indices = (uint32_t *) malloc(ntri * sizeof(uint32_t));
+      if (!own_indices) { free(src32); return 0; }
+      for (i = 0; i < num_vertices - 2; i++) {
+        uint32_t v0 = src32 ? src32[0] : 0;
+        uint32_t v1 = src32 ? src32[i + 1] : (uint32_t) (i + 1);
+        uint32_t v2 = src32 ? src32[i + 2] : (uint32_t) (i + 2);
+        own_indices[i * 3 + 0] = v0;
+        own_indices[i * 3 + 1] = v1;
+        own_indices[i * 3 + 2] = v2;
+      }
+      free(src32);
+      indices32 = own_indices;
+      num_vertices = ntri;
+      topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    } else if (params->mode_ == PAM_LINE_LOOP && num_vertices >= 2) {
+      size_t nline = num_vertices * 2; /* each segment + closing segment */
+      own_indices = (uint32_t *) malloc(nline * sizeof(uint32_t));
+      if (!own_indices) { free(src32); return 0; }
+      for (i = 0; i < num_vertices; i++) {
+        uint32_t a = src32 ? src32[i] : (uint32_t) i;
+        uint32_t b = src32 ? src32[(i + 1) % num_vertices] : (uint32_t) ((i + 1) % num_vertices);
+        own_indices[i * 2 + 0] = a;
+        own_indices[i * 2 + 1] = b;
+      }
+      free(src32);
+      indices32 = own_indices;
+      num_vertices = nline;
+      topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    } else {
+      own_indices = src32; /* straight list / strip: use as-is */
+      indices32 = own_indices;
+      if (!mode_to_topology(params->mode_, &topo)) { free(own_indices); own_indices = NULL; return 0; }
+    }
   }
 
   if (vk_ensure_target(b, width, height, has_depth)) goto done;
