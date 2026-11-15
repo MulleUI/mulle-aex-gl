@@ -1380,6 +1380,44 @@ static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
     case exop_variable: return gen_variable(f, x->variable_);
     case exop_component_selection: return gen_swizzle(f, x);
     case exop_array_subscript: return gen_array_subscript(f, x);
+    case exop_field_selection: {
+      /* A struct uniform flattens into per-field block members with dotted
+       * names (s.a, s.b, a.b.c); build the dotted path and load that member.
+       * Non-uniform field selection on a local struct value is not supported
+       * here (would need OpCompositeExtract); decline in that case. */
+      char path[256];
+      const struct sl_expr *b = x;
+      size_t off = 0;
+      /* Walk down to the base variable, prepending field idents. */
+      char fields[8][64];
+      int nfields = 0;
+      while (b && b->op_ == exop_field_selection && nfields < 8) {
+        const char *id = (b->field_selection_ && b->field_selection_->ident_) ? b->field_selection_->ident_ : NULL;
+        if (!id) return 0;
+        strncpy(fields[nfields], id, sizeof(fields[0]) - 1);
+        fields[nfields][sizeof(fields[0]) - 1] = 0;
+        nfields++;
+        b = b->children_[0];
+      }
+      if (!b || b->op_ != exop_variable || !b->variable_ || !b->variable_->name_) return 0;
+      off = (size_t) snprintf(path, sizeof(path), "%s", b->variable_->name_);
+      {
+        int k;
+        for (k = nfields - 1; k >= 0; k--) {
+          size_t l = strlen(fields[k]);
+          if (off + 1 + l >= sizeof(path)) return 0;
+          path[off++] = '.';
+          memcpy(path + off, fields[k], l);
+          off += l;
+          path[off] = 0;
+        }
+      }
+      {
+        uint32_t u = gen_uniform(f, path);
+        if (!u) { c->error_ = 1; return 0; }
+        return u;
+      }
+    }
     case exop_constructor: return gen_constructor(f, x);
     case exop_function_call: return gen_function_call(f, x);
     case exop_negate: {
