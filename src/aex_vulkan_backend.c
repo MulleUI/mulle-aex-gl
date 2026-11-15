@@ -271,7 +271,7 @@ static int mode_to_topology(primitive_assembly_mode_t mode, VkPrimitiveTopology 
 
 /* Create a device-local image + memory + view. Returns 0 on success. */
 static int vk_create_image(struct aex_vulkan_backend *b, unsigned int w, unsigned int h,
-                           VkFormat fmt, VkImageUsageFlags usage,
+                           unsigned int mip_levels, VkFormat fmt, VkImageUsageFlags usage,
                            VkImage *pimg, VkDeviceMemory *pmem, VkImageView *pview) {
   VkImageCreateInfo ici;
   VkMemoryRequirements mr;
@@ -284,7 +284,7 @@ static int vk_create_image(struct aex_vulkan_backend *b, unsigned int w, unsigne
   ici.extent.width = w;
   ici.extent.height = h;
   ici.extent.depth = 1;
-  ici.mipLevels = 1;
+  ici.mipLevels = mip_levels ? mip_levels : 1;
   ici.arrayLayers = 1;
   ici.samples = VK_SAMPLE_COUNT_1_BIT;
   ici.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -309,7 +309,7 @@ static int vk_create_image(struct aex_vulkan_backend *b, unsigned int w, unsigne
                                       : (fmt == VK_FORMAT_D24_UNORM_S8_UINT)
                                         ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
                                         : VK_IMAGE_ASPECT_COLOR_BIT;
-  vci.subresourceRange.levelCount = 1;
+  vci.subresourceRange.levelCount = mip_levels ? mip_levels : 1;
   vci.subresourceRange.layerCount = 1;
   if (vkCreateImageView(b->device_, &vci, NULL, pview) != VK_SUCCESS) return -1;
   return 0;
@@ -401,12 +401,12 @@ static int vk_ensure_target(struct aex_vulkan_backend *b, unsigned int width, un
   t->width_ = width;
   t->height_ = height;
   t->rp_has_depth_ = want_depth;
-  if (vk_create_image(b, width, height, VK_FORMAT_R8G8B8A8_UNORM,
+  if (vk_create_image(b, width, height, 1, VK_FORMAT_R8G8B8A8_UNORM,
                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                       VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                       &t->color_, &t->color_mem_, &t->color_view_)) return -1;
   if (want_depth) {
-    if (vk_create_image(b, width, height, VK_FORMAT_D24_UNORM_S8_UINT,
+    if (vk_create_image(b, width, height, 1, VK_FORMAT_D24_UNORM_S8_UINT,
                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                         &t->depth_, &t->depth_mem_, &t->depth_view_)) return -1;
@@ -894,31 +894,21 @@ static int vk_upload_buffer(struct aex_vulkan_backend *b, VkBufferUsageFlags usa
   return 0;
 }
 
-/* Upload a sampler_2d to a VkImage + view. Returns 0 on success. */
-static int vk_upload_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
-                             VkImage *pimg, VkDeviceMemory *pmem, VkImageView *pview) {
-  struct sampler_2d_map *m;
-  int src_bpp;
+/* Convert one mipmap level to tightly-packed RGBA8 (bottom-up -> top-down). */
+static uint8_t *vk_convert_level_rgba(struct sampler_2d_map *m, int *psrc_bpp) {
+  int src_bpp, x, y;
   uint8_t *rgba;
-  int x, y;
-  VkBuffer stage = VK_NULL_HANDLE;
-  VkDeviceMemory stage_mem = VK_NULL_HANDLE;
-  struct vk_cmd cmd;
-  int rc = -1;
-
-  if (!s2d || !s2d->num_maps_ || !s2d->mipmaps_ || !s2d->mipmaps_[0].bitmap_) return -1;
-  m = &s2d->mipmaps_[0];
-  if (m->width_ <= 0 || m->height_ <= 0) return -1;
   switch (m->components_) {
     case s2d_rgba: src_bpp = 4; break;
     case s2d_rgb: src_bpp = 3; break;
     case s2d_luminance_alpha: src_bpp = 2; break;
     case s2d_luminance: src_bpp = 1; break;
     case s2d_alpha: src_bpp = 1; break;
-    default: return -1;
+    default: return NULL;
   }
+  *psrc_bpp = src_bpp;
   rgba = (uint8_t *) malloc((size_t) m->width_ * m->height_ * 4);
-  if (!rgba) return -1;
+  if (!rgba) return NULL;
   for (y = 0; y < m->height_; y++) {
     const uint8_t *src = (const uint8_t *) m->bitmap_ +
                          (size_t) (m->height_ - 1 - y) * m->num_bytes_per_bitmap_row_;
@@ -936,38 +926,80 @@ static int vk_upload_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2
       }
     }
   }
+  return rgba;
+}
 
-  if (vk_create_image(b, (unsigned int) m->width_, (unsigned int) m->height_,
+/* Upload a sampler_2d to a VkImage + view, including every mipmap level the
+ * sampler holds, so mipmapped min filters sample real data. Returns 0 on
+ * success. */
+static int vk_upload_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
+                             VkImage *pimg, VkDeviceMemory *pmem, VkImageView *pview) {
+  struct sampler_2d_map *m;
+  unsigned int num_levels;
+  unsigned int level;
+  int rc = -1;
+
+  if (!s2d || !s2d->num_maps_ || !s2d->mipmaps_ || !s2d->mipmaps_[0].bitmap_) return -1;
+  m = &s2d->mipmaps_[0];
+  if (m->width_ <= 0 || m->height_ <= 0) return -1;
+  num_levels = (unsigned int) s2d->num_maps_;
+
+  if (vk_create_image(b, (unsigned int) m->width_, (unsigned int) m->height_, num_levels,
                       VK_FORMAT_R8G8B8A8_UNORM,
                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                      pimg, pmem, pview)) goto done;
-  if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, rgba,
-                       (size_t) m->width_ * m->height_ * 4, &stage, &stage_mem)) goto done;
-  if (vk_begin_one_shot(b, &cmd)) goto done;
-  {
-    VkBufferImageCopy region;
-    vk_image_barrier(cmd.buf_, *pimg, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                     0, VK_ACCESS_TRANSFER_WRITE_BIT,
-                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    memset(&region, 0, sizeof(region));
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = (uint32_t) m->width_;
-    region.imageExtent.height = (uint32_t) m->height_;
-    region.imageExtent.depth = 1;
-    vkCmdCopyBufferToImage(cmd.buf_, stage, *pimg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    vk_image_barrier(cmd.buf_, *pimg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-    if (vk_end_submit(b, &cmd)) goto done;
+                      pimg, pmem, pview)) return -1;
+
+  for (level = 0; level < num_levels; level++) {
+    struct sampler_2d_map *lm = &s2d->mipmaps_[level];
+    VkBuffer stage = VK_NULL_HANDLE;
+    VkDeviceMemory stage_mem = VK_NULL_HANDLE;
+    struct vk_cmd cmd;
+    uint8_t *rgba;
+    int src_bpp;
+    if (!lm->bitmap_ || lm->width_ <= 0 || lm->height_ <= 0) { level = num_levels; rc = 0; goto done; }
+    rgba = vk_convert_level_rgba(lm, &src_bpp);
+    if (!rgba) goto done;
+    if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, rgba,
+                         (size_t) lm->width_ * lm->height_ * 4, &stage, &stage_mem)) {
+      free(rgba);
+      goto done;
+    }
+    free(rgba);
+    if (vk_begin_one_shot(b, &cmd)) {
+      vkFreeMemory(b->device_, stage_mem, NULL);
+      vkDestroyBuffer(b->device_, stage, NULL);
+      goto done;
+    }
+    {
+      VkBufferImageCopy region;
+      VkImageLayout from = (level == 0) ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+      vk_image_barrier(cmd.buf_, *pimg, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      memset(&region, 0, sizeof(region));
+      region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+      region.imageSubresource.mipLevel = level;
+      region.imageSubresource.layerCount = 1;
+      region.imageExtent.width = (uint32_t) lm->width_;
+      region.imageExtent.height = (uint32_t) lm->height_;
+      region.imageExtent.depth = 1;
+      vkCmdCopyBufferToImage(cmd.buf_, stage, *pimg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+      vk_image_barrier(cmd.buf_, *pimg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+      if (vk_end_submit(b, &cmd)) {
+        vkFreeMemory(b->device_, stage_mem, NULL);
+        vkDestroyBuffer(b->device_, stage, NULL);
+        goto done;
+      }
+    }
+    vkFreeMemory(b->device_, stage_mem, NULL);
+    vkDestroyBuffer(b->device_, stage, NULL);
   }
   rc = 0;
 
 done:
-  if (stage_mem) vkFreeMemory(b->device_, stage_mem, NULL);
-  if (stage) vkDestroyBuffer(b->device_, stage, NULL);
-  free(rgba);
   return rc;
 }
 
