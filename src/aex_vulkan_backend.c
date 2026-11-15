@@ -97,9 +97,22 @@ struct aex_vulkan_backend {
   VkCommandBuffer cmd_;
   int cmd_in_flight_;             /* cmd_ was begun and not yet submitted */
 
-  /* Persistent host-visible buffers reused across draws (grow-only). */
+  /* Persistent host-visible buffers reused across draws (grow-only). During a
+   * batch they accumulate every draw's vertex/uniform data at increasing
+   * offsets; the used offsets reset when the batch is submitted at flush. */
   VkBuffer pv_buf_;  VkDeviceMemory pv_mem_;  size_t pv_cap_;
   VkBuffer pu_buf_;  VkDeviceMemory pu_mem_;  size_t pu_cap_;
+  size_t frame_vused_, frame_uused_;
+
+  /* Frame batching: draws between flushes are recorded into one command buffer
+   * with the render pass held open, and submitted once in vk_flush. */
+  int frame_open_;
+  unsigned int frame_width_, frame_height_;
+  int frame_depth_;
+  int color_in_attachment_;       /* current color image layout is COLOR_ATTACHMENT */
+  uint32_t frame_set_count_;      /* descriptor sets allocated this batch */
+  VkBuffer seed_stage_;           /* seed staging buffer, freed after frame submit */
+  VkDeviceMemory seed_stage_mem_;
   VkSampler sampler_linear_;
   VkSampler sampler_nearest_;
 
@@ -412,6 +425,9 @@ static int vk_ensure_target(struct aex_vulkan_backend *b, unsigned int width, un
   struct aex_vulkan_target *t = &b->target_;
   if (t->color_ && t->width_ == width && t->height_ == height && t->rp_has_depth_ == want_depth)
     return 0;
+  /* Recreating loses the image contents: force a re-seed on the next draw. */
+  b->target_valid_ = 0;
+  b->color_in_attachment_ = 0;
   vkDeviceWaitIdle(b->device_);
   vk_destroy_target(b);
   t->width_ = width;
@@ -949,6 +965,64 @@ static int vk_update_persistent(struct aex_vulkan_backend *b, VkBufferUsageFlags
   return 0;
 }
 
+/* Ensure a persistent host-visible buffer has at least `needed` bytes, copying
+ * existing contents to the new allocation when it must grow. Returns 0 on
+ * success. */
+static int vk_reserve(struct aex_vulkan_backend *b, VkBufferUsageFlags usage, size_t needed,
+                      VkBuffer *pbuf, VkDeviceMemory *pmem, size_t *pcap) {
+  if (needed <= *pcap) return 0;
+  {
+    size_t cap = needed < 65536 ? 65536 : needed * 2;
+    VkBufferCreateInfo bci;
+    VkMemoryRequirements mr;
+    VkMemoryAllocateInfo mai;
+    VkBuffer nbuf = VK_NULL_HANDLE;
+    VkDeviceMemory nmem = VK_NULL_HANDLE;
+    void *nmapped = NULL, *omapped = NULL;
+    memset(&bci, 0, sizeof(bci));
+    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size = cap;
+    bci.usage = usage;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(b->device_, &bci, NULL, &nbuf) != VK_SUCCESS) return -1;
+    vkGetBufferMemoryRequirements(b->device_, nbuf, &mr);
+    memset(&mai, 0, sizeof(mai));
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = mr.size;
+    if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                            &mai.memoryTypeIndex)) { vkDestroyBuffer(b->device_, nbuf, NULL); return -1; }
+    if (vkAllocateMemory(b->device_, &mai, NULL, &nmem) != VK_SUCCESS) {
+      vkDestroyBuffer(b->device_, nbuf, NULL); return -1;
+    }
+    if (vkBindBufferMemory(b->device_, nbuf, nmem, 0) != VK_SUCCESS) {
+      vkFreeMemory(b->device_, nmem, NULL); vkDestroyBuffer(b->device_, nbuf, NULL); return -1;
+    }
+    if (*pbuf && *pmem && *pcap) {
+      if (vkMapMemory(b->device_, nmem, 0, *pcap, 0, &nmapped) == VK_SUCCESS &&
+          vkMapMemory(b->device_, *pmem, 0, *pcap, 0, &omapped) == VK_SUCCESS) {
+        memcpy(nmapped, omapped, *pcap);
+        vkUnmapMemory(b->device_, *pmem);
+        vkUnmapMemory(b->device_, nmem);
+      }
+    }
+    if (*pbuf) vkDestroyBuffer(b->device_, *pbuf, NULL);
+    if (*pmem) vkFreeMemory(b->device_, *pmem, NULL);
+    *pbuf = nbuf; *pmem = nmem; *pcap = cap;
+  }
+  return 0;
+}
+
+/* Map a persistent buffer and copy `bytes` from `data` at byte offset `off`. */
+static int vk_write_at(struct aex_vulkan_backend *b, VkDeviceMemory mem, size_t off,
+                       const void *data, size_t bytes) {
+  void *mapped = NULL;
+  if (vkMapMemory(b->device_, mem, off, bytes, 0, &mapped) != VK_SUCCESS) return -1;
+  memcpy(mapped, data, bytes);
+  vkUnmapMemory(b->device_, mem);
+  return 0;
+}
+
 /* Convert one mipmap level to tightly-packed RGBA8 (bottom-up -> top-down). */
 static uint8_t *vk_convert_level_rgba(struct sampler_2d_map *m, int *psrc_bpp) {
   int src_bpp, x, y;
@@ -1100,6 +1174,160 @@ static int vk_get_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
   return 0;
 }
 
+/* Open a new batch: reset the descriptor pool, reset the frame buffer used
+ * offsets, begin the command buffer, seed the color target from the CPU
+ * framebuffer if it is stale (copy buffer->image before the render pass), and
+ * begin the render pass. Records into b->cmd_. Returns 0 on success. */
+static int vk_frame_begin(struct aex_vulkan_backend *b, struct aex_draw_params *params,
+                          unsigned int width, unsigned int height, int has_depth,
+                          int can_skip_seed) {
+  VkCommandBufferBeginInfo bi;
+  VkRenderPassBeginInfo rbi;
+  VkClearValue clears[2];
+
+  vkResetDescriptorPool(b->device_, b->dpool_, 0);
+  b->frame_set_count_ = 0;
+  b->frame_vused_ = 0;
+  b->frame_uused_ = 0;
+  b->frame_width_ = width;
+  b->frame_height_ = height;
+  b->frame_depth_ = has_depth;
+
+  if (!b->cmd_pool_) {
+    VkCommandPoolCreateInfo pci;
+    VkCommandBufferAllocateInfo ai;
+    memset(&pci, 0, sizeof(pci));
+    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    pci.queueFamilyIndex = b->queue_family_;
+    if (vkCreateCommandPool(b->device_, &pci, NULL, &b->cmd_pool_) != VK_SUCCESS) return -1;
+    memset(&ai, 0, sizeof(ai));
+    ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    ai.commandPool = b->cmd_pool_;
+    ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    ai.commandBufferCount = 1;
+    if (vkAllocateCommandBuffers(b->device_, &ai, &b->cmd_) != VK_SUCCESS) return -1;
+  }
+  if (vkResetCommandBuffer(b->cmd_, 0) != VK_SUCCESS) return -1;
+  memset(&bi, 0, sizeof(bi));
+  bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  if (vkBeginCommandBuffer(b->cmd_, &bi) != VK_SUCCESS) return -1;
+
+  if (!can_skip_seed) {
+    /* Seed color: copy the CPU framebuffer into the color image. */
+    size_t row_bytes = (size_t) width * 4;
+    uint8_t *seed = (uint8_t *) malloc(row_bytes * height);
+    VkBuffer stage = VK_NULL_HANDLE;
+    VkDeviceMemory stage_mem = VK_NULL_HANDLE;
+    VkBufferImageCopy region;
+    if (!seed) return -1;
+    {
+      unsigned int y;
+      for (y = 0; y < height; y++)
+        memcpy(seed + (size_t) y * row_bytes,
+               params->rgba_ + (size_t) y * params->rgba_stride_, row_bytes);
+    }
+    if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, seed, row_bytes * height,
+                         &stage, &stage_mem)) { free(seed); return -1; }
+    free(seed);
+    vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_UNDEFINED,
+                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    memset(&region, 0, sizeof(region));
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent.width = width;
+    region.imageExtent.height = height;
+    region.imageExtent.depth = 1;
+    vkCmdCopyBufferToImage(b->cmd_, stage, b->target_.color_,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    b->color_in_attachment_ = 1;
+    /* The staging buffer must live until the submit; keep it on the backend. */
+    /* Free it now is unsafe; defer: since seed only happens at batch start and
+     * we submit at flush, record it for deferred free at flush. Simplest: wait
+     * idle after seeding is NOT needed because we submit at flush; but freeing
+     * now would be premature. Instead store it to free after the flush submit. */
+    b->seed_stage_ = stage;
+    b->seed_stage_mem_ = stage_mem;
+    if (has_depth) {
+      VkClearValue dc;
+      VkImageSubresourceRange rng;
+      dc.depthStencil.depth = 1.0f;
+      dc.depthStencil.stencil = 0;
+      memset(&rng, 0, sizeof(rng));
+      rng.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+      rng.levelCount = 1;
+      rng.layerCount = 1;
+      vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_UNDEFINED,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      vkCmdClearDepthStencilImage(b->cmd_, b->target_.depth_,
+                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dc, 1, &rng);
+      vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+    }
+  } else {
+    /* No seed: transition color from wherever it is to COLOR_ATTACHMENT. */
+    VkImageLayout from = b->color_in_attachment_ ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                                                 : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    if (b->color_in_attachment_) {
+      vk_image_barrier(b->cmd_, b->target_.color_, from, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                       0, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    } else {
+      vk_image_barrier(b->cmd_, b->target_.color_, from, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                       VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    }
+    b->color_in_attachment_ = 1;
+  }
+
+  memset(clears, 0, sizeof(clears));
+  memset(&rbi, 0, sizeof(rbi));
+  rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  rbi.renderPass = b->target_.rp_;
+  rbi.framebuffer = b->target_.fb_;
+  rbi.renderArea.extent.width = width;
+  rbi.renderArea.extent.height = height;
+  rbi.clearValueCount = has_depth ? 2 : 1;
+  rbi.pClearValues = clears;
+  vkCmdBeginRenderPass(b->cmd_, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+  b->frame_open_ = 1;
+  return 0;
+}
+
+/* End the render pass, transition color to TRANSFER_SRC, end and submit the
+ * command buffer once, and wait for it. Frees the deferred seed staging buffer.
+ * Leaves the target holding the batch result. Returns 0 on success. */
+static int vk_frame_submit(struct aex_vulkan_backend *b) {
+  VkSubmitInfo si;
+  if (!b->frame_open_) return 0;
+  vkCmdEndRenderPass(b->cmd_);
+  vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  b->color_in_attachment_ = 0;
+  if (vkEndCommandBuffer(b->cmd_) != VK_SUCCESS) { b->frame_open_ = 0; return -1; }
+  memset(&si, 0, sizeof(si));
+  si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  si.commandBufferCount = 1;
+  si.pCommandBuffers = &b->cmd_;
+  if (vkQueueSubmit(b->queue_, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) { b->frame_open_ = 0; return -1; }
+  if (vkQueueWaitIdle(b->queue_) != VK_SUCCESS) { b->frame_open_ = 0; return -1; }
+  b->frame_open_ = 0;
+  if (b->seed_stage_mem_) { vkFreeMemory(b->device_, b->seed_stage_mem_, NULL); b->seed_stage_mem_ = VK_NULL_HANDLE; }
+  if (b->seed_stage_) { vkDestroyBuffer(b->device_, b->seed_stage_, NULL); b->seed_stage_ = VK_NULL_HANDLE; }
+  return 0;
+}
+
 /* The general draw path. Renders one draw into params->rgba_ through Vulkan and
  * defers the readback to flush_. Returns 1 if it drew, 0 to decline (software
  * renders). */
@@ -1119,25 +1347,16 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   unsigned int width, height;
   int has_depth;
   VkBuffer vbuf = VK_NULL_HANDLE, ubuf = VK_NULL_HANDLE;
-  VkDeviceMemory vmem = VK_NULL_HANDLE;
+  VkDeviceSize vertex_offset_ = 0, ubo_offset_ = 0, ubo_range_ = 0;
   VkDescriptorBufferInfo ubo_info;
   VkDescriptorImageInfo img_infos[16];
   VkWriteDescriptorSet writes[17];
   uint32_t num_writes = 0;
   int num_samplers = 0;
-  VkImage samp_imgs[16];
-  VkDeviceMemory samp_mems[16];
   VkImageView samp_views[16];
-  VkCommandBufferBeginInfo bi;
-  VkViewport viewport;
-  VkRect2D scissor;
-  VkRenderPassBeginInfo rbi;
-  VkClearValue clears[2];
   int rc = 0;
 
   if (!b) return 0;
-  memset(samp_imgs, 0, sizeof(samp_imgs));
-  memset(samp_mems, 0, sizeof(samp_mems));
   memset(samp_views, 0, sizeof(samp_views));
   vs_sh = params->vertex_shader_;
   fs_sh = params->fragment_shader_;
@@ -1221,10 +1440,6 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     }
   }
 
-  if (vk_ensure_target(b, width, height, has_depth)) goto done;
-  pipe = vk_get_pipeline(b, params, topo, has_depth);
-  if (!pipe) goto done;
-
   /* Pack vertices exactly as the software path does. */
   stride = num_cols * sizeof(float);
   verts = (float *) malloc(num_vertices * stride);
@@ -1243,35 +1458,83 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
       verts[u * num_cols + c] = val;
     }
   }
-  if (vk_update_persistent(b, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, verts,
-                           num_vertices * stride, &b->pv_buf_, &b->pv_mem_, &b->pv_cap_)) goto done;
-  vbuf = b->pv_buf_;
 
   /* Uniform block. */
   cb_data = aex_pack_uniform_block(params->uniforms_, &cb_bytes);
-  if (cb_data && cb_bytes) {
-    if (vk_update_persistent(b, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, cb_data, cb_bytes,
-                             &b->pu_buf_, &b->pu_mem_, &b->pu_cap_))
-      goto done;
-    ubuf = b->pu_buf_;
+
+  /* Decide whether this draw can join the open batch, or needs a fresh one.
+   * A new batch is required when none is open, the target shape changed, or the
+   * target must be re-seeded (first draw / after a clear / size change / a
+   * software draw). Re-seeding also means the previous batch must be submitted
+   * first so its pixels are on the image before we overwrite it. */
+  {
+    int can_skip_seed = b->target_valid_ && b->rb_rgba_ == params->rgba_ &&
+                        b->rb_width_ == width && b->rb_height_ == height &&
+                        b->target_gen_ == params->framebuffer_generation_;
+    int need_new = !b->frame_open_ || b->frame_width_ != width ||
+                   b->frame_height_ != height || b->frame_depth_ != has_depth ||
+                   !can_skip_seed || b->frame_set_count_ >= 8000;
+    if (need_new) {
+      /* Any open batch (with old data) must be submitted before we reseed or
+       * recreate the target. */
+      if (b->frame_open_) {
+        if (vk_frame_submit(b)) goto done;
+        b->target_valid_ = 1;
+        b->dirty_ = 1;
+      }
+      if (vk_ensure_target(b, width, height, has_depth)) goto done;
+      /* Also flush if a prior submitted batch left pixels not yet read back and
+       * we are about to reseed from CPU data that already reflect them. */
+      if (vk_frame_begin(b, params, width, height, has_depth, can_skip_seed)) goto done;
+    }
   }
 
-  /* Descriptor set: allocate one from the pool, write the uniform buffer and any
-   * samplers. Reset the pool first so the previous draw's set is reclaimed. */
+  pipe = vk_get_pipeline(b, params, topo, has_depth);
+  if (!pipe) goto done;
+
+  /* Append this draw's vertex data to the frame vertex buffer at an aligned
+   * offset. */
+  {
+    size_t voff = (b->frame_vused_ + 15) & ~(size_t) 15;
+    size_t vbytes = num_vertices * stride;
+    if (vk_reserve(b, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, voff + vbytes,
+                   &b->pv_buf_, &b->pv_mem_, &b->pv_cap_)) goto done;
+    if (vk_write_at(b, b->pv_mem_, voff, verts, vbytes)) goto done;
+    b->frame_vused_ = voff + vbytes;
+    vbuf = b->pv_buf_;
+    vertex_offset_ = voff;
+  }
+
+  /* Append uniform data at a 256-byte aligned offset. */
+  {
+    size_t uoff = (b->frame_uused_ + 255) & ~(size_t) 255;
+    size_t ubytes = cb_bytes ? cb_bytes : 16;
+    if (vk_reserve(b, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, uoff + ubytes,
+                   &b->pu_buf_, &b->pu_mem_, &b->pu_cap_)) goto done;
+    if (cb_data && cb_bytes) {
+      if (vk_write_at(b, b->pu_mem_, uoff, cb_data, cb_bytes)) goto done;
+    }
+    b->frame_uused_ = uoff + ubytes;
+    ubuf = b->pu_buf_;
+    ubo_offset_ = uoff;
+    ubo_range_ = cb_bytes ? cb_bytes : 16;
+  }
+
+  /* Descriptor set for this draw. */
   {
     VkDescriptorSetAllocateInfo ai;
-    vkResetDescriptorPool(b->device_, b->dpool_, 0);
     memset(&ai, 0, sizeof(ai));
     ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     ai.descriptorPool = b->dpool_;
     ai.descriptorSetCount = 1;
     ai.pSetLayouts = &b->dsl_;
     if (vkAllocateDescriptorSets(b->device_, &ai, &b->dset_) != VK_SUCCESS) goto done;
+    b->frame_set_count_++;
   }
   memset(&ubo_info, 0, sizeof(ubo_info));
   ubo_info.buffer = ubuf;
-  ubo_info.offset = 0;
-  ubo_info.range = cb_bytes ? cb_bytes : 16;
+  ubo_info.offset = ubo_offset_;
+  ubo_info.range = ubo_range_;
   memset(writes, 0, sizeof(writes));
   writes[num_writes].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
   writes[num_writes].dstSet = b->dset_;
@@ -1317,118 +1580,10 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   }
   vkUpdateDescriptorSets(b->device_, num_writes, writes, 0, NULL);
 
-  /* Record the draw into a one-shot command buffer. */
+  /* Record the draw into the open frame command buffer. */
   {
-    VkCommandPoolCreateInfo pci;
-    VkCommandBufferAllocateInfo ai;
-    VkSubmitInfo si;
-    VkBufferImageCopy region;
-    VkBuffer stage = VK_NULL_HANDLE;
-    VkDeviceMemory stage_mem = VK_NULL_HANDLE;
-    int can_skip_seed = b->target_valid_ && b->rb_rgba_ == params->rgba_ &&
-                        b->rb_width_ == width && b->rb_height_ == height &&
-                        b->target_gen_ == params->framebuffer_generation_;
-
-    /* Persistent command pool + buffer: create once, reset and re-record each
-     * draw instead of creating/destroying per draw. */
-    if (!b->cmd_pool_) {
-      memset(&pci, 0, sizeof(pci));
-      pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-      pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-      pci.queueFamilyIndex = b->queue_family_;
-      if (vkCreateCommandPool(b->device_, &pci, NULL, &b->cmd_pool_) != VK_SUCCESS) goto done;
-      memset(&ai, 0, sizeof(ai));
-      ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-      ai.commandPool = b->cmd_pool_;
-      ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-      ai.commandBufferCount = 1;
-      if (vkAllocateCommandBuffers(b->device_, &ai, &b->cmd_) != VK_SUCCESS) goto done;
-    } else {
-      if (vkResetCommandBuffer(b->cmd_, 0) != VK_SUCCESS) goto done;
-    }
-    memset(&bi, 0, sizeof(bi));
-    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(b->cmd_, &bi) != VK_SUCCESS) goto done;
-
-    /* Seed the color target from the CPU framebuffer when the resident target is
-     * stale (first draw, after a clear, size change, or a software draw). The
-     * image is RGBA8 and rgba_ is RGBA byte order, both bottom-up, so a straight
-     * copy works. */
-    if (!can_skip_seed) {
-      size_t row_bytes = (size_t) width * 4;
-      uint8_t *seed = (uint8_t *) malloc(row_bytes * height);
-      if (!seed) goto done;
-      {
-        unsigned int y;
-        for (y = 0; y < height; y++)
-          memcpy(seed + (size_t) y * row_bytes,
-                 params->rgba_ + (size_t) y * params->rgba_stride_, row_bytes);
-      }
-      if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, seed, row_bytes * height,
-                           &stage, &stage_mem)) { free(seed); goto done; }
-      free(seed);
-      vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_UNDEFINED,
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
-                       VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-      memset(&region, 0, sizeof(region));
-      region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-      region.imageSubresource.layerCount = 1;
-      region.imageExtent.width = width;
-      region.imageExtent.height = height;
-      region.imageExtent.depth = 1;
-      vkCmdCopyBufferToImage(b->cmd_, stage, b->target_.color_,
-                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-      vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-    } else {
-      vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0,
-                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-    }
-    if (has_depth) {
-      /* Depth starts at 1.0 (cleared) on first use; on subsequent draws it is
-       * LOADed. We clear it here each time the target is (re)seeded. */
-      if (!can_skip_seed) {
-        VkClearValue dc;
-        VkImageSubresourceRange rng;
-        dc.depthStencil.depth = 1.0f;
-        dc.depthStencil.stencil = 0;
-        memset(&rng, 0, sizeof(rng));
-        rng.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-        rng.levelCount = 1;
-        rng.layerCount = 1;
-        vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_UNDEFINED,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
-                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        vkCmdClearDepthStencilImage(b->cmd_, b->target_.depth_,
-                                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dc, 1, &rng);
-        vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
-      }
-    }
-
-    memset(clears, 0, sizeof(clears));
-    memset(&rbi, 0, sizeof(rbi));
-    rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    rbi.renderPass = b->target_.rp_;
-    rbi.framebuffer = b->target_.fb_;
-    rbi.renderArea.offset.x = 0;
-    rbi.renderArea.offset.y = 0;
-    rbi.renderArea.extent.width = width;
-    rbi.renderArea.extent.height = height;
-    rbi.clearValueCount = has_depth ? 2 : 1;
-    rbi.pClearValues = clears;
-    vkCmdBeginRenderPass(b->cmd_, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-
-    /* Viewport: GL origin is bottom-left, Vulkan top-left. The vertex shader
-     * negates gl_Position.y (see the SPIR-V emitter), so the image is stored
-     * GL-oriented (bottom-up) and no readback flip is needed. */
+    VkViewport viewport;
+    VkRect2D scissor;
     viewport.x = (float) params->vp_x_;
     viewport.y = (float) ((int) height - params->vp_y_ - (int) params->vp_height_);
     viewport.width = (float) params->vp_width_;
@@ -1436,7 +1591,6 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     viewport.minDepth = 0.0f;
     viewport.maxDepth = 1.0f;
     vkCmdSetViewport(b->cmd_, 0, 1, &viewport);
-
     {
       int top = (int) height - (params->scissor_bottom_counted_from_bottom_ + params->scissor_height_);
       int left = params->scissor_left_;
@@ -1459,28 +1613,10 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     vkCmdBindDescriptorSets(b->cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->layout_,
                             0, 1, &b->dset_, 0, NULL);
     {
-      VkDeviceSize off = 0;
+      VkDeviceSize off = vertex_offset_;
       vkCmdBindVertexBuffers(b->cmd_, 0, 1, &vbuf, &off);
     }
     vkCmdDraw(b->cmd_, (uint32_t) num_vertices, 1, 0, 0);
-    vkCmdEndRenderPass(b->cmd_);
-
-    /* Transition color to TRANSFER_SRC so flush_ can copy it out. */
-    vk_image_barrier(b->cmd_, b->target_.color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-
-    if (vkEndCommandBuffer(b->cmd_) != VK_SUCCESS) goto done;
-    memset(&si, 0, sizeof(si));
-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &b->cmd_;
-    if (vkQueueSubmit(b->queue_, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) goto done;
-    if (vkQueueWaitIdle(b->queue_) != VK_SUCCESS) goto done;
-
-    if (stage_mem) vkFreeMemory(b->device_, stage_mem, NULL);
-    if (stage) vkDestroyBuffer(b->device_, stage, NULL);
   }
 
   /* Defer the readback: the target now holds the result. */
@@ -1494,13 +1630,12 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   rc = 1;
 
 done:
-  /* cmd_pool_/cmd_ are persistent (reset per draw, freed at destroy). */
+  /* cmd_ and the frame buffers are persistent; per-draw data lives in the frame
+   * buffers at the recorded offsets and is submitted at flush. Sampler images
+   * are owned by the sampler cache. Only the CPU-side temporaries are freed. */
   free(verts);
   free(own_indices);
   free(cb_data);
-  if (vmem) vkFreeMemory(b->device_, vmem, NULL);
-  /* Vertex/uniform buffers are persistent (b->pv_/pu_) and sampler images are
-   * owned by the sampler cache; nothing per-draw to free here. */
   return rc;
 }
 
@@ -1515,6 +1650,11 @@ static int vk_flush(struct aex_backend *backend) {
   VkBufferImageCopy region;
   void *mapped = NULL;
   int rc = 1;
+
+  /* Submit any batch that is still open before reading back. */
+  if (b->frame_open_) {
+    if (vk_frame_submit(b)) return 0;
+  }
 
   if (!b->dirty_) return 1;
   if (!width || !height || !b->target_.color_) { b->dirty_ = 0; return 1; }
@@ -1667,14 +1807,15 @@ struct aex_backend *aex_vulkan_backend_create(void) {
   {
     VkDescriptorPoolSize sizes[2];
     VkDescriptorPoolCreateInfo pci;
+    /* One set per batched draw: allow many draws between flushes. */
     sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    sizes[0].descriptorCount = 1;
+    sizes[0].descriptorCount = 8192;
     sizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    sizes[1].descriptorCount = 16;
+    sizes[1].descriptorCount = 8192 * 16;
     memset(&pci, 0, sizeof(pci));
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    pci.maxSets = 1;
+    pci.maxSets = 8192;
     pci.poolSizeCount = 2;
     pci.pPoolSizes = sizes;
     if (vkCreateDescriptorPool(device, &pci, NULL, &b->dpool_) != VK_SUCCESS) {
