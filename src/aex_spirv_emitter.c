@@ -26,6 +26,7 @@
 #include "sl_frame.h"
 #include "sl_shader.h"
 #include "sl_compilation_unit.h"
+#include "sym_table.h"
 #include "sl_expr_temp.h"
 #include "sl_uniforms.h"
 #include "sl_reg_alloc.h"
@@ -75,6 +76,7 @@
 #define OpTypeFunction 33u
 #define OpConstant 43u
 #define OpFunction 54u
+#define OpFunctionParameter 55u
 #define OpFunctionEnd 56u
 #define OpFunctionCall 57u
 #define OpVariable 59u
@@ -88,6 +90,8 @@
 #define OpCompositeInsert 82u
 #define OpImageSampleImplicitLod 87u
 #define OpSNegate 126u
+#define OpConvertFToS 111u
+#define OpConvertSToF 112u
 #define OpFNegate 127u
 #define OpIAdd 128u
 #define OpFAdd 129u
@@ -111,6 +115,8 @@
 #define OpSGreaterThan 173u
 #define OpSLessThanEqual 179u
 #define OpSGreaterThanEqual 175u
+#define OpFOrdEqual 180u
+#define OpFUnordNotEqual 191u
 #define OpFOrdLessThan 184u
 #define OpFOrdGreaterThan 186u
 #define OpFOrdLessThanEqual 188u
@@ -136,6 +142,8 @@
 #define ExecutionModelFragment 4u
 #define ExecutionModeOriginUpperLeft 7u
 #define DecorationBlock 2u
+#define DecorationColMajor 5u
+#define DecorationMatrixStride 7u
 #define DecorationBuiltIn 11u
 #define DecorationLocation 30u
 #define DecorationBinding 33u
@@ -241,6 +249,10 @@ struct spv_ctx {
   /* Uniform block member names + types (for the standalone, no-table path). */
   struct { char name[256]; uint32_t type; } umembers_[256];
   int num_umembers_;
+
+  /* User-defined functions: emitted ids, keyed by sl_function pointer. */
+  struct { struct sl_function *fn; uint32_t id; } funcs_[64];
+  int num_funcs_;
 };
 
 static uint32_t tcache_lookup(struct spv_ctx *c, int kind, uint32_t a, uint32_t b) {
@@ -448,6 +460,7 @@ static int is_attr_var(struct sl_variable *v) {
 static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
   uint32_t member_types[256];
   uint32_t member_offsets[256];
+  int member_mat[256]; /* 0 = not a matrix, else matrix dimension (2,3,4) */
   int n = 0;
   int si = 0;
 
@@ -486,33 +499,42 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
         }
         continue;
       }
-      switch (kind) {
-        case slrak_float: t = spv_type_float(c); break;
-        case slrak_int:   t = spv_type_int(c); break;
-        case slrak_vec2:  t = spv_type_vec(c, spv_type_float(c), 2); break;
-        case slrak_vec3:  t = spv_type_vec(c, spv_type_float(c), 3); break;
-        case slrak_vec4:  t = spv_type_vec(c, spv_type_float(c), 4); break;
-        case slrak_mat2:  t = spv_type_mat(c, 2); break;
-        case slrak_mat3:  t = spv_type_mat(c, 3); break;
-        case slrak_mat4:  t = spv_type_mat(c, 4); break;
-        default: return -1;
-      }
-      if (n < 256) {
-        member_types[n] = t;
-        member_offsets[n] = (uint32_t) (slot * 16);
-        if (c->num_umembers_ < 256) {
-          snprintf(c->umembers_[c->num_umembers_].name, sizeof(c->umembers_[0].name), "%s", name_buf);
-          c->umembers_[c->num_umembers_].type = t;
-          c->num_umembers_++;
+      {
+        int matdim = 0;
+        size_t mslots = 0;
+        switch (kind) {
+          case slrak_float: t = spv_type_float(c); break;
+          case slrak_int:   t = spv_type_int(c); break;
+          case slrak_vec2:  t = spv_type_vec(c, spv_type_float(c), 2); break;
+          case slrak_vec3:  t = spv_type_vec(c, spv_type_float(c), 3); break;
+          case slrak_vec4:  t = spv_type_vec(c, spv_type_float(c), 4); break;
+          case slrak_mat2:  t = spv_type_mat(c, 2); matdim = 2; break;
+          case slrak_mat3:  t = spv_type_mat(c, 3); matdim = 3; break;
+          case slrak_mat4:  t = spv_type_mat(c, 4); matdim = 4; break;
+          default: return -1;
         }
-        n++;
-        slot++;
+        /* A matrix takes one 16-byte slot per column; track that so offsets and
+         * the MatrixStride/ColMajor decorations match aex_pack_uniform_block. */
+        mslots = matdim ? (size_t) matdim : 1;
+        if (n < 256) {
+          member_types[n] = t;
+          member_mat[n] = matdim;
+          member_offsets[n] = (uint32_t) (slot * 16);
+          if (c->num_umembers_ < 256) {
+            snprintf(c->umembers_[c->num_umembers_].name, sizeof(c->umembers_[0].name), "%s", name_buf);
+            c->umembers_[c->num_umembers_].type = t;
+            c->num_umembers_++;
+          }
+          n++;
+          slot += mslots;
+        }
       }
     }
   } else {
     /* Standalone: uniform globals in declaration order. */
     struct sl_variable *v = cu->global_frame_.variables_;
     int idx = 0;
+    size_t slot = 0;
     if (v) {
       do {
         uint32_t t;
@@ -541,14 +563,24 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
         }
         t = spv_type_for(c, v->type_);
         if (n < 256) {
+          int matdim = 0;
+          size_t mslots = 1;
+          if (st) {
+            if (st->kind_ == sltk_mat2) matdim = 2;
+            else if (st->kind_ == sltk_mat3) matdim = 3;
+            else if (st->kind_ == sltk_mat4) matdim = 4;
+            if (matdim) mslots = (size_t) matdim;
+          }
           member_types[n] = t;
-          member_offsets[n] = (uint32_t) (n * 16);
+          member_mat[n] = matdim;
+          member_offsets[n] = (uint32_t) (slot * 16);
           if (c->num_umembers_ < 256) {
             snprintf(c->umembers_[c->num_umembers_].name, sizeof(c->umembers_[0].name), "%s", v->name_);
             c->umembers_[c->num_umembers_].type = t;
             c->num_umembers_++;
           }
           n++;
+          slot += mslots;
         }
         idx++;
         v = v->chain_;
@@ -565,9 +597,16 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
     spv_emit(&c->types_, OpTypeStruct, ops, 1 + n);
     c->t_uniform_struct_ = struct_id;
     spv_emit(&c->annot_, OpDecorate, (uint32_t[]){struct_id, DecorationBlock}, 2);
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n; i++) {
       spv_emit(&c->annot_, OpMemberDecorate,
                (uint32_t[]){struct_id, (uint32_t) i, DecorationOffset, member_offsets[i]}, 4);
+      if (member_mat[i]) {
+        spv_emit(&c->annot_, OpMemberDecorate,
+                 (uint32_t[]){struct_id, (uint32_t) i, DecorationColMajor}, 3);
+        spv_emit(&c->annot_, OpMemberDecorate,
+                 (uint32_t[]){struct_id, (uint32_t) i, DecorationMatrixStride, 16}, 4);
+      }
+    }
     c->num_uniform_members_ = n;
     {
       uint32_t ptr = spv_type_ptr(c, struct_id, StorageClassUniform);
@@ -590,6 +629,9 @@ struct spv_fctx {
   struct sl_compilation_unit *cu;
   struct sl_type_base *tb;
   int terminated_; /* a terminator (return/kill) has been emitted */
+  /* Parameters of the function currently being emitted: name -> value id. */
+  struct { const char *name; uint32_t id; uint32_t type; } params_[32];
+  int num_params_;
 };
 
 static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x);
@@ -732,6 +774,10 @@ static uint32_t gen_variable(struct spv_fctx *f, struct sl_variable *v) {
   struct spv_var *lv;
   int i;
   if (!name) return 0;
+  /* Function parameters are value ids, not pointers: return directly. */
+  for (i = 0; i < f->num_params_; i++)
+    if (f->params_[i].name && !strcmp(f->params_[i].name, name))
+      return f->params_[i].id;
   lv = find_local(f, name);
   if (lv) return emit_load(f, lv->id, lv->value_type);
   for (i = 0; i < c->num_attrs_; i++)
@@ -832,6 +878,28 @@ static uint32_t gen_function_call(struct spv_fctx *f, const struct sl_expr *x) {
   struct spv_ctx *c = f->c;
   const char *name = (x->function_ && x->function_->name_) ? x->function_->name_ : "";
   int op;
+  /* User-defined function: emit OpFunctionCall to its (already emitted) id. */
+  if (x->function_) {
+    int fi;
+    for (fi = 0; fi < c->num_funcs_; fi++) {
+      if (c->funcs_[fi].fn == x->function_) {
+        uint32_t rtype = spv_type_for_kind(c, expr_kind(f, x));
+        uint32_t id;
+        uint32_t ops[2 + 16];
+        size_t i;
+        if (!rtype) return 0;
+        id = spv_id(c);
+        ops[0] = rtype; ops[1] = id; ops[2] = c->funcs_[fi].id;
+        for (i = 0; i < x->num_children_ && i < 16; i++) {
+          uint32_t a = gen_expr(f, x->children_[i]);
+          if (!a) return 0;
+          ops[3 + i] = a;
+        }
+        spv_emit(&c->func_, OpFunctionCall, ops, 3 + x->num_children_);
+        return id;
+      }
+    }
+  }
   if (!strcmp(name, "texture2D")) return gen_texture(f, x);
   op = glsl450_op(name);
   if (op) {
@@ -839,10 +907,24 @@ static uint32_t gen_function_call(struct spv_fctx *f, const struct sl_expr *x) {
     uint32_t rtype = spv_type_for_kind(c, expr_kind(f, x));
     uint32_t id = spv_id(c);
     size_t i;
+    int r_ncomp = expr_ncomp(f, (struct sl_expr *) x);
     ops[0] = rtype; ops[1] = id; ops[2] = c->glsl450_; ops[3] = (uint32_t) op;
     for (i = 0; i < x->num_children_ && i < 8; i++) {
       uint32_t a = gen_expr(f, x->children_[i]);
+      int a_ncomp;
       if (!a) return 0;
+      /* GLSL allows a scalar where a vector is expected for min/max/clamp/mix
+       * etc.: broadcast the scalar to the result's vector width. */
+      a_ncomp = expr_ncomp(f, x->children_[i]);
+      if (a_ncomp == 1 && r_ncomp > 1) {
+        uint32_t bc = spv_id(c);
+        uint32_t cons[2 + 16];
+        int j;
+        cons[0] = rtype; cons[1] = bc;
+        for (j = 0; j < r_ncomp && j < 16; j++) cons[2 + j] = a;
+        spv_emit(&c->func_, OpCompositeConstruct, cons, 2 + r_ncomp);
+        a = bc;
+      }
       ops[4 + i] = a;
     }
     spv_emit(&c->func_, OpExtInst, ops, 4 + x->num_children_);
@@ -860,12 +942,30 @@ static uint32_t gen_constructor(struct spv_fctx *f, const struct sl_expr *x) {
   int n = 0;
   size_t i;
   uint32_t id;
+  /* Component kind of the target: float for vecN/matN, int for ivecN. */
+  sl_type_kind_t tk = type_strip(x->constructor_type_)->kind_;
+  int target_float = (tk == sltk_vec2 || tk == sltk_vec3 || tk == sltk_vec4 ||
+                      tk == sltk_mat2 || tk == sltk_mat3 || tk == sltk_mat4);
+  int target_int = (tk == sltk_ivec2 || tk == sltk_ivec3 || tk == sltk_ivec4);
   if (ncomp == 0) return 0;
   for (i = 0; i < x->num_children_ && n < 16; i++) {
     uint32_t v = gen_expr(f, x->children_[i]);
+    sl_type_kind_t ek;
     int vc;
     if (!v) return 0;
     vc = expr_ncomp(f, x->children_[i]);
+    ek = expr_kind(f, x->children_[i]);
+    /* GLSL constructors convert integer literals/components to float (vec4(...,
+     * 0, 1)) and vice versa. Emit the conversion so the components all match. */
+    if (target_float && ek == sltk_int) {
+      uint32_t cv = spv_id(c);
+      spv_emit(&c->func_, OpConvertSToF, (uint32_t[]){spv_type_float(c), cv, v}, 3);
+      v = cv;
+    } else if (target_int && ek == sltk_float) {
+      uint32_t cv = spv_id(c);
+      spv_emit(&c->func_, OpConvertFToS, (uint32_t[]){spv_type_int(c), cv, v}, 3);
+      v = cv;
+    }
     if (vc <= 1) comps[n++] = v;
     else {
       int j;
@@ -953,8 +1053,8 @@ static uint32_t gen_binary(struct spv_fctx *f, expr_op_t op, uint32_t a, uint32_
   uint32_t id;
   if (op == exop_logical_and) opc = OpLogicalAnd;
   else if (op == exop_logical_or) opc = OpLogicalOr;
-  else if (op == exop_eq) opc = OpIEqual;
-  else if (op == exop_ne) opc = OpINotEqual;
+  else if (op == exop_eq) opc = kind_is_float(k) ? OpFOrdEqual : OpIEqual;
+  else if (op == exop_ne) opc = kind_is_float(k) ? OpFUnordNotEqual : OpINotEqual;
   else if (kind_is_float(k)) opc = binop_float(op);
   else {
     switch (op) {
@@ -975,6 +1075,18 @@ static uint32_t gen_binary(struct spv_fctx *f, expr_op_t op, uint32_t a, uint32_
   id = spv_id(c);
   spv_emit(&c->func_, opc, (uint32_t[]){rtype, id, a, b}, 4);
   return id;
+}
+
+/* Broadcast a scalar float id to an n-component vector of type vtype via
+ * OpCompositeConstruct. Used for GLSL's implicit vec op scalar promotion. */
+static uint32_t broadcast_scalar(struct spv_ctx *c, uint32_t v, int ncomp, uint32_t vtype) {
+  uint32_t bc = spv_id(c);
+  uint32_t cons[2 + 16];
+  int j;
+  cons[0] = vtype; cons[1] = bc;
+  for (j = 0; j < ncomp && j < 16; j++) cons[2 + j] = v;
+  spv_emit(&c->func_, OpCompositeConstruct, cons, 2 + ncomp);
+  return bc;
 }
 
 static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
@@ -1044,6 +1156,14 @@ static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
         spv_emit(&c->func_, OpVectorTimesScalar, (uint32_t[]){rtype, id, a, b}, 4);
         return id;
       }
+      /* Non-multiply vector op scalar (add/sub/div/compare): broadcast the scalar
+       * to the result width so all operands match the result type. */
+      if (kind_is_float(lk) && kind_is_float(rk) && expr_ncomp(f, x->children_[0]) != expr_ncomp(f, x->children_[1])) {
+        int rn = expr_ncomp(f, x->children_[0]);
+        if (rn < expr_ncomp(f, x->children_[1])) rn = expr_ncomp(f, x->children_[1]);
+        if (expr_ncomp(f, x->children_[0]) == 1) a = broadcast_scalar(c, a, rn, rtype);
+        if (expr_ncomp(f, x->children_[1]) == 1) b = broadcast_scalar(c, b, rn, rtype);
+      }
       return gen_binary(f, x->op_, a, b, lk, rtype);
     }
     case exop_assign: {
@@ -1051,6 +1171,43 @@ static uint32_t gen_expr(struct spv_fctx *f, const struct sl_expr *x) {
       uint32_t v = gen_expr(f, x->children_[1]);
       if (!lv || !v) return 0;
       if (lv == c->position_var_) v = flip_position_y(f, v);
+      emit_store(f, lv, v);
+      return v;
+    }
+    case exop_mul_assign:
+    case exop_div_assign:
+    case exop_add_assign:
+    case exop_sub_assign: {
+      expr_op_t bop = (x->op_ == exop_mul_assign) ? exop_multiply :
+                      (x->op_ == exop_div_assign) ? exop_divide :
+                      (x->op_ == exop_add_assign) ? exop_add : exop_subtract;
+      uint32_t lv = gen_lvalue(f, x->children_[0]);
+      sl_type_kind_t lk;
+      uint32_t old, rhs, v, rtype;
+      if (!lv) return 0;
+      lk = expr_kind(f, x->children_[0]);
+      old = emit_load(f, lv, spv_type_for_kind(c, lk));
+      rhs = gen_expr(f, x->children_[1]);
+      if (!old || !rhs) return 0;
+      /* Result type: the vector width of the (possibly vector) left side. */
+      rtype = spv_type_for_kind(c, lk);
+      {
+        int ln = expr_ncomp(f, x->children_[0]);
+        int rn = expr_ncomp(f, x->children_[1]);
+        if (kind_is_float(lk) && ln > 1 && rn == 1) {
+          if (bop == exop_multiply) {
+            uint32_t id = spv_id(c);
+            spv_emit(&c->func_, OpVectorTimesScalar, (uint32_t[]){rtype, id, old, rhs}, 4);
+            v = id;
+          } else {
+            rhs = broadcast_scalar(c, rhs, ln, rtype);
+            v = gen_binary(f, bop, old, rhs, lk, rtype);
+          }
+        } else {
+          v = gen_binary(f, bop, old, rhs, lk, rtype);
+        }
+      }
+      if (!v) return 0;
       emit_store(f, lv, v);
       return v;
     }
@@ -1279,6 +1436,88 @@ static int declare_interface(struct spv_ctx *c, struct sl_compilation_unit *cu, 
   return 0;
 }
 
+/* Emit one user-defined (or main) function into c->func_: OpFunction, the
+ * parameter OpFunctionParameters, the entry OpLabel, hoisted locals, the body,
+ * and a closing OpReturn if the body falls through. Parameters are by value
+ * (GLSL `in`); their value ids go in f->params_ so gen_variable returns them
+ * directly. Returns the function id, or 0 on failure (c->error_ set). */
+static uint32_t emit_function(struct spv_ctx *c, struct sl_compilation_unit *cu,
+                              struct sl_type_base *tb, struct sl_function *fn) {
+  struct spv_fctx f;
+  uint32_t fn_type, label, ret_type, fn_id;
+  uint32_t param_types[32];
+  size_t np, i;
+
+  np = fn->num_parameters_;
+  if (np > 32) return 0;
+  ret_type = spv_type_for(c, fn->return_type_);
+  if (!ret_type) return 0;
+  for (i = 0; i < np; i++) {
+    param_types[i] = spv_type_for(c, fn->parameters_[i].type_);
+    if (!param_types[i]) return 0;
+  }
+  fn_type = spv_type_function(c, ret_type, param_types, (int) np);
+  fn_id = spv_id(c);
+  spv_emit(&c->func_, OpFunction, (uint32_t[]){ret_type, fn_id, 0, fn_type}, 4);
+
+  memset(&f, 0, sizeof(f));
+  f.c = c; f.cu = cu; f.tb = tb;
+  /* Parameters: each is an OpFunctionParameter value id. */
+  for (i = 0; i < np; i++) {
+    uint32_t pid = spv_id(c);
+    spv_emit(&c->func_, OpFunctionParameter, (uint32_t[]){param_types[i], pid}, 2);
+    if (fn->parameters_[i].variable_ && fn->parameters_[i].variable_->name_) {
+      if (f.num_params_ < 32) {
+        f.params_[f.num_params_].name = fn->parameters_[i].variable_->name_;
+        f.params_[f.num_params_].id = pid;
+        f.params_[f.num_params_].type = param_types[i];
+        f.num_params_++;
+      }
+    }
+  }
+  label = spv_id(c);
+  spv_emit(&c->func_, OpLabel, (uint32_t[]){label}, 1);
+  if (fn->name_) spv_name(&c->debug_, fn_id, fn->name_);
+  declare_locals(&f, fn);
+  if (fn->body_) gen_block(&f, fn->body_);
+  if (!f.terminated_) spv_emit(&c->func_, OpReturn, NULL, 0);
+  spv_emit(&c->func_, OpFunctionEnd, NULL, 0);
+  return fn_id;
+}
+
+/* Emit every user-defined function in the compilation unit (non-main, with a
+ * body) into c->func_, recording its id in c->funcs_ so gen_function_call can
+ * find it. main is emitted separately so its id is known for the entry point. */
+static void emit_user_functions(struct spv_ctx *c, struct sl_compilation_unit *cu,
+                                struct sl_type_base *tb) {
+  struct sym *s = cu->global_scope_.seq_;
+  if (!s) return;
+  do {
+    if (s->kind_ == SK_FUNCTION) {
+      struct sl_function *fn = s->v_.function_;
+      if (fn) {
+        do {
+          if (fn->body_ && strcmp(fn->name_, "main") && c->num_funcs_ < 64) {
+            /* Skip if already emitted (overload chain can visit twice). */
+            int fi, seen = 0;
+            for (fi = 0; fi < c->num_funcs_; fi++)
+              if (c->funcs_[fi].fn == fn) { seen = 1; break; }
+            if (!seen) {
+              uint32_t id = emit_function(c, cu, tb, fn);
+              if (!id) { c->error_ = 1; return; }
+              c->funcs_[c->num_funcs_].fn = fn;
+              c->funcs_[c->num_funcs_].id = id;
+              c->num_funcs_++;
+            }
+          }
+          fn = fn->overload_chain_;
+        } while (fn && fn != s->v_.function_);
+      }
+    }
+    s = s->next_;
+  } while (s && s != cu->global_scope_.seq_);
+}
+
 static int emit_module(struct sl_shader *shader, aex_spirv_stage_t stage,
                        struct sl_uniform_table *ut, uint32_t **out_words, size_t *out_n) {
   struct spv_ctx c;
@@ -1319,30 +1558,15 @@ static int emit_module(struct sl_shader *shader, aex_spirv_stage_t stage,
   if (declare_interface(&c, cu, stage)) return -1;
   if (build_uniforms(&c, cu)) return -1;
 
-  /* Function body must be emitted before we know the entry-point interface is
-   * complete, but the entry point references main's id. Emit function first to
-   * get main id, then assemble header sections. The function may reference
-   * types/constants/globals which are appended to types_/annot_/debug_ — those
-   * sections are emitted before func_ at the end, so on-demand type emission
-   * during codegen is fine. */
-  main_id = spv_id(&c);
-  {
-    struct spv_fctx f;
-    uint32_t fn_type, label, ret_type;
-    memset(&f, 0, sizeof(f));
-    f.c = &c; f.cu = cu; f.tb = &shader->tb_;
-    ret_type = spv_type_void(&c);
-    fn_type = spv_type_function(&c, ret_type, NULL, 0);
-    spv_emit(&c.func_, OpFunction, (uint32_t[]){ret_type, main_id, 0, fn_type}, 4);
-    label = spv_id(&c);
-    spv_emit(&c.func_, OpLabel, (uint32_t[]){label}, 1);
-    spv_name(&c.debug_, main_id, "main");
-    declare_locals(&f, main_fn);
-    gen_block(&f, main_fn->body_);
-    if (!f.terminated_) spv_emit(&c.func_, OpReturn, NULL, 0);
-    spv_emit(&c.func_, OpFunctionEnd, NULL, 0);
-    if (c.error_) return -1;
-  }
+  /* Emit user-defined helper functions first (NanoVG's sdroundrect, scissorMask,
+   * strokeMask), recording their ids, then main. The function may reference
+   * types/constants/globals appended on demand to types_/annot_/debug_, which are
+   * assembled before func_ at the end, so on-demand emission during codegen is
+   * fine. */
+  emit_user_functions(&c, cu, &shader->tb_);
+  if (c.error_) return -1;
+  main_id = emit_function(&c, cu, &shader->tb_, main_fn);
+  if (!main_id || c.error_) return -1;
 
   /* Capability + memory model. */
   spv_emit(&c.caps_, OpCapability, (uint32_t[]){CapabilityShader}, 1);
