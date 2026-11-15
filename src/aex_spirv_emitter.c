@@ -91,8 +91,8 @@
 #define OpCompositeInsert 82u
 #define OpImageSampleImplicitLod 87u
 #define OpSNegate 126u
-#define OpConvertFToS 111u
-#define OpConvertSToF 112u
+#define OpConvertFToS 110u
+#define OpConvertSToF 111u
 #define OpFNegate 127u
 #define OpIAdd 128u
 #define OpFAdd 129u
@@ -144,6 +144,7 @@
 #define ExecutionModeOriginUpperLeft 7u
 #define DecorationBlock 2u
 #define DecorationColMajor 5u
+#define DecorationArrayStride 6u
 #define DecorationMatrixStride 7u
 #define DecorationBuiltIn 11u
 #define DecorationLocation 30u
@@ -529,6 +530,7 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
           len_const = spv_const_int(c, (int32_t) final_array_size);
           arr_t = spv_id(c);
           spv_emit(&c->types_, OpTypeArray, (uint32_t[]){arr_t, elem_t, len_const}, 3);
+          spv_emit(&c->annot_, OpDecorate, (uint32_t[]){arr_t, DecorationArrayStride, 16}, 3);
           if (n < 256) {
             member_types[n] = arr_t;
             member_mat[n] = 0;
@@ -612,6 +614,44 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
           idx++;
           v = v->chain_;
           continue;
+        }
+        /* Uniform array in the standalone path: a single global of array type.
+         * Emit an OpTypeArray member and record it so frag[i] can index it. */
+        {
+          const struct sl_type *at = v->type_;
+          while (at && at->kind_ == sltk_qualifier) at = at->derived_type_;
+          if (at && at->kind_ == sltk_array && at->array_size_ > 0) {
+            uint32_t elem_t = spv_type_for(c, at->derived_type_);
+            uint32_t len_const, arr_t;
+            size_t aslots = (size_t) at->array_size_;
+            if (!elem_t) return -1;
+            len_const = spv_const_int(c, (int32_t) at->array_size_);
+            arr_t = spv_id(c);
+            spv_emit(&c->types_, OpTypeArray, (uint32_t[]){arr_t, elem_t, len_const}, 3);
+            spv_emit(&c->annot_, OpDecorate, (uint32_t[]){arr_t, DecorationArrayStride, 16}, 3);
+            if (n < 256) {
+              member_types[n] = arr_t;
+              member_mat[n] = 0;
+              member_offsets[n] = (uint32_t) (slot * 16);
+              if (c->num_uarrays_ < 16) {
+                snprintf(c->uarrays_[c->num_uarrays_].base, sizeof(c->uarrays_[0].base), "%s", v->name_);
+                c->uarrays_[c->num_uarrays_].member_index = n;
+                c->uarrays_[c->num_uarrays_].array_size = (int) at->array_size_;
+                c->uarrays_[c->num_uarrays_].elem_type = elem_t;
+                c->num_uarrays_++;
+              }
+              if (c->num_umembers_ < 256) {
+                snprintf(c->umembers_[c->num_umembers_].name, sizeof(c->umembers_[0].name), "%s", v->name_);
+                c->umembers_[c->num_umembers_].type = arr_t;
+                c->num_umembers_++;
+              }
+              n++;
+              slot += aslots;
+            }
+            idx++;
+            v = v->chain_;
+            continue;
+          }
         }
         t = spv_type_for(c, v->type_);
         if (n < 256) {
@@ -999,7 +1039,97 @@ static uint32_t gen_constructor(struct spv_fctx *f, const struct sl_expr *x) {
   int target_float = (tk == sltk_vec2 || tk == sltk_vec3 || tk == sltk_vec4 ||
                       tk == sltk_mat2 || tk == sltk_mat3 || tk == sltk_mat4);
   int target_int = (tk == sltk_ivec2 || tk == sltk_ivec3 || tk == sltk_ivec4);
-  if (ncomp == 0) return 0;
+  /* Matrix constructor: matN(col0, col1, ..., colN-1). Each argument is one
+   * column vector (GLSL). OpCompositeConstruct takes the columns directly.
+   * NanoVG builds its paint/scissor matrices this way: mat3(frag[0].xyz, ...). */
+  if (tk == sltk_mat2 || tk == sltk_mat3 || tk == sltk_mat4) {
+    int cols = (tk == sltk_mat2) ? 2 : (tk == sltk_mat3) ? 3 : 4;
+    uint32_t colv = spv_type_vec(c, spv_type_float(c), cols);
+    uint32_t mat_id;
+    int k = 0;
+    int produced = 0;
+    /* Collect `cols` columns. A vecN argument contributes as a column; a scalar
+     * argument (matN(scalar)) splats to a diagonal-style column of that scalar. */
+    uint32_t col_ids[4];
+    if (x->num_children_ == 1) {
+      /* matN(scalar): diagonal matrix, or matN(matM) copy. Handle scalar -> each
+       * column is vec(scalar,0,..) with scalar on its own diagonal component. */
+      uint32_t sc = gen_expr(f, x->children_[0]);
+      int cc;
+      if (!sc) return 0;
+      cc = expr_ncomp(f, x->children_[0]);
+      if (cc == 1) {
+        for (k = 0; k < cols; k++) {
+          uint32_t comps[4];
+          int j;
+          for (j = 0; j < cols; j++) comps[j] = (j == k) ? sc : spv_const_float(c, 0.0f);
+          col_ids[k] = spv_id(c);
+          spv_emit(&c->func_, OpCompositeConstruct,
+                   (uint32_t[]){colv, col_ids[k], comps[0], comps[1], comps[2], comps[3]}, 2 + cols);
+        }
+        produced = cols;
+      } else {
+        /* matN(matM): treat as a single-column pass-through is wrong; decline. */
+        return 0;
+      }
+    } else {
+      for (; k < (int) x->num_children_ && k < cols; k++) {
+        uint32_t v = gen_expr(f, x->children_[k]);
+        int vc;
+        if (!v) return 0;
+        vc = expr_ncomp(f, x->children_[k]);
+        if (vc != cols) {
+          /* A shorter/longer vector as a column: pad/truncate to cols. */
+          uint32_t padded = spv_id(c);
+          uint32_t comps[4];
+          int j;
+          for (j = 0; j < cols; j++) {
+            if (j < vc) {
+              uint32_t e = spv_id(c);
+              spv_emit(&c->func_, OpCompositeExtract, (uint32_t[]){spv_type_float(c), e, v, (uint32_t) j}, 4);
+              comps[j] = e;
+            } else comps[j] = spv_const_float(c, 0.0f);
+          }
+          spv_emit(&c->func_, OpCompositeConstruct,
+                   (uint32_t[]){colv, padded, comps[0], comps[1], comps[2], comps[3]}, 2 + cols);
+          col_ids[k] = padded;
+        } else col_ids[k] = v;
+        produced++;
+      }
+    }
+    if (produced < cols) return 0;
+    mat_id = spv_id(c);
+    spv_emit(&c->func_, OpCompositeConstruct,
+             (uint32_t[]){type, mat_id, col_ids[0], col_ids[1], col_ids[2], col_ids[3]}, 2 + cols);
+    return mat_id;
+  }
+  /* Scalar constructor = a cast: int(x), float(x), bool(x). type_ncomp returns 1
+   * for scalars, so test the kind, not the count. */
+  if (tk == sltk_int || tk == sltk_float || tk == sltk_bool) {
+    uint32_t v;
+    sl_type_kind_t ek;
+    if (x->num_children_ < 1) return 0;
+    v = gen_expr(f, x->children_[0]);
+    if (!v) return 0;
+    ek = expr_kind(f, x->children_[0]);
+    if (tk == sltk_int && ek == sltk_float) {
+      uint32_t cv = spv_id(c);
+      spv_emit(&c->func_, OpConvertFToS, (uint32_t[]){spv_type_int(c), cv, v}, 3);
+      return cv;
+    }
+    if (tk == sltk_float && ek == sltk_int) {
+      uint32_t cv = spv_id(c);
+      spv_emit(&c->func_, OpConvertSToF, (uint32_t[]){spv_type_float(c), cv, v}, 3);
+      return cv;
+    }
+    if (tk == sltk_bool && ek == sltk_int) {
+      uint32_t cv = spv_id(c);
+      spv_emit(&c->func_, OpINotEqual, (uint32_t[]){spv_type_bool(c), cv, v, c->c_int_0_}, 4);
+      return cv;
+    }
+    /* Already the same scalar type (or unsupported cast): pass through. */
+    return v;
+  }
   for (i = 0; i < x->num_children_ && n < 16; i++) {
     uint32_t v = gen_expr(f, x->children_[i]);
     sl_type_kind_t ek;
