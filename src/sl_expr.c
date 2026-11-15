@@ -2536,6 +2536,172 @@ static int sl_expr_alloc_register_pre_pass(struct sl_type_base *tb, struct sl_re
   return 0;
 }
 
+static int sl_expr_reads_variable(const struct sl_expr *x, const struct sl_variable *v) {
+  size_t n;
+  if (x->op_ == exop_variable) return x->variable_ == v;
+  for (n = 0; n < x->num_children_; ++n) {
+    if (sl_expr_reads_variable(x->children_[n], v)) return 1;
+  }
+  return 0;
+}
+
+static int sl_expr_assign_kind_is_retargetable(sl_reg_alloc_kind_t kind) {
+  switch (kind) {
+    case slrak_float:
+    case slrak_int:
+    case slrak_bool:
+    case slrak_vec2:
+    case slrak_vec3:
+    case slrak_vec4:
+    case slrak_bvec2:
+    case slrak_bvec3:
+    case slrak_bvec4:
+    case slrak_ivec2:
+    case slrak_ivec3:
+    case slrak_ivec4:
+    case slrak_mat2:
+    case slrak_mat3:
+    case slrak_mat4:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+static int sl_expr_assign_kind_is_component_safe(sl_reg_alloc_kind_t kind) {
+  switch (kind) {
+    case slrak_float:
+    case slrak_int:
+    case slrak_bool:
+    case slrak_vec2:
+    case slrak_vec3:
+    case slrak_vec4:
+    case slrak_bvec2:
+    case slrak_bvec3:
+    case slrak_bvec4:
+    case slrak_ivec2:
+    case slrak_ivec3:
+    case slrak_ivec4:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+static int sl_expr_self_read_is_direct(const struct sl_expr *x, const struct sl_variable *v) {
+  size_t n;
+  if (x->op_ == exop_variable) {
+    if (x->variable_ != v) return 1;
+    return (x->offset_reg_.kind_ == slrak_void) && !x->base_regs_.is_indirect_;
+  }
+  switch (x->op_) {
+    case exop_array_subscript:
+    case exop_component_selection:
+    case exop_field_selection:
+    case exop_post_inc:
+    case exop_post_dec:
+    case exop_pre_inc:
+    case exop_pre_dec:
+    case exop_function_call:
+    case exop_constructor:
+    case exop_logical_and:
+    case exop_logical_or:
+    case exop_assign:
+    case exop_mul_assign:
+    case exop_div_assign:
+    case exop_add_assign:
+    case exop_sub_assign:
+    case exop_sequence:
+    case exop_conditional:
+      return !sl_expr_reads_variable(x, v);
+    default:
+      break;
+  }
+  for (n = 0; n < x->num_children_; ++n) {
+    if (!sl_expr_self_read_is_direct(x->children_[n], v)) return 0;
+  }
+  return 1;
+}
+
+static int sl_expr_rhs_is_retargetable(const struct sl_expr *rhs) {
+  switch (rhs->op_) {
+    case exop_literal:
+    case exop_negate:
+    case exop_logical_not:
+    case exop_multiply:
+    case exop_divide:
+    case exop_add:
+    case exop_subtract:
+    case exop_lt:
+    case exop_le:
+    case exop_ge:
+    case exop_gt:
+    case exop_eq:
+    case exop_ne:
+    case exop_logical_xor:
+    case exop_constructor:
+    case exop_function_call:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+static int sl_expr_try_retarget_assignment(struct sl_reg_allocator *ract, struct sl_expr *lhs, struct sl_expr *rhs) {
+  if (lhs->op_ != exop_variable) return 0;
+  if (lhs->offset_reg_.kind_ != slrak_void) return 0;
+  if (lhs->base_regs_.is_indirect_) return 0;
+  if (!lhs->base_regs_.local_frame_) return 0;
+  if (rhs->offset_reg_.kind_ != slrak_void) return 0;
+  if (rhs->rvalue_.kind_ != slrak_void) return 0;
+  if (rhs->base_regs_.is_indirect_) return 0;
+  if (!rhs->base_regs_.local_frame_) return 0;
+  if (lhs->base_regs_.kind_ != rhs->base_regs_.kind_) return 0;
+  if (!sl_expr_assign_kind_is_retargetable(lhs->base_regs_.kind_)) return 0;
+  if (!sl_expr_rhs_is_retargetable(rhs)) return 0;
+  if (sl_expr_reads_variable(rhs, lhs->variable_)) {
+    if (rhs->op_ == exop_constructor) return 0;
+    if (!sl_expr_assign_kind_is_component_safe(lhs->base_regs_.kind_)) return 0;
+    if (!sl_expr_self_read_is_direct(rhs, lhs->variable_)) return 0;
+  }
+  if ((rhs->op_ == exop_constructor) || (rhs->op_ == exop_function_call)) {
+    size_t n;
+    for (n = 0; n < rhs->num_children_; ++n) {
+      if (sl_reg_alloc_are_equal(&rhs->base_regs_, &rhs->children_[n]->base_regs_)) return 0;
+    }
+  }
+  if (sl_reg_alloc_are_equal(&lhs->base_regs_, &rhs->base_regs_)) return 0;
+  if (!sl_reg_alloc_is_allocated(&rhs->base_regs_)) return 0;
+
+  if (sl_expr_regs_unlock(ract, rhs)) return -1;
+  if (sl_reg_alloc_clone(&rhs->base_regs_, &lhs->base_regs_)) return -1;
+  if (sl_expr_regs_lock(ract, rhs)) return -1;
+  return 1;
+}
+
+static int sl_expr_try_retarget_compound(struct sl_reg_allocator *ract, struct sl_expr *lhs, struct sl_expr *rhs_operand, struct sl_expr *result) {
+  if (lhs->op_ != exop_variable) return 0;
+  if (lhs->offset_reg_.kind_ != slrak_void) return 0;
+  if (lhs->base_regs_.is_indirect_) return 0;
+  if (!lhs->base_regs_.local_frame_) return 0;
+  if (result->offset_reg_.kind_ != slrak_void) return 0;
+  if (result->rvalue_.kind_ != slrak_void) return 0;
+  if (result->base_regs_.is_indirect_) return 0;
+  if (!result->base_regs_.local_frame_) return 0;
+  if (lhs->base_regs_.kind_ != result->base_regs_.kind_) return 0;
+  if (!sl_expr_assign_kind_is_component_safe(lhs->base_regs_.kind_)) return 0;
+  if (sl_expr_reads_variable(rhs_operand, lhs->variable_)) {
+    if (!sl_expr_self_read_is_direct(rhs_operand, lhs->variable_)) return 0;
+  }
+  if (sl_reg_alloc_are_equal(&lhs->base_regs_, &result->base_regs_)) return 0;
+  if (!sl_reg_alloc_is_allocated(&result->base_regs_)) return 0;
+
+  if (sl_expr_regs_unlock(ract, result)) return -1;
+  if (sl_reg_alloc_clone(&result->base_regs_, &lhs->base_regs_)) return -1;
+  if (sl_expr_regs_lock(ract, result)) return -1;
+  return 1;
+}
+
 static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_reg_allocator *ract, struct sl_expr *x) {
   size_t n;
   int r = 0;
@@ -2948,6 +3114,11 @@ static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_r
       r = r ? r : sl_expr_need_rvalue(tb, ract, x->children_[1]);
     }
 
+    if (!r) {
+      int retarget = sl_expr_try_retarget_assignment(ract, x->children_[0], x->children_[1]);
+      if (retarget < 0) return retarget;
+    }
+
     /* Assume the assignment is performed here during evaluation.
      * Unlock lvalue, clone the registers for the rvalue into our own expression 
      * (and don't unlock).
@@ -2997,6 +3168,11 @@ static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_r
      * binary operator logic as these are non-trivial. Having the exop_XXX_assign allocate its
      * own register helps facilitate this. */
     r = sl_expr_regs_alloc(ract, x);
+
+    if (!r) {
+      int retarget = sl_expr_try_retarget_compound(ract, x->children_[0], x->children_[1], x);
+      if (retarget < 0) return retarget;
+    }
 
     r = r ? r : sl_expr_regs_unlock(ract, x->children_[0]);
     r = r ? r : sl_expr_regs_unlock(ract, x->children_[1]);

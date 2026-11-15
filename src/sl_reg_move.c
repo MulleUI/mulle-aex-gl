@@ -43,6 +43,14 @@
 #include "sl_ir.h"
 #endif
 
+static int sl_reg_move_kind_is_leaf(sl_reg_alloc_kind_t kind) {
+  return kind != slrak_void && kind != slrak_array && kind != slrak_struct;
+}
+
+static int sl_reg_move_has_offset(const struct sl_reg_alloc *ra) {
+  return ra && ra->kind_ != slrak_void;
+}
+
 static void sl_reg_move_f_reg_to_reg(struct sl_execution *exec,
                                      uint8_t row,
                                      int dst_reg,
@@ -4452,6 +4460,43 @@ static void sl_reg_move_sc_indir_offset_to_indir_offset(struct sl_execution *exe
   }
 }
 
+static int sl_reg_move_is_noop_leaf(int from_frame, const struct sl_reg_alloc *from_ra, const struct sl_reg_alloc *from_ra_offset,
+                                    int to_frame, const struct sl_reg_alloc *to_ra, const struct sl_reg_alloc *to_ra_offset) {
+  size_t n;
+  size_t num_components;
+
+  if (from_frame != to_frame) return 0;
+  if (!from_ra || !to_ra) return 0;
+  if (from_ra->kind_ != to_ra->kind_) return 0;
+  if (!sl_reg_move_kind_is_leaf(from_ra->kind_)) return 0;
+  if (from_ra->is_indirect_ || to_ra->is_indirect_) return 0;
+  if (from_ra->local_frame_ != to_ra->local_frame_) return 0;
+  if (sl_reg_move_has_offset(from_ra_offset) || sl_reg_move_has_offset(to_ra_offset)) return 0;
+
+  switch (from_ra->kind_) {
+    case slrak_float: num_components = 1; break;
+    case slrak_vec2:  num_components = 2; break;
+    case slrak_vec3:  num_components = 3; break;
+    case slrak_vec4:  num_components = 4; break;
+    case slrak_mat2:  num_components = 4; break;
+    case slrak_mat3:  num_components = 9; break;
+    case slrak_mat4:  num_components = 16; break;
+    case slrak_int:   num_components = 1; break;
+    case slrak_ivec2: num_components = 2; break;
+    case slrak_ivec3: num_components = 3; break;
+    case slrak_ivec4: num_components = 4; break;
+    case slrak_bool:  num_components = 1; break;
+    case slrak_bvec2: num_components = 2; break;
+    case slrak_bvec3: num_components = 3; break;
+    case slrak_bvec4: num_components = 4; break;
+    default: return 0;
+  }
+  for (n = 0; n < num_components; ++n) {
+    if (from_ra->v_.regs_[n] != to_ra->v_.regs_[n]) return 0;
+  }
+  return 1;
+}
+
 void sl_reg_move_crossframe(struct sl_execution *exec,
                             uint8_t row,
                             int from_frame, struct sl_reg_alloc *from_ra, struct sl_reg_alloc *from_ra_offset,
@@ -4462,6 +4507,11 @@ void sl_reg_move_crossframe(struct sl_execution *exec,
   int scalar_to_scalar_conversion = 0;
   size_t n;
   int k;
+
+  if (sl_reg_move_is_noop_leaf(from_frame, from_ra, from_ra_offset, to_frame, to_ra, to_ra_offset)) {
+    return;
+  }
+
   switch (from_ra->kind_) {
     case slrak_array: {
       if (from_ra->kind_ != to_ra->kind_) return;
@@ -7245,6 +7295,18 @@ void sl_reg_move_crossframe_c2c(struct sl_execution *exec,
                               int array_quantity) {
   int scalar_to_scalar_conversion = 0;
   int k;
+
+  if (from_frame == to_frame &&
+      from_ra->kind_ == to_ra->kind_ &&
+      sl_reg_move_kind_is_leaf(from_ra->kind_) &&
+      !from_ra->is_indirect_ && !to_ra->is_indirect_ &&
+      from_ra->local_frame_ == to_ra->local_frame_ &&
+      !sl_reg_move_has_offset(from_ra_offset) &&
+      !sl_reg_move_has_offset(to_ra_offset) &&
+      from_ra->v_.regs_[from_component] == to_ra->v_.regs_[to_component]) {
+    return;
+  }
+
   switch (from_ra->kind_) {
     case slrak_array:
     case slrak_struct: {
