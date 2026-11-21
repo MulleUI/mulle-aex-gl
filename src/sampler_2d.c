@@ -262,7 +262,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
   if ((filter == s2d_nearest) || 
       (filter == s2d_nearest_mipmap_nearest) || 
       (filter == s2d_nearest_mipmap_linear)) {
-    int num_levels;
+    int num_levels = 1;
     struct sampler_2d_map *s2dm_levels[2] = {NULL, NULL};
     struct sampler_2d_map *s2dm;
     uint32_t tau1_fract = 0;
@@ -458,7 +458,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
   else if ((filter == s2d_linear) || 
            (filter == s2d_linear_mipmap_nearest) ||
            (filter == s2d_linear_mipmap_linear)) {
-    int num_levels;
+    int num_levels = 1;
     struct sampler_2d_map *s2dm_levels[2] = {NULL, NULL};
     struct sampler_2d_map *s2dm;
     uint32_t tau1_fract = 0;
@@ -2533,7 +2533,7 @@ int sampler_2d_set_image(struct sampler_2d *s2d, int level, enum s2d_tex_compone
   size_t num_bytes_per_src_row = num_bytes_per_src_pixel * width;
 
   blitter_blit(lvl->bitmap_, src_data, lvl->num_bytes_per_bitmap_row_, num_bytes_per_src_row, 
-               (size_t)width, (size_t)height, lvl->components_, src_datatype);
+               (size_t)width, (size_t)height, (enum blitter_components) lvl->components_, src_datatype);
 
   sampler_2d_update_completeness(s2d);
   sampler_2d_update_level_repetition_masks(s2d);

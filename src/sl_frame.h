@@ -88,11 +88,11 @@ struct sl_variable {
   /* If non-zero, this variable must not be initialized at the start of an
    * execution run. (This is used for variables that are initialized by the
    * outside, e.g. gl_Position, gl_FragColor, and attributes etc.) */
-  int is_externally_initialized_:1;
+  unsigned is_externally_initialized_:1;
 
   /* If non-zero, this is a parameter to a function, defined in the frame of the 
    * function. */
-  int is_parameter_:1;
+  unsigned is_parameter_:1;
   size_t parameter_index_;
 };
 
@@ -187,10 +187,10 @@ struct sl_function {
 
   /* Flag to indicate if this is the special testing "dump" function. This function
    * is only defined when creating an SLST_DEBUG_SHADER (AEX_GL_DEBUG_SHADER) */
-  int is_dump_fn_:1;
+  unsigned is_dump_fn_:1;
 
   /* Runtime flag to help detect recursion while analyzing the call-graph */
-  int visited_:1;
+  unsigned visited_:1;
 };
 
 void sl_frame_init(struct sl_frame *frame);

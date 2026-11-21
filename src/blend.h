@@ -25,14 +25,19 @@ extern "C" {
 #include <stdint.h>
 #endif
 
-/* Export spec for the functions below. On Windows a DLL exports nothing unless
- * each symbol is marked; MULLE__AEX__GL_BUILD is defined when compiling this
- * library (dllexport), and a consumer gets dllimport. Elsewhere it is empty. */
+/* Export spec for the functions below. Same static/dynamic rules as
+ * MULLE__CONTAINER_GLOBAL: building the library -> dllexport, consuming the
+ * DLL (MULLE__AEX__GL_INCLUDE_DYNAMIC / MULLE_INCLUDE_DYNAMIC) -> dllimport,
+ * otherwise plain extern (static or direct-source build). */
 #if defined( _WIN32) || defined( __CYGWIN__)
 # if defined( MULLE__AEX__GL_BUILD)
-#  define BLEND_DECL_SPEC __declspec( dllexport)
+#  define BLEND_DECL_SPEC extern __declspec( dllexport)
 # else
-#  define BLEND_DECL_SPEC __declspec( dllimport)
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define BLEND_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define BLEND_DECL_SPEC extern
+#  endif
 # endif
 #else
 # define BLEND_DECL_SPEC

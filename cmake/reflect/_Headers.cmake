@@ -96,6 +96,7 @@ src/sl_program.h
 src/sl_quadop_snippet_inc.h
 src/sl_reg_alloc.h
 src/sl_reg_move.h
+src/sl_reg_move_simd.h
 src/sl_senop_snippet_inc.h
 src/sl_shader.h
 src/sl_stmt.h

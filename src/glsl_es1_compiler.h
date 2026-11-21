@@ -80,15 +80,15 @@ struct glsl_es1_compiler {
    * glsl_es1_compiler as well. */
   struct sl_type_base cc_tb_;
 
-  int all_done_:1;
+  unsigned all_done_:1;
 
   /* Set by sl_shader_compile(); used for shader-specific semantic checks. */
-  int shader_is_vertex_:1;
-  int shader_is_fragment_:1;
+  unsigned shader_is_vertex_:1;
+  unsigned shader_is_fragment_:1;
 
   /* Fragment shaders have no default float precision until a precision
    * statement for a floating-point type is seen. */
-  int fragment_default_float_precision_:1;
+  unsigned fragment_default_float_precision_:1;
 
   /* The last type specifier parsed and reduced inside the grammar. This is
    * used for declarator lists to assign the type in place of their identifiers.

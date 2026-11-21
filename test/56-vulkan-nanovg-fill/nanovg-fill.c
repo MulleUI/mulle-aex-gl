@@ -101,6 +101,7 @@ static const char   *fragment_source =
    "   } else {\n"
    "      result = vec4(0,0,0,1);\n"
    "   }\n"
+   "   result *= texture2D(maskTex, vec2(0.5, 0.5)).a;\n"
    "   gl_FragColor = result;\n"
    "}\n";
 
@@ -142,8 +143,12 @@ static void   set_nanovg_uniforms( gl_es2_uint program)
 /* Draw the parity scene into the current context's framebuffer. */
 static int   draw_scene( void)
 {
-   static const float   verts[ 6] =
-      { -1.0f, -1.0f,  1.0f, -1.0f,  0.0f, 1.0f };
+   /* Two distinct triangles: the second is drawn with glDrawArrays(first=3).
+    * The backend must honor the first index; if it fetches from row 0, the GPU
+    * duplicates the first triangle and the parity diff catches it. */
+   static const float   verts[ 12] =
+      { -1.0f, -1.0f,  0.0f, -1.0f, -0.5f, 1.0f,
+         0.1f, -1.0f,  1.0f, -1.0f,  0.5f, 1.0f };
    gl_es2_uint   program, vs, fs, buffer;
 
    vs = aex_gl_es2_CreateShader( GL_ES2_VERTEX_SHADER);
@@ -171,12 +176,35 @@ static int   draw_scene( void)
    aex_gl_es2_EnableVertexAttribArray( 0);
    aex_gl_es2_VertexAttribPointer( 0, 2, GL_ES2_FLOAT, GL_ES2_FALSE, 0, NULL);
 
+   /* Live mask sampler: this makes a sampler2D part of the uniform table. The
+    * packer must skip it (it is a texture binding, not a block member); if it
+    * bails out, the whole frag[] block becomes zero and the GPU image is empty. */
+   {
+      static const unsigned char   white[ 4] = { 255, 255, 255, 255 };
+      gl_es2_uint   mask_tex;
+      gl_es2_int    mask_loc;
+
+      aex_gl_es2_GenTextures( 1, &mask_tex);
+      aex_gl_es2_ActiveTexture( GL_ES2_TEXTURE0 + 1);
+      aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, mask_tex);
+      aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA, 1, 1, 0,
+                             GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, white);
+      aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_MIN_FILTER, GL_ES2_NEAREST);
+      aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_MAG_FILTER, GL_ES2_NEAREST);
+      aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_WRAP_S, GL_ES2_CLAMP_TO_EDGE);
+      aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D, GL_ES2_TEXTURE_WRAP_T, GL_ES2_CLAMP_TO_EDGE);
+      mask_loc = aex_gl_es2_GetUniformLocation( program, "maskTex");
+      aex_gl_es2_Uniform1i( mask_loc, 1);
+      aex_gl_es2_ActiveTexture( GL_ES2_TEXTURE0);
+   }
+
    aex_gl_es2_Viewport( 0, 0, W, H);
    aex_gl_es2_Disable( GL_ES2_BLEND);
    aex_gl_es2_ClearColor( 0.0f, 0.0f, 0.0f, 1.0f);
    aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT | GL_ES2_DEPTH_BUFFER_BIT | GL_ES2_STENCIL_BUFFER_BIT);
 
    aex_gl_es2_DrawArrays( GL_ES2_TRIANGLES, 0, 3);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLES, 3, 3);
    return( 0);
 }
 

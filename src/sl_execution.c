@@ -4149,7 +4149,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                * the offset value to form the new offset, then be done. We don't need to do anything on the lvalue
                * itself as the register allocator has ensured it is the correct field subset. */
               if (eps[epi].v_.expr_->children_[0]->offset_reg_.kind_  != slrak_void) {
-                if (&eps[epi].v_.expr_->children_[1]->offset_reg_.kind_ != slrak_void) {
+                if (eps[epi].v_.expr_->children_[1]->offset_reg_.kind_ != slrak_void) {
                   sl_exec_offset_load(exec, eps[epi].revisit_chain_, 
                                       &eps[epi].v_.expr_->children_[1]->rvalue_,
                                       &eps[epi].v_.expr_->children_[1]->base_regs_,

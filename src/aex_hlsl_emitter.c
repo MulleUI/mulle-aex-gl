@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
 #include <math.h>
 
 #include "source_gen.h"
@@ -71,7 +72,7 @@ static const char *hlsl_builtin_name(const char *glsl) {
     "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan",
     "pow", "exp", "log", "exp2", "log2", "sqrt", "inversesqrt",
     "abs", "sign", "floor", "ceil", "fract",
-    "min", "max", "clamp", "mix", "step", "smoothstep",
+    "min", "max", "clamp", "step", "smoothstep",
     "length", "distance", "dot", "cross", "normalize",
     "reflect", "refract", "faceforward",
     "matrixCompMult",
@@ -83,6 +84,7 @@ static const char *hlsl_builtin_name(const char *glsl) {
      * map to fmod. There is no exact single HLSL intrinsic; we emit the formula
      * at the call site (see emit_function_call), so mod is handled there, not
      * here. Listing it here as NULL marker is not needed. */
+    { "mix", "lerp" },
     { "dFdx", "ddx" },
     { "dFdy", "ddy" },
     { "fwidth", "fwidth" },
@@ -155,10 +157,43 @@ static int type_kind_is_matrix(sl_type_kind_t k) {
   return k == sltk_mat2 || k == sltk_mat3 || k == sltk_mat4;
 }
 
+static const struct sl_type *type_strip(const struct sl_type *t) {
+  while (t && (t->kind_ == sltk_qualifier || t->kind_ == sltk_array)) {
+    t = t->derived_type_;
+  }
+  return t;
+}
+
+static int type_kind_is_scalar(sl_type_kind_t k) {
+  return k == sltk_float || k == sltk_int || k == sltk_bool;
+}
+
+static int type_vector_components(const struct sl_type *t) {
+  while (t && (t->kind_ == sltk_qualifier || t->kind_ == sltk_array)) {
+    t = t->derived_type_;
+  }
+  if (!t) return 0;
+  switch (t->kind_) {
+    case sltk_vec2: case sltk_bvec2: case sltk_ivec2: return 2;
+    case sltk_vec3: case sltk_bvec3: case sltk_ivec3: return 3;
+    case sltk_vec4: case sltk_bvec4: case sltk_ivec4: return 4;
+    default: return 0;
+  }
+}
+
 static int type_kind_is_vector(sl_type_kind_t k) {
   return (k >= sltk_vec2 && k <= sltk_vec4) ||
          (k >= sltk_bvec2 && k <= sltk_bvec4) ||
          (k >= sltk_ivec2 && k <= sltk_ivec4);
+}
+
+static int type_kind_vector_components(sl_type_kind_t k) {
+  switch (k) {
+    case sltk_vec2: case sltk_bvec2: case sltk_ivec2: return 2;
+    case sltk_vec3: case sltk_bvec3: case sltk_ivec3: return 3;
+    case sltk_vec4: case sltk_bvec4: case sltk_ivec4: return 4;
+    default: return 0;
+  }
 }
 
 /* Resolve the (unqualified, unarrayed) kind of an expression's type, or
@@ -405,10 +440,42 @@ static void emit_expr(struct source_gen *sg, struct sl_type_base *tb, const stru
       emit_function_call(sg, tb, x);
       break;
     case exop_constructor: {
-      /* Type(args...) - HLSL constructors have the same spelling. */
-      sg_printf(sg, "%s(", hlsl_type_name(x->constructor_type_));
-      emit_expr_list(sg, tb, (const struct sl_expr *const *)x->children_, x->num_children_);
-      sg_printf(sg, ")");
+      /* Type(args...) - HLSL constructors have the same spelling, except that
+       * GLSL broadcasts a single scalar to every component while HLSL requires
+       * one initializer per component. A scalar swizzle preserves the single
+       * evaluation and gives HLSL the vector shape it expects. */
+      int components = type_vector_components(x->constructor_type_);
+      int matrix_from_vectors = 0;
+      if (type_kind_is_matrix(type_strip(x->constructor_type_)->kind_) &&
+          x->num_children_ >= 2) {
+        int dim = (type_strip(x->constructor_type_)->kind_ == sltk_mat2) ? 2 :
+                  (type_strip(x->constructor_type_)->kind_ == sltk_mat3) ? 3 : 4;
+        size_t i;
+        matrix_from_vectors = 1;
+        for (i = 0; i < x->num_children_; i++) {
+          if (type_kind_vector_components(expr_type_kind(tb, x->children_[i])) != dim) {
+            matrix_from_vectors = 0;
+            break;
+          }
+        }
+      }
+      if (matrix_from_vectors) {
+        /* GLSL matN(v0, v1, ...) initializes columns; HLSL initializes rows.
+         * Transpose the constructor result so the logical matrix matches. */
+        sg_printf(sg, "transpose(%s(", hlsl_type_name(x->constructor_type_));
+        emit_expr_list(sg, tb, (const struct sl_expr *const *)x->children_, x->num_children_);
+        sg_printf(sg, "))");
+      } else if (components > 1 && x->num_children_ == 1 &&
+          type_kind_is_scalar(expr_type_kind(tb, x->children_[0]))) {
+        static const char *swizzles[] = { "", ".x", ".xx", ".xxx", ".xxxx" };
+        sg_printf(sg, "((");
+        emit_expr(sg, tb, x->children_[0]);
+        sg_printf(sg, ")%s)", swizzles[components]);
+      } else {
+        sg_printf(sg, "%s(", hlsl_type_name(x->constructor_type_));
+        emit_expr_list(sg, tb, (const struct sl_expr *const *)x->children_, x->num_children_);
+        sg_printf(sg, ")");
+      }
       break;
     }
     case exop_conditional:
@@ -683,6 +750,118 @@ static void emit_global_var(struct source_gen *sg, struct sl_type_base *tb, stru
   sg_printf(sg, "static %s %s;\n", hlsl_type_name(v->type_), v->name_);
 }
 
+/* The AST hoists every local into one function frame, so two locals with the same
+ * source name from different GLSL scopes would be declared twice in HLSL. Rename
+ * the later ones for the duration of emission; every reference goes through the
+ * sl_variable pointer, so assignments follow the new name. Locals that shadow a
+ * parameter or global are renamed too, which keeps the global's references valid
+ * at function scope. */
+struct local_rename {
+  struct sl_variable *v_;
+  char *old_name_;
+  char *new_name_;
+  struct local_rename *next_;
+};
+
+struct used_name {
+  const char *name_;
+  struct used_name *next_;
+};
+
+static int name_is_used(struct used_name *u, const char *name) {
+  for (; u; u = u->next_) if (!strcmp(u->name_, name)) return 1;
+  return 0;
+}
+
+static int remember_name(struct used_name **u, const char *name) {
+  struct used_name *n = (struct used_name *) malloc(sizeof(*n));
+  if (!n) return -1;
+  n->name_ = name;
+  n->next_ = *u;
+  *u = n;
+  return 0;
+}
+
+static char *make_unique_name(const char *name, struct used_name *used) {
+  size_t n = strlen(name), suffix;
+  for (suffix = 2;; suffix++) {
+    char suffix_buf[32];
+    size_t slen;
+    char *candidate;
+
+    snprintf(suffix_buf, sizeof(suffix_buf), "_%lu", (unsigned long) suffix);
+    slen = strlen(suffix_buf);
+    candidate = (char *) malloc(n + slen + 1);
+    if (!candidate) return NULL;
+    memcpy(candidate, name, n);
+    memcpy(candidate + n, suffix_buf, slen + 1);
+    if (!name_is_used(used, candidate)) return candidate;
+    free(candidate);
+  }
+}
+
+static struct local_rename *rename_locals(struct sl_function *f,
+                                          struct sl_compilation_unit *cu) {
+  struct used_name *used = NULL;
+  struct local_rename *head = NULL;
+  struct sl_variable *v, *first;
+  size_t i;
+
+  if (cu && cu->global_frame_.variables_) {
+    first = cu->global_frame_.variables_;
+    v = first;
+    do {
+      v = v->chain_;
+      if (v->name_) remember_name(&used, v->name_);
+    } while (v != first);
+  }
+  for (i = 0; i < f->num_parameters_; i++) {
+    if (f->parameters_[i].name_) remember_name(&used, f->parameters_[i].name_);
+  }
+  if (f->frame_.variables_) {
+    first = f->frame_.variables_;
+    v = first;
+    do {
+      struct local_rename *r;
+      char *unique;
+
+      v = v->chain_;
+      if (v->is_parameter_ || !v->name_) continue;
+      if (!name_is_used(used, v->name_)) {
+        remember_name(&used, v->name_);
+        continue;
+      }
+      unique = make_unique_name(v->name_, used);
+      if (!unique) continue;
+      r = (struct local_rename *) malloc(sizeof(*r));
+      if (!r) { free(unique); continue; }
+      r->v_ = v;
+      r->old_name_ = v->name_;
+      r->new_name_ = unique;
+      r->next_ = head;
+      head = r;
+      v->name_ = unique;
+      remember_name(&used, unique);
+    } while (v != first);
+  }
+  while (used) {
+    struct used_name *next = used->next_;
+    free(used);
+    used = next;
+  }
+  return head;
+}
+
+static void restore_locals(struct local_rename *r) {
+  while (r) {
+    struct local_rename *next = r->next_;
+    r->v_->name_ = r->old_name_;
+    free(r->new_name_);
+    free(r);
+    r = next;
+  }
+}
+
 /* Emit a function (non-main) from its AST body. */
 /* Emit the declarations of a function's local variables (everything in its frame
  * that is not a parameter). The GLSL AST lowers "vec4 c = expr;" to an assignment
@@ -715,8 +894,11 @@ static void emit_function_body(struct source_gen *sg, struct sl_type_base *tb, s
   sg_printf(sg, "}\n");
 }
 
-static void emit_function(struct source_gen *sg, struct sl_type_base *tb, struct sl_function *f) {
+static void emit_function(struct source_gen *sg, struct sl_type_base *tb,
+                          struct sl_compilation_unit *cu, struct sl_function *f) {
+  struct local_rename *renames;
   size_t i;
+
   sg_printf(sg, "%s %s(", hlsl_type_name(f->return_type_), f->name_ ? f->name_ : "fn");
   for (i = 0; i < f->num_parameters_; i++) {
     struct sl_parameter *p = &f->parameters_[i];
@@ -724,7 +906,9 @@ static void emit_function(struct source_gen *sg, struct sl_type_base *tb, struct
     sg_printf(sg, "%s %s", hlsl_type_name(p->type_), p->name_ ? p->name_ : "_p");
   }
   sg_printf(sg, ") ");
+  renames = rename_locals(f, cu);
   emit_function_body(sg, tb, f);
+  restore_locals(renames);
 }
 
 static int is_varying(struct sl_variable *v) {
@@ -776,6 +960,7 @@ static void emit_main(struct source_gen *sg, struct sl_type_base *tb,
                       struct sl_compilation_unit *cu, struct sl_function *main_fn,
                       aex_hlsl_stage_t stage) {
   struct sl_variable *v;
+  struct local_rename *renames;
   int nattr = 0;
   int first = 1;
 
@@ -812,6 +997,7 @@ static void emit_main(struct source_gen *sg, struct sl_type_base *tb,
   }
 
   sg_printf(sg, "{\n");
+  renames = rename_locals(main_fn, cu);
   emit_local_decls(sg, main_fn);
 
   /* Fragment: bring the incoming varyings into the varying globals. */
@@ -857,6 +1043,7 @@ static void emit_main(struct source_gen *sg, struct sl_type_base *tb,
   } else {
     sg_printf(sg, "return gl_FragColor;\n");
   }
+  restore_locals(renames);
   sg_printf(sg, "}\n");
 }
 
@@ -1211,7 +1398,7 @@ static int emit_shader_impl(struct source_gen *sg,
               if (!fo->is_dump_fn_ &&
                   !(fo->name_ && !strcmp(fo->name_, "main")) &&
                   fo->body_) {
-                emit_function(sg, &shader->tb_, fo);
+                emit_function(sg, &shader->tb_, cu, fo);
               }
               fo = fo->overload_chain_;
             } while (fo && fo != s->v_.function_);

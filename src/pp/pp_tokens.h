@@ -283,7 +283,7 @@ struct pptk {
       /* String literals are not represented as expr_ dsp_ values because they may still be subject to string
        * concatenation (in which case you don't want to have reserved the final object space data.)
        * Conversion into expr occurs in c_parser.cbrt */
-      int wide_:1;      /* ... if non-zero, this is a wide string, otherwise a char string */
+      unsigned wide_:1;      /* ... if non-zero, this is a wide string, otherwise a char string */
       void *data_;      /* pointer to string data, can be either 16 bit or 8 bit data string, blob */
       size_t length_;   /* length of string data in characters (16 or 8 bit); excluding the null terminator that ends it. */
     } string_;

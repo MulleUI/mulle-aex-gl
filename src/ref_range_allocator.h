@@ -26,7 +26,7 @@ extern "C" {
 #endif
 
 struct ref_range {
-  int pos_is_red_:1, sz_is_red_:1;
+  unsigned pos_is_red_:1, sz_is_red_:1;
   struct ref_range *pos_parent_, *pos_left_, *pos_right_, *pos_next_, *pos_prev_;
   struct ref_range *sz_parent_, *sz_left_, *sz_right_, *sz_next_, *sz_prev_;
 

@@ -32,13 +32,15 @@
 
 #ifndef MULLE__AEX__GL_GLOBAL
 # ifdef MULLE__AEX__GL_BUILD
-#  define MULLE__AEX__GL_GLOBAL    MULLE_C_GLOBAL
+#  define MULLE__AEX__GL_GLOBAL        MULLE_C_GLOBAL
+#  define MULLE__AEX__GL_GLOBAL_VAR    MULLE_C_GLOBAL_VAR
 # else
 #  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
-#   define MULLE__AEX__GL_GLOBAL   MULLE_C_GLOBAL
+#   define MULLE__AEX__GL_GLOBAL       MULLE_C_EXTERN_GLOBAL
 #  else
-#   define MULLE__AEX__GL_GLOBAL   extern
+#   define MULLE__AEX__GL_GLOBAL       extern
 #  endif
+#  define MULLE__AEX__GL_GLOBAL_VAR
 # endif
 #endif
 

@@ -77,13 +77,13 @@ struct sampler_2d {
    * in mipmaps_[0] and it should be valid (positive dimensions, and have
    * bitmap_ specified.)
    * See 3.7.10 Texture Completeness. */
-  int is_complete_:1;
+  unsigned is_complete_:1;
 
   /* Indicates if the dimensions of level 0 (and by extension any other if
    * the texture is complete), if the dimensions of level 0 are a power of
    * 2. Need not be the same power (e.g. if width is 128 and height is 64,
    * this will be true.) */
-  int is_power_of_two_:1;
+  unsigned is_power_of_two_:1;
 
   /* Maximum number of mipmap levels available. This allows you to clamp
    * the number of mipmap levels while still mipmapping. Default is 1000,
@@ -93,6 +93,13 @@ struct sampler_2d {
 
   int num_maps_;
   struct sampler_2d_map *mipmaps_;
+
+  /* Bumped whenever the pixel content of any mipmap level changes in place
+   * (TexImage2D, TexSubImage2D, generate_mipmaps, ...). GPU backends that
+   * cache an uploaded copy of the texture key their cache on this value so a
+   * sub-image update (e.g. the NanoVG font atlas growing a glyph) re-uploads
+   * instead of silently sampling stale pixels. */
+  uint32_t content_revision_;
 
   /* list of all samplers part of the current evaluation, each sampler
    * contains the set of rows it is currently being evaluated by. */

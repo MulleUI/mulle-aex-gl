@@ -84,7 +84,7 @@ struct sl_shader {
 
   /* GL specific bits */
   uint32_t gl_shader_object_name_;
-  int gl_last_compile_status_:1;
+  unsigned gl_last_compile_status_:1;
 
   /* Info log for shader compilation */
   struct sl_info_log gl_info_log_;

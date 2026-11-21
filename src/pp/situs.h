@@ -43,12 +43,12 @@ struct situs_span {
   /* If non-zero, this is a substitution, num_bytes_ indicates the size of text the
    * original span of text has been substituted by. If false, num_bytes_ is always
    * equal to end_ - start_. */
-  int is_substitution_ : 1;
+  unsigned is_substitution_ :1;
 
   /* For a substitution, the range being substituted may consist of multiple spans
    * that are not adjacent. When that is the case, the first has a non-zero num_bytes_,
    * and the successive spans have num_bytes_ to 0 with is_aux_ non-zero. */
-  int is_aux_ : 1;
+  unsigned is_aux_ :1;
 
   /* Number of bytes of text that this situs_span describes. */
   size_t num_bytes_;

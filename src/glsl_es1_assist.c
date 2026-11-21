@@ -285,7 +285,7 @@ struct sl_expr *glsl_es1_field_or_swizzle_selection(struct diags *dx, struct sl_
 
     size_t n;
     int name_set = 0;
-    char component_selection[4] = {0};
+    uint8_t component_selection[4] = {0};
     /* While vec4 is the largest type we support, we want to initialize the entire swizzle
      * field in sl_expr. */
     struct sl_component_selection swizzle_table[16] = { 0 };

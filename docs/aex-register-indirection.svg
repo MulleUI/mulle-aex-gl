@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="720" viewBox="0 0 1100 720" font-family="Helvetica, Arial, sans-serif">
+  <title>AEX register indirection: dense rows, data-dependent columns</title>
+  <desc>Direct register copies use one contiguous column and vectorize; indirect array or component copies select a different register column for every row.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#333"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b42318"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1100" height="720" fill="#fbfbfb"/>
+
+  <text x="24" y="34" font-size="19" font-weight="bold" fill="#222">Register indirection: dense rows, data-dependent columns</text>
+  <text x="24" y="58" font-size="12" fill="#555">The active-row chain can be dense and contiguous, but GLSL array or dynamic-component indexing selects a different register column per row.</text>
+
+  <rect x="28" y="82" width="512" height="286" rx="8" fill="#ffffff" stroke="#d8dee8"/>
+  <text x="48" y="110" font-size="14" font-weight="bold" fill="#1c2b45">Direct register copy</text>
+  <text x="48" y="130" font-size="11" fill="#667085">one loop-invariant base pointer · rows are contiguous</text>
+
+  <text x="50" y="166" font-size="10" fill="#667085">row</text>
+  <text x="94" y="166" font-size="10" fill="#667085">0</text>
+  <text x="134" y="166" font-size="10" fill="#667085">1</text>
+  <text x="174" y="166" font-size="10" fill="#667085">2</text>
+  <text x="214" y="166" font-size="10" fill="#667085">3</text>
+  <text x="254" y="166" font-size="10" fill="#667085">4</text>
+  <text x="294" y="166" font-size="10" fill="#667085">5</text>
+  <text x="334" y="166" font-size="10" fill="#667085">6</text>
+  <text x="374" y="166" font-size="10" fill="#667085">7</text>
+
+  <text x="50" y="201" font-size="10" fill="#4a6fa5">src</text>
+  <g stroke="#9db7d9" stroke-width="1">
+    <rect x="88" y="184" width="40" height="28" fill="#e4eefc"/>
+    <rect x="128" y="184" width="40" height="28" fill="#dce8f8"/>
+    <rect x="168" y="184" width="40" height="28" fill="#e4eefc"/>
+    <rect x="208" y="184" width="40" height="28" fill="#dce8f8"/>
+    <rect x="248" y="184" width="40" height="28" fill="#e4eefc"/>
+    <rect x="288" y="184" width="40" height="28" fill="#dce8f8"/>
+    <rect x="328" y="184" width="40" height="28" fill="#e4eefc"/>
+    <rect x="368" y="184" width="40" height="28" fill="#dce8f8"/>
+  </g>
+  <g font-size="10" fill="#1c2b45" text-anchor="middle">
+    <text x="108" y="203">f0</text>
+    <text x="148" y="203">f1</text>
+    <text x="188" y="203">f2</text>
+    <text x="228" y="203">f3</text>
+    <text x="268" y="203">f4</text>
+    <text x="308" y="203">f5</text>
+    <text x="348" y="203">f6</text>
+    <text x="388" y="203">f7</text>
+  </g>
+
+  <text x="50" y="265" font-size="10" fill="#2e7d52">dst</text>
+  <g stroke="#9ac7ae" stroke-width="1">
+    <rect x="88" y="248" width="40" height="28" fill="#e8f5ee"/>
+    <rect x="128" y="248" width="40" height="28" fill="#dff1e6"/>
+    <rect x="168" y="248" width="40" height="28" fill="#e8f5ee"/>
+    <rect x="208" y="248" width="40" height="28" fill="#dff1e6"/>
+    <rect x="248" y="248" width="40" height="28" fill="#e8f5ee"/>
+    <rect x="288" y="248" width="40" height="28" fill="#dff1e6"/>
+    <rect x="328" y="248" width="40" height="28" fill="#e8f5ee"/>
+    <rect x="368" y="248" width="40" height="28" fill="#dff1e6"/>
+  </g>
+  <g font-size="10" fill="#123322" text-anchor="middle">
+    <text x="108" y="267">g0</text>
+    <text x="148" y="267">g1</text>
+    <text x="188" y="267">g2</text>
+    <text x="228" y="267">g3</text>
+    <text x="268" y="267">g4</text>
+    <text x="308" y="267">g5</text>
+    <text x="348" y="267">g6</text>
+    <text x="388" y="267">g7</text>
+  </g>
+
+  <path d="M 428 198 L 468 198 L 468 262 L 428 262" fill="none" stroke="#2e7d52" stroke-width="1.4"/>
+  <path d="M 448 230 L 472 230" stroke="#2e7d52" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <rect x="492" y="180" width="28" height="120" rx="4" fill="#e8f5ee" stroke="#2e7d52"/>
+  <text x="506" y="225" font-size="10" font-weight="bold" fill="#123322" text-anchor="middle" transform="rotate(-90 506 225)">8 rows</text>
+
+  <rect x="48" y="300" width="456" height="44" rx="5" fill="#f6f9f7" stroke="#c6dccd"/>
+  <text x="62" y="318" font-size="10" fill="#344054">src = bank[40];  dst = bank[52];</text>
+  <text x="62" y="334" font-size="10" fill="#2e7d52" font-weight="bold">one AVX2 load/store over contiguous rows</text>
+
+  <rect x="560" y="82" width="512" height="286" rx="8" fill="#ffffff" stroke="#d8dee8"/>
+  <text x="580" y="110" font-size="14" font-weight="bold" fill="#1c2b45">Indirect register copy</text>
+  <text x="580" y="130" font-size="11" fill="#667085">array or dynamic component: column chosen per row</text>
+
+  <text x="594" y="148" font-size="10" fill="#667085">row</text>
+  <text x="650" y="148" font-size="10" fill="#667085">index</text>
+  <g font-size="10" fill="#667085" text-anchor="middle">
+    <text x="714" y="148">reg 40</text>
+    <text x="764" y="148">reg 41</text>
+    <text x="814" y="148">reg 42</text>
+    <text x="864" y="148">reg 43</text>
+  </g>
+
+  <g font-size="10" fill="#667085" text-anchor="end">
+    <text x="616" y="168">r0</text>
+    <text x="616" y="190">r1</text>
+    <text x="616" y="212">r2</text>
+    <text x="616" y="234">r3</text>
+    <text x="616" y="256">r4</text>
+    <text x="616" y="278">r5</text>
+    <text x="616" y="300">r6</text>
+    <text x="616" y="322">r7</text>
+  </g>
+
+  <g font-size="10" text-anchor="middle">
+    <rect x="628" y="154" width="40" height="18" rx="3" fill="#e4eefc" stroke="#9db7d9"/>
+    <text x="648" y="167" fill="#1c2b45">0</text>
+    <rect x="628" y="176" width="40" height="18" rx="3" fill="#fff4e5" stroke="#e0a35a"/>
+    <text x="648" y="189" fill="#7a3e00">2</text>
+    <rect x="628" y="198" width="40" height="18" rx="3" fill="#efe9f8" stroke="#b9a5d9"/>
+    <text x="648" y="211" fill="#3d2a5c">1</text>
+    <rect x="628" y="220" width="40" height="18" rx="3" fill="#fef3f2" stroke="#e3a7a1"/>
+    <text x="648" y="233" fill="#7a271a">3</text>
+    <rect x="628" y="242" width="40" height="18" rx="3" fill="#e4eefc" stroke="#9db7d9"/>
+    <text x="648" y="255" fill="#1c2b45">0</text>
+    <rect x="628" y="264" width="40" height="18" rx="3" fill="#fff4e5" stroke="#e0a35a"/>
+    <text x="648" y="277" fill="#7a3e00">2</text>
+    <rect x="628" y="286" width="40" height="18" rx="3" fill="#efe9f8" stroke="#b9a5d9"/>
+    <text x="648" y="299" fill="#3d2a5c">1</text>
+    <rect x="628" y="308" width="40" height="18" rx="3" fill="#fef3f2" stroke="#e3a7a1"/>
+    <text x="648" y="321" fill="#7a271a">3</text>
+  </g>
+
+  <g stroke="#d8dee8" stroke-width="1">
+    <rect x="692" y="154" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="154" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="154" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="154" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="176" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="176" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="176" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="176" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="198" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="198" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="198" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="198" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="220" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="220" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="220" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="220" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="242" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="242" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="242" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="242" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="264" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="264" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="264" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="264" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="286" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="286" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="286" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="286" width="44" height="16" fill="#ffffff"/>
+    <rect x="692" y="308" width="44" height="16" fill="#ffffff"/>
+    <rect x="742" y="308" width="44" height="16" fill="#ffffff"/>
+    <rect x="792" y="308" width="44" height="16" fill="#ffffff"/>
+    <rect x="842" y="308" width="44" height="16" fill="#ffffff"/>
+  </g>
+
+  <g stroke="#4a6fa5" stroke-width="1.5">
+    <rect x="692" y="154" width="44" height="16" fill="#e4eefc"/>
+    <rect x="792" y="176" width="44" height="16" fill="#fff4e5"/>
+    <rect x="742" y="198" width="44" height="16" fill="#efe9f8"/>
+    <rect x="842" y="220" width="44" height="16" fill="#fef3f2"/>
+    <rect x="692" y="242" width="44" height="16" fill="#e4eefc"/>
+    <rect x="792" y="264" width="44" height="16" fill="#fff4e5"/>
+    <rect x="742" y="286" width="44" height="16" fill="#efe9f8"/>
+    <rect x="842" y="308" width="44" height="16" fill="#fef3f2"/>
+  </g>
+
+  <text x="580" y="338" font-size="10" fill="#344054">bank[40 + index[row]] + row</text>
+  <text x="580" y="354" font-size="10" fill="#b42318" font-weight="bold">one lookup per row; no contiguous source or destination</text>
+
+  <rect x="28" y="390" width="1044" height="300" rx="8" fill="#ffffff" stroke="#d8dee8"/>
+  <text x="48" y="418" font-size="14" font-weight="bold" fill="#1c2b45">Why this stops SIMD at the bank lookup</text>
+  <text x="48" y="438" font-size="11" fill="#667085">The rows are consecutive. The column pointers are not.</text>
+
+  <rect x="48" y="456" width="300" height="170" rx="6" fill="#f6f9f7" stroke="#c6dccd"/>
+  <text x="66" y="482" font-size="12" font-weight="bold" fill="#123322">Direct column</text>
+  <g stroke="#9ac7ae" stroke-width="1">
+    <rect x="68" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="94" y="496" width="24" height="24" fill="#dff1e6"/>
+    <rect x="120" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="146" y="496" width="24" height="24" fill="#dff1e6"/>
+    <rect x="172" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="198" y="496" width="24" height="24" fill="#dff1e6"/>
+    <rect x="224" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="250" y="496" width="24" height="24" fill="#dff1e6"/>
+  </g>
+  <path d="M 280 508 L 306 508" stroke="#2e7d52" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <rect x="314" y="494" width="22" height="28" rx="3" fill="#e8f5ee" stroke="#2e7d52"/>
+  <text x="325" y="512" font-size="9" fill="#123322" text-anchor="middle">8×</text>
+  <text x="66" y="548" font-size="10" fill="#123322">AVX2 load + store</text>
+  <text x="66" y="564" font-size="10" fill="#667085">contiguous 32 B / 64 B</text>
+  <text x="66" y="592" font-size="10" fill="#2e7d52" font-weight="bold">vectorizes</text>
+  <text x="66" y="610" font-size="10" fill="#667085">best case</text>
+
+  <rect x="390" y="456" width="300" height="170" rx="6" fill="#fffaf3" stroke="#e0a35a"/>
+  <text x="408" y="482" font-size="12" font-weight="bold" fill="#7a3e00">Indirect column</text>
+  <g stroke="#e0a35a" stroke-width="1">
+    <rect x="410" y="498" width="18" height="18" fill="#fff4e5"/>
+    <rect x="452" y="492" width="18" height="18" fill="#fff4e5"/>
+    <rect x="428" y="510" width="18" height="18" fill="#fff4e5"/>
+    <rect x="476" y="504" width="18" height="18" fill="#fff4e5"/>
+    <rect x="410" y="528" width="18" height="18" fill="#fff4e5"/>
+    <rect x="452" y="522" width="18" height="18" fill="#fff4e5"/>
+    <rect x="428" y="540" width="18" height="18" fill="#fff4e5"/>
+    <rect x="476" y="534" width="18" height="18" fill="#fff4e5"/>
+  </g>
+  <g stroke="#b42318" stroke-width="1">
+    <path d="M 422 507 L 448 501"/>
+    <path d="M 440 519 L 472 513"/>
+    <path d="M 422 537 L 448 531"/>
+    <path d="M 440 549 L 472 543"/>
+  </g>
+  <rect x="522" y="496" width="40" height="28" rx="3" fill="#fff4e5" stroke="#b42318"/>
+  <text x="542" y="514" font-size="9" fill="#7a271a" text-anchor="middle">gather</text>
+  <text x="408" y="566" font-size="10" fill="#7a271a">AVX2 gather: yes</text>
+  <text x="408" y="582" font-size="10" fill="#b42318" font-weight="bold">AVX2 scatter: no</text>
+  <text x="408" y="606" font-size="10" fill="#667085">store side stays per lane</text>
+
+  <rect x="732" y="456" width="300" height="170" rx="6" fill="#f6f9f7" stroke="#c6dccd"/>
+  <text x="750" y="482" font-size="12" font-weight="bold" fill="#123322">Uniform index</text>
+  <g font-size="10" fill="#2e7d52" text-anchor="middle">
+    <rect x="752" y="494" width="26" height="20" rx="3" fill="#e8f5ee" stroke="#2e7d52"/>
+    <text x="765" y="508">k</text>
+    <rect x="752" y="520" width="26" height="20" rx="3" fill="#e8f5ee" stroke="#2e7d52"/>
+    <text x="765" y="534">k</text>
+    <rect x="752" y="546" width="26" height="20" rx="3" fill="#e8f5ee" stroke="#2e7d52"/>
+    <text x="765" y="560">k</text>
+  </g>
+  <path d="M 784 532 L 810 532" stroke="#2e7d52" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <g stroke="#9ac7ae" stroke-width="1">
+    <rect x="820" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="846" y="496" width="24" height="24" fill="#dff1e6"/>
+    <rect x="872" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="898" y="496" width="24" height="24" fill="#dff1e6"/>
+    <rect x="924" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="950" y="496" width="24" height="24" fill="#dff1e6"/>
+    <rect x="976" y="496" width="24" height="24" fill="#e8f5ee"/>
+    <rect x="1002" y="496" width="24" height="24" fill="#dff1e6"/>
+  </g>
+  <text x="750" y="588" font-size="10" fill="#2e7d52" font-weight="bold">hoist + contiguous SIMD</text>
+  <text x="750" y="606" font-size="10" fill="#667085">the cheap fast path</text>
+
+  <text x="48" y="660" font-size="11" fill="#344054">Uniform indices/offsets in a dense chain are the cheap win. Varying indices stay scalar, or need an explicit gather/scatter design.</text>
+  <text x="48" y="678" font-size="11" fill="#667085">Row virtualization/remapping is a different problem; it was removed. This is per-row register-column selection, which GLSL arrays still require.</text>
+</svg>

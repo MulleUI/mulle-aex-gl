@@ -79,3 +79,8 @@ demo/snapshots/
 
 # SPIR-V test output
 test*/**/*.spv
+BUGREPORT-*.md
+FEATURE-*.md
+ANALYSIS-APITRACE-SUPPORT.md
+MATCHPLAN-AEXGL-SIMD.md
+research/

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="470" viewBox="0 0 940 470" font-family="Helvetica, Arial, sans-serif">
+  <title>How vertices are grouped into triangles that share corners</title>
+  <defs>
+    <marker id="ag2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#333"/>
+    </marker>
+    <radialGradient id="fillA" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#ff9b9b"/><stop offset="100%" stop-color="#e05555"/>
+    </radialGradient>
+    <radialGradient id="fillB" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#9bffb0"/><stop offset="100%" stop-color="#37b45a"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="940" height="470" fill="#fbfbfb"/>
+  <text x="20" y="26" font-size="15" font-weight="bold" fill="#222">Grouping corners into triangles that share vertices</text>
+  <text x="20" y="44" font-size="11.5" fill="#555">One vertex list in, several connected triangles out. A shared corner is transformed once and reused.</text>
+
+  <!-- ============ LEFT: the vertex list ============ -->
+  <g>
+    <text x="30" y="80" font-size="13" font-weight="bold" fill="#1c2b45">1. Vertex list (what the vertex shader produced)</text>
+    <text x="30" y="97" font-size="11" fill="#666">each entry = one corner: a position and its colour (a varying)</text>
+
+    <rect x="30" y="110" width="250" height="150" rx="6" fill="#eef3fb" stroke="#4a6fa5"/>
+    <g font-family="monospace" font-size="11.5" fill="#1c2b45">
+      <text x="44" y="132">v0 = ( 0.0, 0.0)  red</text>
+      <text x="44" y="154">v1 = ( 0.6, 0.0)  green</text>
+      <text x="44" y="176">v2 = ( 0.0, 0.6)  blue</text>
+      <text x="44" y="198">v3 = ( 0.6, 0.6)  yellow</text>
+      <text x="44" y="220">v4 = ( 0.0, 1.2)  cyan</text>
+      <text x="44" y="242">v5 = ( 0.6, 1.2)  magenta</text>
+    </g>
+  </g>
+
+  <line x1="286" y1="185" x2="332" y2="185" stroke="#333" stroke-width="1.4" marker-end="url(#ag2)"/>
+  <text x="309" y="176" font-size="9.5" text-anchor="middle" fill="#666">group</text>
+
+  <!-- ============ RIGHT: the triangles ============ -->
+  <g>
+    <text x="360" y="80" font-size="13" font-weight="bold" fill="#1c2b45">2. Grouped into 3 triangles (GL_TRIANGLE_STRIP)</text>
+    <text x="360" y="97" font-size="11" fill="#666">corners are bundled 3 at a time; neighbours share an edge</text>
+
+    <!-- geometry area -->
+    <!-- points (scaled): grid unit = 190 px, origin at (430, 350) going up -->
+    <!-- v0 (0,0) -> (430,345) ; v1 (0.6,0)->(544,345); v2 (0,0.6)->(430,248);
+         v3 (0.6,0.6)->(544,248); v4(0,1.2)->(430,151); v5(0.6,1.2)->(544,151) -->
+
+    <!-- triangle 1: v0 v1 v2 (red-ish) -->
+    <polygon points="430,345 544,345 430,248" fill="url(#fillA)" fill-opacity="0.55" stroke="#b23b3b" stroke-width="1.5"/>
+    <!-- triangle 2: v1 v2 v3 (green-ish) -->
+    <polygon points="544,345 430,248 544,248" fill="url(#fillB)" fill-opacity="0.55" stroke="#2e8a4b" stroke-width="1.5"/>
+    <!-- triangle 3: v2 v3 v4 (violet-ish) -->
+    <polygon points="430,248 544,248 430,151" fill="#b9a0ff" fill-opacity="0.5" stroke="#6a4fc0" stroke-width="1.5"/>
+    <!-- triangle 4: v3 v4 v5 -->
+    <polygon points="544,248 430,151 544,151" fill="#ffd98a" fill-opacity="0.5" stroke="#c08a1e" stroke-width="1.5"/>
+
+    <!-- fragment dots inside to show coverage -->
+    <g fill="#333" fill-opacity="0.45">
+      <circle cx="452" cy="330" r="1.5"/><circle cx="474" cy="318" r="1.5"/><circle cx="496" cy="306" r="1.5"/>
+      <circle cx="468" cy="345" r="1.5"/><circle cx="490" cy="345" r="1.5"/><circle cx="512" cy="345" r="1.5"/>
+      <circle cx="492" cy="284" r="1.5"/><circle cx="516" cy="270" r="1.5"/><circle cx="534" cy="257" r="1.5"/>
+      <circle cx="466" cy="205" r="1.5"/><circle cx="498" cy="187" r="1.5"/><circle cx="518" cy="170" r="1.5"/>
+    </g>
+
+    <!-- vertices -->
+    <g font-size="10" font-weight="bold">
+      <circle cx="430" cy="345" r="5" fill="#d63a3a" stroke="#fff" stroke-width="1.3"/><text x="416" y="363" fill="#a12b2b">v0</text>
+      <circle cx="544" cy="345" r="5" fill="#3a9b52" stroke="#fff" stroke-width="1.3"/><text x="551" y="363" fill="#2e7d42">v1</text>
+      <circle cx="430" cy="248" r="5" fill="#3f6fd6" stroke="#fff" stroke-width="1.3"/><text x="416" y="244" fill="#2b4fa1">v2</text>
+      <circle cx="544" cy="248" r="5" fill="#c9a227" stroke="#fff" stroke-width="1.3"/><text x="551" y="244" fill="#8a6f12">v3</text>
+      <circle cx="430" cy="151" r="5" fill="#17a6b8" stroke="#fff" stroke-width="1.3"/><text x="416" y="147" fill="#0e7787">v4</text>
+      <circle cx="544" cy="151" r="5" fill="#c04fd0" stroke="#fff" stroke-width="1.3"/><text x="551" y="147" fill="#8a3796">v5</text>
+    </g>
+
+    <!-- triangle labels -->
+    <g font-size="10" text-anchor="middle" fill="#333">
+      <text x="468" y="314">T0: v0 v1 v2</text>
+      <text x="488" y="296">T1: v1 v2 v3</text>
+      <text x="468" y="210">T2: v2 v3 v4</text>
+      <text x="488" y="180">T3: v3 v4 v5</text>
+    </g>
+  </g>
+
+  <!-- ============ BOTTOM: the key points ============ -->
+  <g>
+    <rect x="30" y="365" width="880" height="90" rx="6" fill="#fff9e8" stroke="#c9a227"/>
+    <text x="44" y="386" font-size="12" font-weight="bold" fill="#5a2d0c">Why "grouped" and "shared corners" matter</text>
+    <text x="44" y="406" font-size="11.5" fill="#3a3208">• A strip of 6 corners makes 4 triangles, not 6 — consecutive triangles share an edge (v1–v2, v2–v3, v3–v4).</text>
+    <text x="44" y="424" font-size="11.5" fill="#3a3208">• Each shared corner is put through the vertex shader only once, then reused by every triangle that touches it.</text>
+    <text x="44" y="442" font-size="11.5" fill="#3a3208">• The rasterizer then fills each triangle; along a shared edge both triangles meet pixel-for-pixel (the top-left rule avoids double-covering).</text>
+  </g>
+</svg>

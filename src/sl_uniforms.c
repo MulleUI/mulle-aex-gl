@@ -266,11 +266,17 @@ static int sl_uniform_get_ra_location_info(struct sl_reg_alloc *ra, size_t locat
 
     // Max uint64 = 18446744073709551615, which is 20 digits, add [ ], and add null terminator.
     char name_index[20 + 2 + 1];
-    sprintf(name_index, "[%zu]" , element_index);
-    size_t len = strlen(name_index);
+    size_t len;
     if (name_buf) {
+      len = (size_t) sprintf(name_index, "[%zu]" , element_index);
       strcpy(name_buf, name_index);
       name_buf += len;
+    }
+    else {
+      /* Only the length is needed; avoid the printf machinery on the GPU path. */
+      size_t v = element_index;
+      len = 3; /* '[' + at least one digit + ']' */
+      while (v >= 10) { v /= 10; len++; }
     }
 
     size_t offset_in_element;

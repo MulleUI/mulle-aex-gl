@@ -815,6 +815,14 @@ static int uniform_member_index(struct spv_ctx *c, const char *name, uint32_t *o
     if (kind == slrak_sampler2D || kind == slrak_samplerCube) continue;
     /* Skip builtin gl_* uniforms, matching build_uniforms and the CPU packer. */
     if (!strncmp(name_buf, "gl_", 3)) continue;
+    /* An array contributes a single block member at its first element; the
+     * remaining element locations must not advance the member index. */
+    if (strchr(name_buf, '[') && fas > 0) {
+      if (eia != 0) continue;
+      if (!strcmp(name, name_buf)) return -1;
+      idx++;
+      continue;
+    }
     if (!strcmp(name_buf, name)) {
       switch (kind) {
         case slrak_float: *out_type = spv_type_float(c); break;

@@ -43,6 +43,8 @@
 #include "sl_ir.h"
 #endif
 
+#include "sl_reg_move_simd.h"
+
 static int sl_reg_move_kind_is_leaf(sl_reg_alloc_kind_t kind) {
   return kind != slrak_void && kind != slrak_array && kind != slrak_struct;
 }
@@ -270,11 +272,50 @@ static void sl_reg_move_f_offset_reg_to_reg(struct sl_execution *exec,
   float * restrict dst = dst_reg_bank[dst_reg];
   float * restrict * restrict src_reg_bank = exec->float_regs_;
   const int64_t * restrict src_offset = exec->int_regs_[src_offset_reg];
-  for (;;) {
-    float * restrict dst_row = dst + row;
-    const float * restrict src_row = src_reg_bank[src_base_reg + src_offset_stepsize * src_offset[row] + src_fixed_offset] + row;
+  const float * restrict src;
+  size_t end;
+  size_t limit;
+  size_t num_rows;
+  int64_t offset;
+  size_t r;
+  size_t same;
 
-    *dst_row = *src_row;
+  num_rows = exec->max_num_rows_;
+  for (;;) {
+    if (chain_column[row] == 1) {
+      limit = num_rows < 256 ? num_rows : 256;
+      end = (size_t) row + sl_reg_move_chain_run(chain_column + row, limit - (size_t) row) - 1;
+
+      offset = src_offset[row];
+      same = (size_t) row + sl_reg_move_i64_uniform_run(src_offset + row,
+                                                        end - (size_t) row + 1,
+                                                        offset) - 1;
+
+      if (same != (size_t) row) {
+        if (same - (size_t) row >= 3) {
+          src = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset] + row;
+          memcpy(dst + row, src, (same - (size_t) row + 1) * sizeof(float));
+        }
+        else {
+          for (r = (size_t) row; r <= same; ++r)
+            dst[r] = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][r];
+        }
+      }
+      else {
+        dst[row] = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][row];
+      }
+
+      for (r = same + 1; r <= end; ++r) {
+        offset = src_offset[r];
+        dst[r] = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][r];
+      }
+
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
+
+    dst[row] = src_reg_bank[src_base_reg + src_offset_stepsize * src_offset[row] + src_fixed_offset][row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -485,11 +526,20 @@ static void sl_reg_move_f2i_reg_to_reg(struct sl_execution *exec,
   int64_t * restrict dst = dst_reg_bank[dst_reg];
   float * restrict * restrict src_reg_bank = exec->float_regs_;
   const float * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    int64_t * restrict dst_row = dst + row;
-    const float * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      sl_reg_move_f2i_run(dst + row, src + row, end - (size_t) row + 1);
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = (int64_t)*src_row;
+    dst[row] = (int64_t) src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -676,11 +726,50 @@ static void sl_reg_move_f2i_offset_reg_to_reg(struct sl_execution *exec,
   int64_t * restrict dst = dst_reg_bank[dst_reg];
   float * restrict * restrict src_reg_bank = exec->float_regs_;
   const int64_t * restrict src_offset = exec->int_regs_[src_offset_reg];
-  for (;;) {
-    int64_t * restrict dst_row = dst + row;
-    const float * restrict src_row = src_reg_bank[src_base_reg + src_offset_stepsize * src_offset[row] + src_fixed_offset] + row;
+  const float * restrict src;
+  size_t end;
+  size_t limit;
+  size_t num_rows;
+  int64_t offset;
+  size_t r;
+  size_t same;
 
-    *dst_row = (int64_t)*src_row;
+  num_rows = exec->max_num_rows_;
+  for (;;) {
+    if (chain_column[row] == 1) {
+      limit = num_rows < 256 ? num_rows : 256;
+      end = (size_t) row + sl_reg_move_chain_run(chain_column + row, limit - (size_t) row) - 1;
+
+      offset = src_offset[row];
+      same = (size_t) row + sl_reg_move_i64_uniform_run(src_offset + row,
+                                                        end - (size_t) row + 1,
+                                                        offset) - 1;
+
+      if (same != (size_t) row) {
+        if (same - (size_t) row >= 3) {
+          src = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset] + row;
+          sl_reg_move_f2i_run(dst + row, src, same - (size_t) row + 1);
+        }
+        else {
+          for (r = (size_t) row; r <= same; ++r)
+            dst[r] = (int64_t) src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][r];
+        }
+      }
+      else {
+        dst[row] = (int64_t) src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][row];
+      }
+
+      for (r = same + 1; r <= end; ++r) {
+        offset = src_offset[r];
+        dst[r] = (int64_t) src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][r];
+      }
+
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
+
+    dst[row] = (int64_t) src_reg_bank[src_base_reg + src_offset_stepsize * src_offset[row] + src_fixed_offset][row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -885,11 +974,21 @@ static void sl_reg_move_f2b_reg_to_reg(struct sl_execution *exec,
   uint8_t * restrict dst = dst_reg_bank[dst_reg];
   float * restrict * restrict src_reg_bank = exec->float_regs_;
   const float * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    uint8_t * restrict dst_row = dst + row;
-    const float * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      for (size_t r = (size_t) row; r <= end; ++r)
+        dst[r] = (uint8_t) (src[r] != 0.f);
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = (uint8_t)(*src_row != 0.f);
+    dst[row] = (uint8_t) (src[row] != 0.f);
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -1285,11 +1384,21 @@ static void sl_reg_move_i2f_reg_to_reg(struct sl_execution *exec,
   float * restrict dst = dst_reg_bank[dst_reg];
   int64_t * restrict * restrict src_reg_bank = exec->int_regs_;
   const int64_t * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    float * restrict dst_row = dst + row;
-    const int64_t * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      for (size_t r = (size_t) row; r <= end; ++r)
+        dst[r] = (float) src[r];
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = (float)*src_row;
+    dst[row] = (float) src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -1686,11 +1795,20 @@ static void sl_reg_move_i_reg_to_reg(struct sl_execution *exec,
   int64_t * restrict dst = dst_reg_bank[dst_reg];
   int64_t * restrict * restrict src_reg_bank = exec->int_regs_;
   const int64_t * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    int64_t * restrict dst_row = dst + row;
-    const int64_t * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      memcpy(dst + row, (const void *) (src + row), (end - (size_t) row + 1) * sizeof(*dst));
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = *src_row;
+    dst[row] = src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -1878,11 +1996,50 @@ static void sl_reg_move_i_offset_reg_to_reg(struct sl_execution *exec,
   int64_t * restrict dst = dst_reg_bank[dst_reg];
   int64_t * restrict * restrict src_reg_bank = exec->int_regs_;
   const int64_t * restrict src_offset = exec->int_regs_[src_offset_reg];
-  for (;;) {
-    int64_t * restrict dst_row = dst + row;
-    const int64_t * restrict src_row = src_reg_bank[src_base_reg + src_offset_stepsize * src_offset[row] + src_fixed_offset] + row;
+  const int64_t * restrict src;
+  size_t end;
+  size_t limit;
+  size_t num_rows;
+  int64_t offset;
+  size_t r;
+  size_t same;
 
-    *dst_row = *src_row;
+  num_rows = exec->max_num_rows_;
+  for (;;) {
+    if (chain_column[row] == 1) {
+      limit = num_rows < 256 ? num_rows : 256;
+      end = (size_t) row + sl_reg_move_chain_run(chain_column + row, limit - (size_t) row) - 1;
+
+      offset = src_offset[row];
+      same = (size_t) row + sl_reg_move_i64_uniform_run(src_offset + row,
+                                                        end - (size_t) row + 1,
+                                                        offset) - 1;
+
+      if (same != (size_t) row) {
+        if (same - (size_t) row >= 3) {
+          src = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset] + row;
+          memcpy(dst + row, src, (same - (size_t) row + 1) * sizeof(*dst));
+        }
+        else {
+          for (r = (size_t) row; r <= same; ++r)
+            dst[r] = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][r];
+        }
+      }
+      else {
+        dst[row] = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][row];
+      }
+
+      for (r = same + 1; r <= end; ++r) {
+        offset = src_offset[r];
+        dst[r] = src_reg_bank[src_base_reg + src_offset_stepsize * offset + src_fixed_offset][r];
+      }
+
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
+
+    dst[row] = src_reg_bank[src_base_reg + src_offset_stepsize * src_offset[row] + src_fixed_offset][row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -2093,11 +2250,21 @@ static void sl_reg_move_i2b_reg_to_reg(struct sl_execution *exec,
   uint8_t * restrict dst = dst_reg_bank[dst_reg];
   int64_t * restrict * restrict src_reg_bank = exec->int_regs_;
   const int64_t * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    uint8_t * restrict dst_row = dst + row;
-    const int64_t * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      for (size_t r = (size_t) row; r <= end; ++r)
+        dst[r] = (uint8_t) (!!src[r]);
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = (uint8_t)(!!*src_row);
+    dst[row] = (uint8_t) (!!src[row]);
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -2493,11 +2660,21 @@ static void sl_reg_move_b2f_reg_to_reg(struct sl_execution *exec,
   float * restrict dst = dst_reg_bank[dst_reg];
   uint8_t * restrict * restrict src_reg_bank = exec->bool_regs_;
   const uint8_t * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    float * restrict dst_row = dst + row;
-    const uint8_t * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      for (size_t r = (size_t) row; r <= end; ++r)
+        dst[r] = (float) (!!src[r]);
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = (float)(!!*src_row);
+    dst[row] = (float) (!!src[row]);
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -2893,11 +3070,21 @@ static void sl_reg_move_b2i_reg_to_reg(struct sl_execution *exec,
   int64_t * restrict dst = dst_reg_bank[dst_reg];
   uint8_t * restrict * restrict src_reg_bank = exec->bool_regs_;
   const uint8_t * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    int64_t * restrict dst_row = dst + row;
-    const uint8_t * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      for (size_t r = (size_t) row; r <= end; ++r)
+        dst[r] = (int64_t) (!!src[r]);
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = (int64_t)(!!*src_row);
+    dst[row] = (int64_t) (!!src[row]);
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -3294,11 +3481,20 @@ static void sl_reg_move_b_reg_to_reg(struct sl_execution *exec,
   uint8_t * restrict dst = dst_reg_bank[dst_reg];
   uint8_t * restrict * restrict src_reg_bank = exec->bool_regs_;
   const uint8_t * restrict src = src_reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    uint8_t * restrict dst_row = dst + row;
-    const uint8_t * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      memcpy(dst + row, (const void *) (src + row), (end - (size_t) row + 1) * sizeof(*dst));
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = *src_row;
+    dst[row] = src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -3696,15 +3892,25 @@ static void sl_reg_move_s2d_reg_to_reg(struct sl_execution *exec,
                                        uint8_t row,
                                        int dst_reg,
                                        int src_reg) {
+  if (dst_reg == src_reg) return;
   uint8_t * restrict chain_column = exec->exec_chain_reg_;
   void *** reg_bank = exec->sampler_2D_regs_;
   void ** dst = reg_bank[dst_reg];
   void * const restrict * restrict src = reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    void ** dst_row = dst + row;
-    void * const restrict * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      memcpy(dst + row, (const void *) (src + row), (end - (size_t) row + 1) * sizeof(*dst));
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = *src_row;
+    dst[row] = src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;
@@ -4080,15 +4286,25 @@ static void sl_reg_move_sc_reg_to_reg(struct sl_execution *exec,
                                       uint8_t row,
                                       int dst_reg,
                                       int src_reg) {
+  if (dst_reg == src_reg) return;
   uint8_t * restrict chain_column = exec->exec_chain_reg_;
   void *** reg_bank = exec->sampler_cube_regs_;
   void ** dst = reg_bank[dst_reg];
   void * const restrict * restrict src = reg_bank[src_reg];
+  size_t num_rows = exec->max_num_rows_;
   for (;;) {
-    void ** dst_row = dst + row;
-    void * const restrict * restrict src_row = src + row;
+    if (chain_column[row] == 1) {
+      size_t end = (size_t) row;
+      size_t limit = num_rows < 256 ? num_rows : 256;
+      while ((end + 1 < limit) && (chain_column[end + 1] == 1))
+        ++end;
+      memcpy(dst + row, (const void *) (src + row), (end - (size_t) row + 1) * sizeof(*dst));
+      if (end + 1 >= limit) return;
+      row = (uint8_t) (end + 1);
+      continue;
+    }
 
-    *dst_row = *src_row;
+    dst[row] = src[row];
 
     uint8_t delta = chain_column[row];
     if (!delta) return;

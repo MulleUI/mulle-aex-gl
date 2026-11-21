@@ -22,11 +22,18 @@ extern "C" {
 
 #include <stdio.h>
 
+/* Export spec: same static/dynamic rules as MULLE__CONTAINER_GLOBAL.
+ * building the library -> dllexport, consuming the DLL -> dllimport,
+ * otherwise plain extern. */
 #if defined( _WIN32) || defined( __CYGWIN__)
 # if defined( MULLE__AEX__GL_BUILD)
-#  define AEX_HLSL_DECL_SPEC __declspec( dllexport)
+#  define AEX_HLSL_DECL_SPEC extern __declspec( dllexport)
 # else
-#  define AEX_HLSL_DECL_SPEC __declspec( dllimport)
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define AEX_HLSL_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define AEX_HLSL_DECL_SPEC extern
+#  endif
 # endif
 #else
 # define AEX_HLSL_DECL_SPEC

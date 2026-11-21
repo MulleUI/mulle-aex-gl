@@ -367,3 +367,86 @@ around them matter more than a single branch at the top of the function.
   100% after rounding.
 - The visualization uses the actual column counts, but draws only a few rows and
   columns; the real bank is 252 × 256 floats for the fragment stage.
+
+## 11. Redesign note: register indirection, not row virtualization
+
+Keep these two ideas separate:
+
+- **Row virtualization / remapping**: mapping logical rows to arbitrary
+  physical rows. This was rejected and removed; rows stay in place.
+- **Register indirection**: choosing a register column per row from an index or
+  offset register. This is required for GLSL arrays and dynamic components and
+  is still present.
+
+The hot `sl_reg_move_crossframe_c2c()` loops look like this:
+
+```c
+dst_reg_bank[ dst_indir[row] + fixed] + row
+src_reg_bank[ src_indir[row] + fixed] + row
+```
+
+or the offset variant:
+
+```c
+reg_bank[ base + step * offset[row] + fixed] + row
+```
+
+The row index is dense, but the column being addressed is data-dependent. That
+defeats contiguous loads/stores, `memcpy`, SSE, and AVX2. AVX2 gather can load
+such lanes, but there is no AVX2 scatter, and the destination side is still
+per-lane. This is why the AVX2 `f2i` kernel in `src/sl_reg_move_simd.h` is
+correct but performance-neutral on nanovg: `f2i` is cold, while the hot c2c
+loop is an indirect/offset copy.
+
+![Dense rows, data-dependent register columns](docs/aex-register-indirection.svg)
+
+A useful fast path would be: if every index/offset in a dense chain run is
+equal, hoist the bank lookup and copy/convert the contiguous column with
+`memcpy`/SSE/AVX2. That needs a cheap uniformity test and a scalar fallback.
+
+![Redesign options for dynamic register indexing](docs/aex-register-indirection-redesign.svg)
+
+Ground-up redesign options, in rough order of practicality:
+
+- Detect uniform indices/offsets and hoist them; keep the varying case scalar.
+- Group rows by index for a run, process each group contiguously, then restore
+  lane order. Only worthwhile when the active index set is small and stable.
+- Keep constant array indices expressible as contiguous columns; dynamic
+  indices still require gather/scatter.
+- Treat gather/scatter as an explicit VM primitive with a measured budget.
+- Use AVX-512 scatter only as an optional path, never as the baseline.
+- If the VM is redesigned, decide whether arrays and dynamic components can be
+  resolved earlier or kept out of the hottest copy path entirely.
+
+### 11.1 Cache locality: the column stripe is workload-dependent
+
+The column layout is not unconditionally good or bad.
+
+- **Dense, full-width batches:** each float column is 1 KiB, so a column is
+  streamed sequentially and 4–8 live columns fit comfortably in L1. On a
+  32 KiB, 8-way L1, 32 live columns exactly fill the cache (16 lines per
+  column, 8 lines per set). Beyond that, simultaneously live columns compete
+  and conflict misses become more likely. A handful of columns is fine on
+  cache-set grounds.
+- **Sparse or narrow batches:** a columnar move touches one 64-byte line per
+  column per active row. A vertex batch of 3 lanes, or a fragment run of 4
+  active rows after divergence, uses only 4/64 bytes of each fetched line.
+  This is where the column stripe is most likely to be detrimental; a
+  row-major or blocked layout packs those lanes together.
+- **Many live columns:** the fragment shader has 252 float columns (~252 KiB),
+  so a large expression working set exceeds L1 regardless of layout. The
+  question is whether the access pattern streams a few columns at a time or
+  interleaves many columns and thrashes.
+
+A redesign could use a blocked AoSoA layout (for example 16- or 32-row tiles
+with components interleaved inside a tile), or keep two layouts: columnar for
+dense full-batch arithmetic, packed/blocked for sparse or narrow copies. Any
+such change still has to preserve the dense-chain fast path and treat dynamic
+indexing as an explicit gather/scatter problem. This is a data-layout change,
+not row virtualization; rows stay in place.
+
+Measurement on 2026-11-15, after no-op elision, destination retargeting, and
+dense-chain run batching: `sl_reg_move_crossframe_c2c` is still ~16% self time.
+`f2i` does not show separately and `i2f` is ~0.5%; the hot c2c loop is the
+per-row bank lookup plus chain test. SIMD only pays after the indirection is
+hoisted or removed.

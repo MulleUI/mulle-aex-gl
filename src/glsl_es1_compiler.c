@@ -191,7 +191,7 @@ enum glsl_es1_compiler_result glsl_es1_compile(struct glsl_es1_compiler *cc) {
       return cr;
     }
 
-    cr = pp_preprocessor_stage(&cc->pp_);
+    cr = (enum glsl_es1_compiler_result) pp_preprocessor_stage(&cc->pp_);
     if (cr == GLSL_ES1_R_OLD_INCLUDE) {
       int r = glsl_es1_parser_finish(&cc->parser_, cc);
       if (r == _GLSL_ES1_NO_MEMORY) {

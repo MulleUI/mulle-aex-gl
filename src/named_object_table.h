@@ -33,7 +33,7 @@ typedef enum named_object_table_result {
 
 struct named_object {
   struct named_object *next_, *prev_, *left_, *right_, *parent_;
-  int is_red_:1;
+  unsigned is_red_:1;
 
   uintptr_t name_;
 };

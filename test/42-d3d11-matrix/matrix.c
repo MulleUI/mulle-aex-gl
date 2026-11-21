@@ -22,6 +22,12 @@
  * turns `uM * vec` into HLSL `mul(uM, vec)` with matching semantics. Column 0 is
  * (0.25, 0.5, 0.75, 1.0) so the readback must be (64,128,191,255).
  *
+ * It also builds a mat3 from three column vectors. GLSL initializes matrix
+ * constructors by columns, HLSL by rows; without a transpose the constructor
+ * produces the transpose and `C * vec3(1,0,0)` yields row 0 instead of column 0.
+ * The constructor column 0 is (0.125, 0.25, 0.375), so averaging both paths
+ * must read back about (48, 96, 143, 255).
+ *
  * On non-Windows builds the backend create returns NULL and the test skips.
  */
 
@@ -57,7 +63,12 @@ int   main( int argc, char *argv[])
       "uniform mat4 uM;\n"
       "void main()\n"
       "{\n"
-      "   gl_FragColor = uM[0] * 0.5 + (uM * vec4( 1.0, 0.0, 0.0, 0.0)) * 0.5;\n"
+      "   vec4 a = uM[0] * 0.5 + (uM * vec4( 1.0, 0.0, 0.0, 0.0)) * 0.5;\n"
+      "   mat3 C = mat3( vec3( 0.125, 0.25, 0.375),\n"
+      "                  vec3( 0.0),\n"
+      "                  vec3( 0.0));\n"
+      "   vec4 b = vec4( C * vec3( 1.0, 0.0, 0.0), 1.0);\n"
+      "   gl_FragColor = (a + b) * 0.5;\n"
       "}\n";
    /* Column-major mat4; column 0 = (0.25, 0.5, 0.75, 1.0). */
    static const float   m[16] =
@@ -134,12 +145,12 @@ int   main( int argc, char *argv[])
    aex_gl_es2_set_backend( previous_backend);
    aex_d3d11_backend_destroy( backend);
 
-   if( pixel[0] < 63 || pixel[0] > 65 ||
-       pixel[1] < 127 || pixel[1] > 129 ||
-       pixel[2] < 190 || pixel[2] > 192 ||
+   if( pixel[0] < 47 || pixel[0] > 49 ||
+       pixel[1] < 95 || pixel[1] > 97 ||
+       pixel[2] < 142 || pixel[2] > 144 ||
        pixel[3] != 255)
    {
-      fprintf( stderr, "unexpected matrix pixel: %u %u %u %u (want ~64 128 191 255)\n",
+      fprintf( stderr, "unexpected matrix pixel: %u %u %u %u (want ~48 96 143 255)\n",
                pixel[0], pixel[1], pixel[2], pixel[3]);
       return( 1);
    }

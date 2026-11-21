@@ -1,18 +1,52 @@
-#ifndef MULLE_AEX_GL_GLES2_GL2_H
-#define MULLE_AEX_GL_GLES2_GL2_H
-
 /*
  * GLES2 compatibility header for mulle-aex-gl.
  *
  * Pull in the standard GLES2 types and constants without prototypes, then
- * map the standard gl* names onto the aex_gl_es2_* entry points.
- * This header must be found before the system <GLES2/gl2.h>; the system
- * header is reached through #include_next.
+ * map the standard gl* names onto the aex_gl_es2_* entry points. This header
+ * is a thin wrapper: it does not define GLenum/GLuint/GL_TEXTURE_2D itself,
+ * it gets them from a "real" Khronos <GLES2/gl2.h> and only adds the name
+ * mappings on top.
+ *
+ * From where do the real types/constants come?
+ *
+ * On Linux there is a system <GLES2/gl2.h> (glvnd/mesa-dev). That directory
+ * is placed *after* ours on the include path, so a plain #include <GLES2/gl2.h>
+ * would just re-find this very file. #include_next solves that: it resumes the
+ * search *after* the directory of the current file, i.e. it reaches the
+ * system header. So on Linux we use #include_next.
+ *
+ * The mingw Windows toolchain ships no GLES2 headers at all. There is no
+ * system <GLES2/gl2.h> to reach, so #include_next has nothing to resolve to
+ * and the compile fails with "'GLES2/gl2.h' file not found". (This is exactly
+ * what we hit when first crafting the demo for Windows; it looked like a wine
+ * problem but it is a compile-time include failure that happens before any
+ * code runs, so wine never got involved on the compiler side.) To make the
+ * header self-sufficient we vendor the Khronos headers under 3rdparty/khronos
+ * and #include that copy by relative path when no system header exists.
+ * __has_include_next tells us which case we are in: it is true when a header
+ * further down the include path is visible.
+ *
+ * Note: if __has_include_next itself is unavailable (an old compiler) we take
+ * the vendored-copy branch, which is the portable choice (it needs no system
+ * header). The vendored gl2.h does #include <GLES2/gl2platform.h> and
+ * <KHR/khrplatform.h>, so 3rdparty/khronos must be on the include path for
+ * this branch; the demo's CMakeLists.txt adds it in-tree.
+ *
+ * include_next deliberately sits outside the include guard: generated
+ * dependency trees contain more than one copy of this header on the include
+ * path, and the second copy must still reach the underlying GLES2 header.
  */
 
 #define GL_GLES_PROTOTYPES 0
-#include_next <GLES2/gl2.h>
+#if defined( __has_include_next) && __has_include_next( <GLES2/gl2.h>)
+# include_next <GLES2/gl2.h>
+#else
+# include "../../3rdparty/khronos/GLES2/gl2.h"
+#endif
 #undef GL_GLES_PROTOTYPES
+
+#ifndef MULLE_AEX_GL_GLES2_GL2_H
+#define MULLE_AEX_GL_GLES2_GL2_H
 
 #if defined( MULLE__AEX__GL_BUILD)
 # include "gl_es2_impl.h"

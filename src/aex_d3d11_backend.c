@@ -721,6 +721,31 @@ done:
  * buffers recorded by the last draw, so ReadPixels, glClear or a software-path
  * draw see current contents. No-op when nothing has been drawn since the last
  * flush. Returns 1 (buffers current) or 0 on failure. */
+/* Wait until all commands submitted so far have completed. D3D11's immediate
+ * context is asynchronous, so glFinish must use an event query rather than the
+ * no-op the GL shim would otherwise perform. Does not copy the target back. */
+static int d3d11_sync(struct aex_backend *backend) {
+  struct aex_d3d11_backend *bd = d3d11_data(backend);
+  D3D11_QUERY_DESC qd;
+  ID3D11Query *q = NULL;
+  HRESULT hr;
+
+  if (!bd) return 0;
+  memset(&qd, 0, sizeof(qd));
+  qd.Query = D3D11_QUERY_EVENT;
+  hr = ID3D11Device_CreateQuery(bd->device_, &qd, &q);
+  if (FAILED(hr)) return 0;
+  ID3D11DeviceContext_End(bd->context_, (ID3D11Asynchronous *) q);
+  ID3D11DeviceContext_Flush(bd->context_);
+  do {
+    hr = ID3D11DeviceContext_GetData(bd->context_, (ID3D11Asynchronous *) q,
+                                     NULL, 0, 0);
+    if (hr == S_FALSE) Sleep(0);
+  } while (hr == S_FALSE);
+  ID3D11Query_Release(q);
+  return SUCCEEDED(hr);
+}
+
 static int d3d11_flush(struct aex_backend *backend) {
   struct aex_d3d11_backend *bd = d3d11_data(backend);
   ID3D11DeviceContext *context = bd->context_;
@@ -889,7 +914,9 @@ static int d3d11_draw(struct aex_backend *backend, struct aex_draw_params *param
       float val;
       if (cd->attrib_index_ >= 0 && (size_t) cd->attrib_index_ < as->num_attribs_) {
         val = aex_attrib_fetch_component(as->attribs_ + cd->attrib_index_,
-                                         cd->attrib_element_index_, u, indices32);
+                                         cd->attrib_element_index_,
+                                         indices32 ? u : u + params->arrayed_starting_index_,
+                                         indices32);
       } else {
         val = 0.0f;
       }
@@ -1174,6 +1201,7 @@ struct aex_backend *aex_d3d11_backend_create(void) {
   backend->data_ = b;
   backend->draw_ = d3d11_draw;
   backend->flush_ = d3d11_flush;
+  backend->sync_ = d3d11_sync;
 
   return backend;
 }

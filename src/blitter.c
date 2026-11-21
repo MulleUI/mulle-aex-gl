@@ -1545,6 +1545,7 @@ static void blitter_blit_alpha_to_luminance(void *dst, const void *src, size_t d
   pdst_row = ((uint8_t * restrict)dst) + dst_x * 1 + dst_y * dst_stride;
   for (row = 0; row < height; ++row) {
     psrc = psrc_row;
+    (void) psrc;
     psrc_row += src_stride;
     pdst = pdst_row;
     pdst_row += dst_stride;
@@ -1585,6 +1586,7 @@ static void blitter_blit_alpha_to_rgb(void *dst, const void *src, size_t dst_str
   pdst_row = ((uint8_t * restrict)dst) + dst_x * 3 + dst_y * dst_stride;
   for (row = 0; row < height; ++row) {
     psrc = psrc_row;
+    (void) psrc;
     psrc_row += src_stride;
     pdst = pdst_row;
     pdst_row += dst_stride;
@@ -1633,6 +1635,7 @@ static void blitter_blit_alpha_to_565(void *dst, const void *src, size_t dst_str
   pdst_row = ((uint8_t * restrict)dst) + dst_x * 2 + dst_y * dst_stride;
   for (row = 0; row < height; ++row) {
     psrc = psrc_row;
+    (void) psrc;
     psrc_row += src_stride;
     pdst = pdst_row;
     pdst_row += dst_stride;
@@ -1724,6 +1727,7 @@ static void blitter_blit_luminance_to_alpha(void *dst, const void *src, size_t d
   pdst_row = ((uint8_t * restrict)dst) + dst_x * 1 + dst_y * dst_stride;
   for (row = 0; row < height; ++row) {
     psrc = psrc_row;
+    (void) psrc;
     psrc_row += src_stride;
     pdst = pdst_row;
     pdst_row += dst_stride;
@@ -2120,6 +2124,7 @@ static void blitter_blit_rgb_to_alpha(void *dst, const void *src, size_t dst_str
   pdst_row = ((uint8_t * restrict)dst) + dst_x * 1 + dst_y * dst_stride;
   for (row = 0; row < height; ++row) {
     psrc = psrc_row;
+    (void) psrc;
     psrc_row += src_stride;
     pdst = pdst_row;
     pdst_row += dst_stride;
@@ -2516,6 +2521,7 @@ static void blitter_blit_565_to_alpha(void *dst, const void *src, size_t dst_str
   pdst_row = ((uint8_t * restrict)dst) + dst_x * 1 + dst_y * dst_stride;
   for (row = 0; row < height; ++row) {
     psrc = psrc_row;
+    (void) psrc;
     psrc_row += src_stride;
     pdst = pdst_row;
     pdst_row += dst_stride;

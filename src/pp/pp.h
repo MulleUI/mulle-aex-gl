@@ -65,8 +65,8 @@ struct preprocessor {
   /* The currently pushed input source. */
   struct pp_input_file *input_file_;
 
-  int source_started_ : 1;
-  int source_unpoppable_ : 1;
+  unsigned source_started_ :1;
+  unsigned source_unpoppable_ :1;
   const char *source_start_;
   const char *source_end_;
 };

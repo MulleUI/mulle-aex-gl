@@ -50,12 +50,25 @@ struct aex_backend {
   /* Ensure the CPU-side framebuffer buffers (rgba_/zbuf_/stencil_buf_) reflect
    * everything the backend has drawn so far. A backend may keep its render
    * target resident and defer copying results back to the CPU; the context calls
-   * flush_ before any operation that reads those buffers (ReadPixels, glClear,
-   * or a draw the backend declines and the software path handles). May be NULL
+   * flush_ before any operation that reads those buffers (ReadPixels, a partial
+   * clear, or a draw the backend declines and the software path handles). May be NULL
    * for a backend that always leaves the CPU buffers current (e.g. one that
    * reads back on every draw). Returns 1 if the buffers are current, 0 on error
    * (in which case the caller should treat the framebuffer as unusable). */
   int (*flush_)(struct aex_backend *backend);
+
+  /* Submit any deferred GPU work and wait for it to complete, without copying
+   * the result back to the CPU. Used when the caller needs GPU-completion
+   * timing (glFinish-style). May be NULL. Returns 1 on success, 0 on error. */
+  int (*sync_)(struct aex_backend *backend);
+
+  /* Discard any deferred GPU output that the CPU-side framebuffer is about to
+   * overwrite wholesale (a full-screen clear). The next draw must treat its
+   * resident target as stale. `rgba`/`stride`/dimensions identify the target
+   * being cleared; a backend must preserve output for any other target. May be
+   * NULL; callers then use flush_. */
+  void (*discard_)(struct aex_backend *backend, void *rgba, size_t stride,
+                   unsigned int width, unsigned int height);
 };
 
 #ifdef __cplusplus

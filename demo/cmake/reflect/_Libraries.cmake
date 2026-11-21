@@ -171,3 +171,208 @@ if( ${CMAKE_SYSTEM_NAME} MATCHES "Linux")
       endif()
    endif()
 endif()
+
+
+#
+# Generated from sourcetree: 5D413E36-9C9A-4DCA-ACD7-85D15E2D8C8A;winmm;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-require,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark winmm `
+# Disable for this platform: `mulle-sourcetree mark winmm no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark winmm no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "winmm")
+   else()
+      if( NOT WINMM_LIBRARY)
+         foreach( _TMP_WINMM_LIBRARY_TARGET winmm)
+            if( TARGET ${_TMP_WINMM_LIBRARY_TARGET})
+               set( WINMM_LIBRARY ${_TMP_WINMM_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT WINMM_LIBRARY)
+            find_library( WINMM_LIBRARY NAMES
+               winmm
+            )
+         endif()
+         message( STATUS "WINMM_LIBRARY is ${WINMM_LIBRARY}")
+      endif()
+      if( WINMM_LIBRARY)
+            #
+            # Add WINMM_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark winmm no-cmake-add`
+            #
+            if( NOT ${WINMM_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${WINMM_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Enable with: `mulle-sourcetree mark winmm require`
+         message( STATUS "WINMM_LIBRARY is missing but it is marked as \"no-require\"")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 911B247D-8CEC-4924-8FCD-558124D2A529;imm32;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-require,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark imm32 `
+# Disable for this platform: `mulle-sourcetree mark imm32 no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark imm32 no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "imm32")
+   else()
+      if( NOT IMM32_LIBRARY)
+         foreach( _TMP_IMM32_LIBRARY_TARGET imm32)
+            if( TARGET ${_TMP_IMM32_LIBRARY_TARGET})
+               set( IMM32_LIBRARY ${_TMP_IMM32_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT IMM32_LIBRARY)
+            find_library( IMM32_LIBRARY NAMES
+               imm32
+            )
+         endif()
+         message( STATUS "IMM32_LIBRARY is ${IMM32_LIBRARY}")
+      endif()
+      if( IMM32_LIBRARY)
+            #
+            # Add IMM32_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark imm32 no-cmake-add`
+            #
+            if( NOT ${IMM32_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${IMM32_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Enable with: `mulle-sourcetree mark imm32 require`
+         message( STATUS "IMM32_LIBRARY is missing but it is marked as \"no-require\"")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 87CF5AC1-8F30-4519-A204-651874CA4C4F;setupapi;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-require,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark setupapi `
+# Disable for this platform: `mulle-sourcetree mark setupapi no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark setupapi no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "setupapi")
+   else()
+      if( NOT SETUPAPI_LIBRARY)
+         foreach( _TMP_SETUPAPI_LIBRARY_TARGET setupapi)
+            if( TARGET ${_TMP_SETUPAPI_LIBRARY_TARGET})
+               set( SETUPAPI_LIBRARY ${_TMP_SETUPAPI_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT SETUPAPI_LIBRARY)
+            find_library( SETUPAPI_LIBRARY NAMES
+               setupapi
+            )
+         endif()
+         message( STATUS "SETUPAPI_LIBRARY is ${SETUPAPI_LIBRARY}")
+      endif()
+      if( SETUPAPI_LIBRARY)
+            #
+            # Add SETUPAPI_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark setupapi no-cmake-add`
+            #
+            if( NOT ${SETUPAPI_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${SETUPAPI_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Enable with: `mulle-sourcetree mark setupapi require`
+         message( STATUS "SETUPAPI_LIBRARY is missing but it is marked as \"no-require\"")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 50C180F8-A02D-4CCE-9E25-89407A7B39EB;version;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-require,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark version `
+# Disable for this platform: `mulle-sourcetree mark version no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark version no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "version")
+   else()
+      if( NOT VERSION_LIBRARY)
+         foreach( _TMP_VERSION_LIBRARY_TARGET version)
+            if( TARGET ${_TMP_VERSION_LIBRARY_TARGET})
+               set( VERSION_LIBRARY ${_TMP_VERSION_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT VERSION_LIBRARY)
+            find_library( VERSION_LIBRARY NAMES
+               version
+            )
+         endif()
+         message( STATUS "VERSION_LIBRARY is ${VERSION_LIBRARY}")
+      endif()
+      if( VERSION_LIBRARY)
+            #
+            # Add VERSION_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark version no-cmake-add`
+            #
+            if( NOT ${VERSION_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${VERSION_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Enable with: `mulle-sourcetree mark version require`
+         message( STATUS "VERSION_LIBRARY is missing but it is marked as \"no-require\"")
+      endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 97735EAF-536F-4D89-A75A-95EB52A725D0;dinput8;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-require,no-share,no-update,only-platform-windows;
+# Disable with : `mulle-sourcetree mark dinput8 `
+# Disable for this platform: `mulle-sourcetree mark dinput8 no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark dinput8 no-cmake-sdk-<name>`
+#
+if( ${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+   if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+      list( APPEND OS_SPECIFIC_LIBRARIES "dinput8")
+   else()
+      if( NOT DINPUT8_LIBRARY)
+         foreach( _TMP_DINPUT8_LIBRARY_TARGET dinput8)
+            if( TARGET ${_TMP_DINPUT8_LIBRARY_TARGET})
+               set( DINPUT8_LIBRARY ${_TMP_DINPUT8_LIBRARY_TARGET})
+               break()
+            endif()
+         endforeach()
+         if( NOT DINPUT8_LIBRARY)
+            find_library( DINPUT8_LIBRARY NAMES
+               dinput8
+            )
+         endif()
+         message( STATUS "DINPUT8_LIBRARY is ${DINPUT8_LIBRARY}")
+      endif()
+      if( DINPUT8_LIBRARY)
+            #
+            # Add DINPUT8_LIBRARY to OS_SPECIFIC_LIBRARIES list.
+            # Disable with: `mulle-sourcetree mark dinput8 no-cmake-add`
+            #
+            if( NOT ${DINPUT8_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+               list( APPEND OS_SPECIFIC_LIBRARIES ${DINPUT8_LIBRARY})
+            endif()
+            # intentionally left blank
+      else()
+         # Enable with: `mulle-sourcetree mark dinput8 require`
+         message( STATUS "DINPUT8_LIBRARY is missing but it is marked as \"no-require\"")
+      endif()
+   endif()
+endif()

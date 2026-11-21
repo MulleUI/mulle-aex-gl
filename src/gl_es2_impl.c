@@ -1438,13 +1438,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
     gl_es2_ctx_release(c);
     return;
   }
-  /* The clear changes the framebuffer contents outside a draw; first flush any
-   * deferred GPU output into the CPU buffers (so the clear reads-modifies-writes
-   * current data), then advance the generation so a GPU backend re-seeds. */
-  if (c->backend_ && c->backend_->flush_) {
-    c->backend_->flush_(c->backend_);
-  }
-  c->framebuffer_->content_generation_++;
   uint32_t clear_rect_left;
   uint32_t clear_rect_top;
   uint32_t clear_rect_right;
@@ -1452,6 +1445,44 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
   gl_es2_ctx_get_normalized_scissor_rect(c, &clear_rect_left, &clear_rect_top, &clear_rect_right, &clear_rect_bottom);
   uint32_t clear_rect_width = clear_rect_right - clear_rect_left;
   uint32_t clear_rect_height = clear_rect_bottom - clear_rect_top;
+
+  /* A full-screen clear that covers every attachment still in use discards all
+   * deferred GPU output, so there is nothing to read back first. Flushing here
+   * would copy the whole framebuffer back just to overwrite it. */
+  int clear_covers_all = 1;
+  int fb_width = 0;
+  int fb_height = 0;
+  void *clear_color_ptr = NULL;
+  size_t clear_color_stride = 0;
+  if (mask & GL_ES2_COLOR_BUFFER_BIT) {
+    gl_es2_framebuffer_attachment_raw_ptr(&c->framebuffer_->color_attachment0_,
+                                          &clear_color_ptr, &clear_color_stride);
+  }
+  if (!gl_es2_framebuffer_get_dims(c->framebuffer_, &fb_width, &fb_height) ||
+      clear_rect_left != 0 || clear_rect_top != 0 ||
+      clear_rect_width != (uint32_t) fb_width || clear_rect_height != (uint32_t) fb_height ||
+      !(mask & GL_ES2_COLOR_BUFFER_BIT) || !clear_color_ptr) {
+    clear_covers_all = 0;
+  }
+  if (c->is_depth_test_enabled_ &&
+      c->framebuffer_->depth_attachment_.kind_ != gl_es2_faot_none &&
+      !(mask & GL_ES2_DEPTH_BUFFER_BIT)) {
+    clear_covers_all = 0;
+  }
+  if (c->is_stencil_test_enabled_ &&
+      c->framebuffer_->stencil_attachment_.kind_ != gl_es2_faot_none &&
+      !(mask & GL_ES2_STENCIL_BUFFER_BIT)) {
+    clear_covers_all = 0;
+  }
+  if (c->backend_) {
+    if (clear_covers_all && c->backend_->discard_) {
+      c->backend_->discard_(c->backend_, clear_color_ptr, clear_color_stride,
+                            (unsigned int) fb_width, (unsigned int) fb_height);
+    } else if (c->backend_->flush_) {
+      c->backend_->flush_(c->backend_);
+    }
+  }
+  c->framebuffer_->content_generation_++;
 
   if (mask & GL_ES2_COLOR_BUFFER_BIT) {
     void *bitmap;
@@ -2817,8 +2848,6 @@ static void perform_draw(primitive_assembly_mode_t mode,
     return;
   }
 
-  sl_program_load_uniforms_for_execution(prog, GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS, c->sampler_2D_uniform_loading_table_, c->sampler_Cube_uniform_loading_table_);
-
   /* Normalize the draw into one value. Everything above computed the fields from
    * the GL state; from here on the software rasterizer and any GPU backend read
    * the same struct, so the projection cannot drift between the two paths. */
@@ -2905,6 +2934,7 @@ static void perform_draw(primitive_assembly_mode_t mode,
     if (c->backend_ && c->backend_->flush_) {
       c->backend_->flush_(c->backend_);
     }
+    sl_program_load_uniforms_for_execution(prog, GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS, c->sampler_2D_uniform_loading_table_, c->sampler_Cube_uniform_loading_table_);
     aex_draw_params_call_software(&dp);
     /* The software path wrote the CPU-side buffers directly, so any GPU target
      * cache is now stale; advance the generation to force a re-seed next draw. */
@@ -3277,6 +3307,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GenerateMipmap
         gl_es2_ctx_release(c);
         return;
     }
+    s2d->content_revision_++;
   }
   gl_es2_ctx_release(c);
 }
@@ -4743,10 +4774,10 @@ GL_ES2_DECL_SPEC const gl_es2_ubyte *GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID
       break;
   }
   struct gl_es2_context *c = gl_es2_ctx();
-  gl_es2_log_GetString(c, name, cs);
+  gl_es2_log_GetString(c, name, (const gl_es2_ubyte *) cs);
   gl_es2_ctx_release(c);
 
-  return cs;
+  return (const gl_es2_ubyte *) cs;
 }
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetTexParameterfv)(gl_es2_enum target, gl_es2_enum pname, gl_es2_float *params) {
@@ -6474,6 +6505,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     //sprintf(s, "C:\\temp\\aex-debug\\tex%p.bmp", s2d);
     //dd_write_bmp(s, s2d);
   }
+  s2d->content_revision_++;
   gl_es2_ctx_release(c);
 }
 
@@ -7169,6 +7201,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexSubImage2D)
                       src_downwards_stride,
                       0, 0, width, height);
   free(premultiplied);
+  s2d->content_revision_++;
   gl_es2_ctx_release(c);
 }
 

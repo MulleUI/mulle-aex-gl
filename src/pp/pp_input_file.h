@@ -23,9 +23,9 @@
 struct preprocessor;
 
 struct pp_input_file {
-  int unpoppable_ : 1;
-  int have_input_ : 1;
-  int input_final_ : 1;
+  unsigned unpoppable_ :1;
+  unsigned have_input_ :1;
+  unsigned input_final_ :1;
 
   const void *input_;
   size_t input_size_;

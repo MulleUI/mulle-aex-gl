@@ -55,6 +55,8 @@ uint8_t *aex_pack_uniform_block(struct sl_uniform_table *ut, size_t *pbytes) {
     if (r) { free(name_buf); return NULL; }
     name_buf[name_length] = 0;
     if (!strncmp(name_buf, "gl_", 3)) continue;
+    /* Samplers are texture/sampler bindings, not uniform-block members. */
+    if (kind == slrak_sampler2D || kind == slrak_samplerCube) continue;
     if (aex_hlsl_uniform_kind_info((int) kind, NULL, &slots, NULL)) { free(name_buf); return NULL; }
     total_slots += slots;
   }
@@ -77,6 +79,8 @@ uint8_t *aex_pack_uniform_block(struct sl_uniform_table *ut, size_t *pbytes) {
     if (r) { free(data); free(name_buf); return NULL; }
     name_buf[name_length] = 0;
     if (!strncmp(name_buf, "gl_", 3)) continue;
+    /* Samplers are texture/sampler bindings, not uniform-block members. */
+    if (kind == slrak_sampler2D || kind == slrak_samplerCube) continue;
     if (aex_hlsl_uniform_kind_info((int) kind, &words, &slots, NULL)) { free(data); free(name_buf); return NULL; }
     {
       size_t words_per_slot = words / slots;

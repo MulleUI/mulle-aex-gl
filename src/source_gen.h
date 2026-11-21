@@ -35,7 +35,7 @@ struct source_gen {
 
   /* Non-zero if we are inside a multi-line comment
    * { and } have no indentation effect while inside comments */
-  int inside_comment_:1;
+  unsigned inside_comment_:1;
 
   /* The line buffer, accumulates output from sg_printf(), until a full line
    * is emitted, at which point it emits the line with proper indentation. */

@@ -22,9 +22,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <sys/types.h>
-#include <sys/wait.h>
+#ifdef __linux__
 #include <unistd.h>
+#endif
 
 #include "demo-common.h"
 
@@ -91,50 +91,50 @@ static unsigned char   *read_frame( const char *path)
 
 /* Re-exec the demo with a single check selected, so a crash in one check does
  * not abort the others. The child writes the final framebuffer to frame_path,
- * so the parent can show what the check actually rendered. */
+ * so the parent can show what the check actually rendered.
+ *
+ * Uses SDL's portable process API so the same code runs on POSIX and Windows;
+ * a crashed child shows up as a negative or abnormal exit code. */
 static int   run_check( const char *argv0, int index, const char *frame_path)
 {
-   char   index_text[ 16];
-   char   *args[ 5];
-   pid_t  pid;
-   int    status;
+   char          index_text[ 16];
+   const char   *args[ 5];
+   SDL_Process  *process;
+   int           exitcode;
 
    snprintf( index_text, sizeof( index_text), "%d", index);
-   args[ 0] = (char *) self_path( argv0);
-   args[ 1] = (char *) "--run-check";
+   args[ 0] = self_path( argv0);
+   args[ 1] = "--run-check";
    args[ 2] = index_text;
-   args[ 3] = (char *) frame_path;
+   args[ 3] = frame_path;
    args[ 4] = NULL;
 
-   pid = fork();
-   if( pid == 0)
+   /* pipe_stdio is false, so the child inherits our stdout/stderr and its
+    * PASS/FAIL lines and diagnostics show up directly. */
+   process = SDL_CreateProcess( args, false);
+   if( ! process)
    {
-      execv( args[ 0], args);
-      _exit( 127);
-   }
-   if( pid < 0)
-   {
-      fprintf( stderr, "fork failed\n");
+      fprintf( stderr, "could not re-exec %s: %s\n", args[ 0], SDL_GetError());
       return( 1);
    }
 
-   if( waitpid( pid, &status, 0) < 0)
+   exitcode = 0;
+   if( ! SDL_WaitProcess( process, true, &exitcode))
    {
-      fprintf( stderr, "waitpid failed\n");
+      fprintf( stderr, "wait for check %d failed: %s\n", index, SDL_GetError());
+      SDL_DestroyProcess( process);
       return( 1);
    }
+   SDL_DestroyProcess( process);
 
-   if( WIFEXITED( status))
-   {
-      if( WEXITSTATUS( status) == 0)
-         return( 0);
-      if( WEXITSTATUS( status) == 127)
-         fprintf( stderr, "could not re-exec %s\n", args[ 0]);
-      return( 1);
-   }
+   if( exitcode == 0)
+      return( 0);
 
-   if( WIFSIGNALED( status))
-      fprintf( stderr, "check crashed with signal %d\n", WTERMSIG( status));
+   if( exitcode == 127)
+      fprintf( stderr, "could not re-exec %s\n", args[ 0]);
+   else if( exitcode < 0)
+      fprintf( stderr, "check crashed (exit code %d)\n", exitcode);
+
    return( 1);
 }
 
@@ -207,6 +207,26 @@ static void   paint_results( SDL_Window *window,
 }
 
 
+/* Build a per-check frame file path that works on POSIX and Windows. The
+ * child process and this parent share the file, so it only has to be unique
+ * within one run; SDL_GetTicks() plus the index is enough. */
+static void   frame_path_for( char *buf, size_t size, int index)
+{
+   const char   *dir;
+
+   dir = getenv( "TMPDIR");
+   if( ! dir)
+      dir = getenv( "TEMP");
+   if( ! dir)
+      dir = getenv( "TMP");
+   if( ! dir)
+      dir = ".";
+
+   snprintf( buf, size, "%s/mulle-aex-gl-regression-%u-%d.rgba",
+             dir, (unsigned int) SDL_GetTicks(), index);
+}
+
+
 int   main( int argc, char *argv[])
 {
    SDL_Event   event;
@@ -266,9 +286,7 @@ int   main( int argc, char *argv[])
    failed = 0;
    for( i = 0; i < NUM_REGRESSION_CHECKS; i++)
    {
-      snprintf( frame_path, sizeof( frame_path),
-                "/tmp/mulle-aex-gl-regression-%ld-%d.rgba",
-                (long) getpid(), i);
+      frame_path_for( frame_path, sizeof( frame_path), i);
       result = run_check( argv[ 0], i, frame_path);
       results[ i] = result;
       frames[ i] = regression_check_has_frame[ i] ? read_frame( frame_path)

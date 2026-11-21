@@ -32,8 +32,8 @@ struct situs;
 struct diags {
   /* Error flags, indicates whether compilation should be aborted,
    * the fatal_error_ indicates if compilation should be aborted _now_. */
-  int have_error_:1;
-  int fatal_error_:1;
+  unsigned have_error_:1;
+  unsigned fatal_error_:1;
 
   /* Print handlers for error reporting; dx_diags_init() will assign a default one that
    * logs to stderr. */

@@ -227,7 +227,7 @@ struct ir_body {
   /* If non-zero, construction failed at one point or another due to a failure
    * to allocate. This flag allows you to continue to construct and check for
    * failure once at the end. */
-  int alloc_error_ : 1;
+  unsigned alloc_error_ :1;
 
   /* Allocation map for IR_VIRTUAL, if the ref is non-zero then the virtual 
    * is taken. */

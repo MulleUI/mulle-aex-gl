@@ -30,14 +30,30 @@ extern "C" {
 /* Declaration specifier.
  *
  * On Windows a DLL exports nothing unless each symbol is marked; on other
- * platforms the default visibility exports everything. MULLE__AEX__GL_BUILD is
- * defined by the build when compiling this library itself (dllexport); a
- * consumer (e.g. the tests) does not define it and gets dllimport. */
+ * platforms the default visibility exports everything. This follows the same
+ * static/dynamic rules as MULLE__CONTAINER_GLOBAL:
+ *
+ *   MULLE__AEX__GL_BUILD             building this library (static or DLL)
+ *                                    -> dllexport (harmless for a static lib)
+ *   MULLE__AEX__GL_INCLUDE_DYNAMIC   consuming the DLL
+ *   (or the global MULLE_INCLUDE_DYNAMIC, unless _INCLUDE_STATIC)
+ *                                    -> dllimport
+ *   neither                          -> plain extern (static or direct-source
+ *                                       build, e.g. the demo compiling
+ *                                       ../src .c files into its executable;
+ *                                       here a
+ *                                       dllimport on a definition would be the
+ *                                       bug, plain extern is not)
+ */
 #if defined( _WIN32) || defined( __CYGWIN__)
 # if defined( MULLE__AEX__GL_BUILD)
-#  define GL_ES2_DECL_SPEC __declspec( dllexport)
+#  define GL_ES2_DECL_SPEC extern __declspec( dllexport)
 # else
-#  define GL_ES2_DECL_SPEC __declspec( dllimport)
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define GL_ES2_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define GL_ES2_DECL_SPEC extern
+#  endif
 # endif
 #else
 # define GL_ES2_DECL_SPEC

@@ -24,12 +24,19 @@
 #include "aex_vulkan_backend.h"
 #include "aex_spirv_emitter.h"
 #include "aex_uniform_pack.h"
+#include "aex_hlsl_emitter.h"
 #include "aex_attrib_fetch.h"
 #include "sampler_2d.h"
 #include "attrib_set.h"
 #include "sl_shader.h"
 #include "sl_uniforms.h"
 #include "primitive_assembly.h"
+
+#ifdef AEX_DEBUG_BACKEND
+# define AEX_VK_DEBUG(...) do { if (getenv("AEX_DEBUG_BACKEND")) fprintf(stderr, __VA_ARGS__); } while (0)
+#else
+# define AEX_VK_DEBUG(...) ((void) 0)
+#endif
 
 /* The Vulkan backend, second accelerator behind the seam (after D3D11). This
  * file currently lands the device creation, the diagnostic describe and the
@@ -46,11 +53,36 @@
 
 #ifdef AEX_HAVE_VULKAN
 
+static int vk_flush(struct aex_backend *backend);
+
 #include <vulkan/vulkan.h>
 
 /* One compiled pipeline, keyed by the program's vertex+fragment shader pair (same
  * cache key as the D3D11 backend). Holds the SPIR-V modules, the graphics
  * pipeline and its layout. */
+/* Cached uniform-block layout for one program. The uniform table is immutable
+ * after link, so the slab pointers and member offsets can be resolved once
+ * instead of running the name/location lookup on every draw. */
+struct vk_uniform_plan_entry {
+  const void *slab_;
+  size_t offset_;
+  size_t words_per_slot_;
+  size_t slots_;
+};
+
+struct vk_sampler_plan_entry {
+  const uint32_t *unit_;
+  size_t location_;
+};
+
+struct vk_uniform_plan {
+  struct vk_uniform_plan_entry *entries_;
+  size_t num_entries_;
+  struct vk_sampler_plan_entry *samplers_;
+  size_t num_samplers_;
+  size_t bytes_;
+};
+
 struct aex_vulkan_pipeline {
   struct sl_shader *vs_sh_;
   struct sl_shader *fs_sh_;
@@ -59,6 +91,7 @@ struct aex_vulkan_pipeline {
   VkShaderModule fs_mod_;
   VkPipelineLayout layout_;
   VkPipeline pipe_;
+  struct vk_uniform_plan plan_;
   struct aex_vulkan_pipeline *next_;
 };
 
@@ -92,7 +125,9 @@ struct aex_vulkan_backend {
   struct aex_vulkan_target target_;
   VkDescriptorSetLayout dsl_;      /* set 0: binding 0 = uniform block, 1+n = samplers */
   VkDescriptorPool dpool_;
-  VkDescriptorSet dset_;
+  VkDescriptorSet *dsets_;         /* descriptor sets handed out from dpool_ this batch */
+  uint32_t dset_cap_;
+  uint32_t dset_used_;
   VkCommandPool cmd_pool_;
   VkCommandBuffer cmd_;
   int cmd_in_flight_;             /* cmd_ was begun and not yet submitted */
@@ -100,8 +135,8 @@ struct aex_vulkan_backend {
   /* Persistent host-visible buffers reused across draws (grow-only). During a
    * batch they accumulate every draw's vertex/uniform data at increasing
    * offsets; the used offsets reset when the batch is submitted at flush. */
-  VkBuffer pv_buf_;  VkDeviceMemory pv_mem_;  size_t pv_cap_;
-  VkBuffer pu_buf_;  VkDeviceMemory pu_mem_;  size_t pu_cap_;
+  VkBuffer pv_buf_;  VkDeviceMemory pv_mem_;  size_t pv_cap_;  void *pv_map_;
+  VkBuffer pu_buf_;  VkDeviceMemory pu_mem_;  size_t pu_cap_;  void *pu_map_;
   size_t frame_vused_, frame_uused_;
 
   /* Frame batching: draws between flushes are recorded into one command buffer
@@ -113,6 +148,16 @@ struct aex_vulkan_backend {
   uint32_t frame_set_count_;      /* descriptor sets allocated this batch */
   VkBuffer seed_stage_;           /* seed staging buffer, freed after frame submit */
   VkDeviceMemory seed_stage_mem_;
+
+  /* Buffers retired during an open frame: a growing vertex/uniform buffer must
+   * not be destroyed while draws already recorded in this command buffer still
+   * reference it. They are parked here and freed once the frame is submitted
+   * and the queue has drained. */
+  struct aex_vk_retired_buffer {
+    VkBuffer buf_;
+    VkDeviceMemory mem_;
+    struct aex_vk_retired_buffer *next_;
+  } *retired_buffers_;
   VkSampler sampler_linear_;
   VkSampler sampler_nearest_;
 
@@ -121,6 +166,7 @@ struct aex_vulkan_backend {
   struct aex_vk_sampler_cache {
     struct sampler_2d *s2d_;
     void *bitmap0_;
+    uint32_t content_revision_;
     int width_, height_, num_maps_;
     VkImage img_;
     VkDeviceMemory mem_;
@@ -625,6 +671,90 @@ static int attr_location(struct sl_shader *vs, int reg) {
   return -1;
 }
 
+static void vk_free_uniform_plan(struct vk_uniform_plan *plan) {
+  free(plan->entries_);
+  free(plan->samplers_);
+  memset(plan, 0, sizeof(*plan));
+}
+
+/* Resolve the uniform table once: which locations are block members, where their
+ * slabs live, and which locations are sampler bindings. Mirrors the emitter and
+ * aex_pack_uniform_block: gl_* builtins and samplers are not block members. */
+static int vk_build_uniform_plan(struct sl_uniform_table *ut, struct vk_uniform_plan *plan) {
+  size_t num_locations = 0;
+  size_t max_name_length = 0;
+  size_t loc;
+  size_t slot = 0;
+  char *name_buf;
+  int rc = -1;
+
+  memset(plan, 0, sizeof(*plan));
+  if (!ut) return 0;
+  if (sl_uniform_table_num_locations(ut, &num_locations)) return -1;
+  if (!num_locations) return 0;
+  if (sl_uniform_table_max_name_length(ut, &max_name_length)) return -1;
+
+  plan->entries_ = (struct vk_uniform_plan_entry *)
+    calloc(num_locations, sizeof(*plan->entries_));
+  plan->samplers_ = (struct vk_sampler_plan_entry *)
+    calloc(num_locations, sizeof(*plan->samplers_));
+  name_buf = (char *) malloc(max_name_length + 1);
+  if (!plan->entries_ || !plan->samplers_ || !name_buf) goto done;
+
+  for (loc = 0; loc < num_locations; loc++) {
+    void *slab = NULL;
+    sl_reg_alloc_kind_t kind = slrak_void;
+    size_t name_length = 0;
+    size_t words = 0;
+    size_t slots = 0;
+
+    if (sl_uniform_get_location_info(ut, loc, &slab, &kind, &name_length,
+                                     name_buf, NULL, NULL)) goto done;
+    name_buf[name_length] = 0;
+    if (!strncmp(name_buf, "gl_", 3)) continue;
+    if (kind == slrak_sampler2D) {
+      plan->samplers_[plan->num_samplers_].unit_ = (const uint32_t *) slab;
+      plan->samplers_[plan->num_samplers_].location_ = loc;
+      plan->num_samplers_++;
+      continue;
+    }
+    if (kind == slrak_samplerCube) continue;
+    if (!slab) goto done;
+    if (aex_hlsl_uniform_kind_info((int) kind, &words, &slots, NULL)) goto done;
+    if (!slots || (words % slots)) goto done;
+    plan->entries_[plan->num_entries_].slab_ = slab;
+    plan->entries_[plan->num_entries_].offset_ = slot * 16;
+    plan->entries_[plan->num_entries_].words_per_slot_ = words / slots;
+    plan->entries_[plan->num_entries_].slots_ = slots;
+    plan->num_entries_++;
+    slot += slots;
+  }
+  plan->bytes_ = slot * 16;
+  rc = 0;
+
+done:
+  free(name_buf);
+  if (rc) vk_free_uniform_plan(plan);
+  return rc;
+}
+
+static void vk_pack_uniform_plan(const struct vk_uniform_plan *plan, uint8_t *dst) {
+  size_t i;
+  if (!plan->bytes_) return;
+  memset(dst, 0, plan->bytes_);
+  for (i = 0; i < plan->num_entries_; i++) {
+    const struct vk_uniform_plan_entry *e = plan->entries_ + i;
+    const uint32_t *src = (const uint32_t *) e->slab_;
+    size_t col;
+    for (col = 0; col < e->slots_; col++) {
+      size_t w;
+      uint32_t *out = (uint32_t *) (dst + e->offset_ + col * 16);
+      const uint32_t *in = src + col * e->words_per_slot_;
+      for (w = 0; w < e->words_per_slot_; w++) out[w] = in[w];
+    }
+  }
+}
+
 /* Build (or fetch from cache) the pipeline for this program. The pipeline bakes
  * in the blend/depth/cull state and the vertex input layout, so it is keyed by
  * the shader pair plus a signature of the state that affects it. For the first
@@ -877,6 +1007,8 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   if (vkCreateGraphicsPipelines(b->device_, VK_NULL_HANDLE, 1, &gpci, NULL, &p->pipe_) != VK_SUCCESS)
     goto done;
 
+  if (vk_build_uniform_plan(params->uniforms_, &p->plan_)) goto done;
+
   p->next_ = b->pipelines_;
   b->pipelines_ = p;
   rc = 0;
@@ -890,6 +1022,7 @@ done:
       if (p->layout_) vkDestroyPipelineLayout(b->device_, p->layout_, NULL);
       if (p->vs_mod_) vkDestroyShaderModule(b->device_, p->vs_mod_, NULL);
       if (p->fs_mod_) vkDestroyShaderModule(b->device_, p->fs_mod_, NULL);
+      vk_free_uniform_plan(&p->plan_);
       free(p);
     }
     return NULL;
@@ -926,51 +1059,17 @@ static int vk_upload_buffer(struct aex_vulkan_backend *b, VkBufferUsageFlags usa
   return 0;
 }
 
-/* Update a persistent host-visible buffer: (re)allocate only when the data
- * outgrows the current capacity, otherwise map and overwrite in place. Returns
- * 0 on success. *pcap_ updated to the new capacity. */
-static int vk_update_persistent(struct aex_vulkan_backend *b, VkBufferUsageFlags usage,
-                                const void *data, size_t bytes,
-                                VkBuffer *pbuf, VkDeviceMemory *pmem, size_t *pcap) {
-  if (bytes > *pcap) {
-    size_t cap = bytes < 4096 ? 4096 : bytes;
-    VkBufferCreateInfo bci;
-    VkMemoryRequirements mr;
-    VkMemoryAllocateInfo mai;
-    if (*pbuf) { vkDestroyBuffer(b->device_, *pbuf, NULL); *pbuf = VK_NULL_HANDLE; }
-    if (*pmem) { vkFreeMemory(b->device_, *pmem, NULL); *pmem = VK_NULL_HANDLE; }
-    memset(&bci, 0, sizeof(bci));
-    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bci.size = cap;
-    bci.usage = usage;
-    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vkCreateBuffer(b->device_, &bci, NULL, pbuf) != VK_SUCCESS) return -1;
-    vkGetBufferMemoryRequirements(b->device_, *pbuf, &mr);
-    memset(&mai, 0, sizeof(mai));
-    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    mai.allocationSize = mr.size;
-    if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
-                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                            &mai.memoryTypeIndex)) return -1;
-    if (vkAllocateMemory(b->device_, &mai, NULL, pmem) != VK_SUCCESS) return -1;
-    if (vkBindBufferMemory(b->device_, *pbuf, *pmem, 0) != VK_SUCCESS) return -1;
-    *pcap = cap;
-  }
-  {
-    void *mapped = NULL;
-    if (vkMapMemory(b->device_, *pmem, 0, bytes, 0, &mapped) != VK_SUCCESS) return -1;
-    memcpy(mapped, data, bytes);
-    vkUnmapMemory(b->device_, *pmem);
-  }
-  return 0;
-}
-
-/* Ensure a persistent host-visible buffer has at least `needed` bytes, copying
- * existing contents to the new allocation when it must grow. Returns 0 on
- * success. */
+/* Ensure a persistent host-visible buffer has at least `needed` bytes and keep
+ * it mapped. Existing contents are copied to the new allocation when it grows.
+ * Returns 0 on success. */
 static int vk_reserve(struct aex_vulkan_backend *b, VkBufferUsageFlags usage, size_t needed,
-                      VkBuffer *pbuf, VkDeviceMemory *pmem, size_t *pcap) {
-  if (needed <= *pcap) return 0;
+                      VkBuffer *pbuf, VkDeviceMemory *pmem, size_t *pcap, void **pmap) {
+  if (needed <= *pcap) {
+    if (*pcap && !*pmap) {
+      if (vkMapMemory(b->device_, *pmem, 0, *pcap, 0, pmap) != VK_SUCCESS) return -1;
+    }
+    return 0;
+  }
   {
     size_t cap = needed < 65536 ? 65536 : needed * 2;
     VkBufferCreateInfo bci;
@@ -978,7 +1077,7 @@ static int vk_reserve(struct aex_vulkan_backend *b, VkBufferUsageFlags usage, si
     VkMemoryAllocateInfo mai;
     VkBuffer nbuf = VK_NULL_HANDLE;
     VkDeviceMemory nmem = VK_NULL_HANDLE;
-    void *nmapped = NULL, *omapped = NULL;
+    void *nmapped = NULL;
     memset(&bci, 0, sizeof(bci));
     bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bci.size = cap;
@@ -998,23 +1097,46 @@ static int vk_reserve(struct aex_vulkan_backend *b, VkBufferUsageFlags usage, si
     if (vkBindBufferMemory(b->device_, nbuf, nmem, 0) != VK_SUCCESS) {
       vkFreeMemory(b->device_, nmem, NULL); vkDestroyBuffer(b->device_, nbuf, NULL); return -1;
     }
+    if (vkMapMemory(b->device_, nmem, 0, cap, 0, &nmapped) != VK_SUCCESS) {
+      vkFreeMemory(b->device_, nmem, NULL); vkDestroyBuffer(b->device_, nbuf, NULL); return -1;
+    }
     if (*pbuf && *pmem && *pcap) {
-      if (vkMapMemory(b->device_, nmem, 0, *pcap, 0, &nmapped) == VK_SUCCESS &&
-          vkMapMemory(b->device_, *pmem, 0, *pcap, 0, &omapped) == VK_SUCCESS) {
-        memcpy(nmapped, omapped, *pcap);
-        vkUnmapMemory(b->device_, *pmem);
-        vkUnmapMemory(b->device_, nmem);
+      if (!*pmap) {
+        if (vkMapMemory(b->device_, *pmem, 0, *pcap, 0, pmap) != VK_SUCCESS) {
+          vkUnmapMemory(b->device_, nmem);
+          vkFreeMemory(b->device_, nmem, NULL);
+          vkDestroyBuffer(b->device_, nbuf, NULL);
+          return -1;
+        }
+      }
+      memcpy(nmapped, *pmap, *pcap);
+      vkUnmapMemory(b->device_, *pmem);
+      *pmap = NULL;
+    }
+    /* The old buffer may already be bound by draws recorded into the open
+     * command buffer. Freeing it now would leave those commands dangling, so
+     * park it on the retire list to be freed after the frame is submitted. */
+    if (*pbuf) {
+      struct aex_vk_retired_buffer *r = NULL;
+      if (b->frame_open_) r = (struct aex_vk_retired_buffer *) malloc(sizeof(*r));
+      if (r) {
+        r->buf_ = *pbuf;
+        r->mem_ = *pmem;
+        r->next_ = b->retired_buffers_;
+        b->retired_buffers_ = r;
+      }
+      else {
+        vkDestroyBuffer(b->device_, *pbuf, NULL);
+        if (*pmem) vkFreeMemory(b->device_, *pmem, NULL);
       }
     }
-    if (*pbuf) vkDestroyBuffer(b->device_, *pbuf, NULL);
-    if (*pmem) vkFreeMemory(b->device_, *pmem, NULL);
-    *pbuf = nbuf; *pmem = nmem; *pcap = cap;
+    *pbuf = nbuf; *pmem = nmem; *pcap = cap; *pmap = nmapped;
   }
   return 0;
 }
 
 /* Map a persistent buffer and copy `bytes` from `data` at byte offset `off`. */
-static int vk_write_at(struct aex_vulkan_backend *b, VkDeviceMemory mem, size_t off,
+static int __attribute__((unused)) vk_write_at(struct aex_vulkan_backend *b, VkDeviceMemory mem, size_t off,
                        const void *data, size_t bytes) {
   void *mapped = NULL;
   if (vkMapMemory(b->device_, mem, off, bytes, 0, &mapped) != VK_SUCCESS) return -1;
@@ -1138,19 +1260,22 @@ static int vk_get_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
                           VkImageView *pview) {
   struct aex_vk_sampler_cache *e;
   void *bitmap0;
+  uint32_t rev;
   int w, h, nm;
   if (!s2d || !s2d->num_maps_ || !s2d->mipmaps_ || !s2d->mipmaps_[0].bitmap_) return -1;
   bitmap0 = s2d->mipmaps_[0].bitmap_;
   w = s2d->mipmaps_[0].width_;
   h = s2d->mipmaps_[0].height_;
   nm = s2d->num_maps_;
+  rev = s2d->content_revision_;
   for (e = b->sampler_cache_; e; e = e->next_) {
     if (e->s2d_ == s2d && e->bitmap0_ == bitmap0 && e->width_ == w &&
-        e->height_ == h && e->num_maps_ == nm) {
+        e->height_ == h && e->num_maps_ == nm && e->content_revision_ == rev) {
       *pview = e->view_;
       return 0;
     }
   }
+  AEX_VK_DEBUG("vk upload sampler %p %dx%d maps=%d rev=%u\n", (void *) s2d, w, h, nm, rev);
   /* (Re)upload. Free an existing entry for this sampler first. */
   for (e = b->sampler_cache_; e; e = e->next_) {
     if (e->s2d_ == s2d) {
@@ -1159,6 +1284,7 @@ static int vk_get_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
       if (e->mem_) vkFreeMemory(b->device_, e->mem_, NULL);
       e->view_ = VK_NULL_HANDLE; e->img_ = VK_NULL_HANDLE; e->mem_ = VK_NULL_HANDLE;
       e->bitmap0_ = bitmap0; e->width_ = w; e->height_ = h; e->num_maps_ = nm;
+      e->content_revision_ = rev;
       if (vk_upload_sampler(b, s2d, &e->img_, &e->mem_, &e->view_)) return -1;
       *pview = e->view_;
       return 0;
@@ -1167,6 +1293,7 @@ static int vk_get_sampler(struct aex_vulkan_backend *b, struct sampler_2d *s2d,
   e = (struct aex_vk_sampler_cache *) calloc(1, sizeof(*e));
   if (!e) return -1;
   e->s2d_ = s2d; e->bitmap0_ = bitmap0; e->width_ = w; e->height_ = h; e->num_maps_ = nm;
+  e->content_revision_ = rev;
   if (vk_upload_sampler(b, s2d, &e->img_, &e->mem_, &e->view_)) { free(e); return -1; }
   e->next_ = b->sampler_cache_;
   b->sampler_cache_ = e;
@@ -1185,8 +1312,13 @@ static int vk_frame_begin(struct aex_vulkan_backend *b, struct aex_draw_params *
   VkRenderPassBeginInfo rbi;
   VkClearValue clears[2];
 
+  AEX_VK_DEBUG("vk frame begin %ux%u skip=%d rgba=%p gen=%lu\n",
+               width, height, can_skip_seed, (void *) params->rgba_,
+               params->framebuffer_generation_);
   vkResetDescriptorPool(b->device_, b->dpool_, 0);
   b->frame_set_count_ = 0;
+  b->dset_cap_ = 0;
+  b->dset_used_ = 0;
   b->frame_vused_ = 0;
   b->frame_uused_ = 0;
   b->frame_width_ = width;
@@ -1286,6 +1418,29 @@ static int vk_frame_begin(struct aex_vulkan_backend *b, struct aex_draw_params *
                        VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
     }
+    /* Start each frame with a clean depth-stencil buffer even when the color
+     * target is carried over; otherwise stencil state from the previous frame
+     * accumulates and the stencil fills leak or clip incorrectly. */
+    {
+      VkClearValue dc;
+      VkImageSubresourceRange rng;
+      dc.depthStencil.depth = 1.0f;
+      dc.depthStencil.stencil = 0;
+      memset(&rng, 0, sizeof(rng));
+      rng.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+      rng.levelCount = 1;
+      rng.layerCount = 1;
+      vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      vkCmdClearDepthStencilImage(b->cmd_, b->target_.depth_,
+                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dc, 1, &rng);
+      vk_image_barrier(b->cmd_, b->target_.depth_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+    }
     b->color_in_attachment_ = 1;
   }
 
@@ -1306,6 +1461,18 @@ static int vk_frame_begin(struct aex_vulkan_backend *b, struct aex_draw_params *
 /* End the render pass, transition color to TRANSFER_SRC, end and submit the
  * command buffer once, and wait for it. Frees the deferred seed staging buffer.
  * Leaves the target holding the batch result. Returns 0 on success. */
+static void vk_release_retired_buffers(struct aex_vulkan_backend *b) {
+  struct aex_vk_retired_buffer *r = b->retired_buffers_;
+  while (r) {
+    struct aex_vk_retired_buffer *next = r->next_;
+    if (r->buf_) vkDestroyBuffer(b->device_, r->buf_, NULL);
+    if (r->mem_) vkFreeMemory(b->device_, r->mem_, NULL);
+    free(r);
+    r = next;
+  }
+  b->retired_buffers_ = NULL;
+}
+
 static int vk_frame_submit(struct aex_vulkan_backend *b) {
   VkSubmitInfo si;
   if (!b->frame_open_) return 0;
@@ -1325,7 +1492,38 @@ static int vk_frame_submit(struct aex_vulkan_backend *b) {
   b->frame_open_ = 0;
   if (b->seed_stage_mem_) { vkFreeMemory(b->device_, b->seed_stage_mem_, NULL); b->seed_stage_mem_ = VK_NULL_HANDLE; }
   if (b->seed_stage_) { vkDestroyBuffer(b->device_, b->seed_stage_, NULL); b->seed_stage_ = VK_NULL_HANDLE; }
+  vk_release_retired_buffers(b);
   return 0;
+}
+
+/* Hand out a descriptor set from the current batch. Sets are allocated in
+ * chunks, so a frame with hundreds of draws does not call the driver once per
+ * draw. The pool is reset at vk_frame_begin, which invalidates all sets. */
+static VkDescriptorSet vk_next_descriptor_set(struct aex_vulkan_backend *b) {
+  if (b->dset_used_ >= b->dset_cap_) {
+    uint32_t chunk = 256;
+    uint32_t i;
+    VkDescriptorSetAllocateInfo ai;
+    VkDescriptorSetLayout layouts[256];
+    VkDescriptorSet *grown;
+    if (b->dset_cap_ >= 8192) return VK_NULL_HANDLE;
+    if (b->dset_cap_ + chunk > 8192) chunk = 8192 - b->dset_cap_;
+    grown = (VkDescriptorSet *) realloc(b->dsets_,
+                                        (size_t) (b->dset_cap_ + chunk) *
+                                        sizeof(*b->dsets_));
+    if (!grown) return VK_NULL_HANDLE;
+    b->dsets_ = grown;
+    for (i = 0; i < chunk; i++) layouts[i] = b->dsl_;
+    memset(&ai, 0, sizeof(ai));
+    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool = b->dpool_;
+    ai.descriptorSetCount = chunk;
+    ai.pSetLayouts = layouts;
+    if (vkAllocateDescriptorSets(b->device_, &ai,
+                                 b->dsets_ + b->dset_cap_) != VK_SUCCESS) return VK_NULL_HANDLE;
+    b->dset_cap_ += chunk;
+  }
+  return b->dsets_[b->dset_used_++];
 }
 
 /* The general draw path. Renders one draw into params->rgba_ through Vulkan and
@@ -1338,15 +1536,14 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   struct attrib_set *as;
   struct aex_vulkan_pipeline *pipe;
   VkPrimitiveTopology topo;
-  uint8_t *cb_data = NULL;
   size_t cb_bytes = 0;
-  float *verts = NULL;
   const uint32_t *indices32 = NULL;
   uint32_t *own_indices = NULL;
   size_t num_vertices, num_cols, stride, u;
   unsigned int width, height;
   int has_depth;
   VkBuffer vbuf = VK_NULL_HANDLE, ubuf = VK_NULL_HANDLE;
+  VkDescriptorSet dset = VK_NULL_HANDLE;
   VkDeviceSize vertex_offset_ = 0, ubo_offset_ = 0, ubo_range_ = 0;
   VkDescriptorBufferInfo ubo_info;
   VkDescriptorImageInfo img_infos[16];
@@ -1355,6 +1552,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   int num_samplers = 0;
   VkImageView samp_views[16];
   int rc = 0;
+  const char *why = "unknown";
 
   if (!b) return 0;
   memset(samp_views, 0, sizeof(samp_views));
@@ -1363,17 +1561,25 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   pa = params->pa_;
   as = params->as_;
 
-  if (!vs_sh || !fs_sh || !pa || !as) return 0;
-  if (!mode_to_topology(params->mode_, &topo)) return 0;
-  if (!params->rgba_) return 0;
+  if (!vs_sh || !fs_sh || !pa || !as) { AEX_VK_DEBUG("vk decline: shader/pa/as\n"); return 0; }
+  if (!mode_to_topology(params->mode_, &topo) &&
+      params->mode_ != PAM_TRIANGLE_FAN && params->mode_ != PAM_LINE_LOOP) { AEX_VK_DEBUG("vk decline: topology %d\n", params->mode_); return 0; }
+  if (!params->rgba_) { AEX_VK_DEBUG("vk decline: no rgba\n"); return 0; }
   num_cols = pa->num_cols_;
   num_vertices = params->num_elements_;
-  if (!num_cols || !num_vertices) return 0;
+  if (!num_vertices) return 1; /* zero-element draw is a no-op */
+  if (!num_cols) { AEX_VK_DEBUG("vk decline: cols=%zu verts=%zu\n", num_cols, num_vertices); return 0; }
 
   width = params->screen_width_;
   height = params->screen_height_;
-  if (!width || !height) return 0;
-  has_depth = (params->zbuf_ != NULL) || params->enable_zbuf_test_;
+  if (!width || !height) { AEX_VK_DEBUG("vk decline: size\n"); return 0; }
+  /* The resident target always carries a depth-stencil attachment. NanoVG's
+   * stencil-based fills require a stencil buffer while its plain draws (text,
+   * rects) do not request depth; if the attachment's presence tracked the
+   * per-draw depth/stencil flags the target would be recreated between draws
+   * within a single frame, dropping every stencil fill. Keep the attachment
+   * constant and let the pipeline decide whether to test against it. */
+  has_depth = 1;
 
   /* Index buffer, expanded to uint32. Triangle-fan and line-loop have no Vulkan
    * topology, so expand them here into a triangle-list / line-list index
@@ -1405,12 +1611,13 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     }
     if (params->mode_ == PAM_TRIANGLE_FAN && num_vertices >= 3) {
       size_t ntri = (num_vertices - 2) * 3;
+      size_t base_index = params->indices_ ? 0 : params->arrayed_starting_index_;
       own_indices = (uint32_t *) malloc(ntri * sizeof(uint32_t));
       if (!own_indices) { free(src32); return 0; }
       for (i = 0; i < num_vertices - 2; i++) {
-        uint32_t v0 = src32 ? src32[0] : 0;
-        uint32_t v1 = src32 ? src32[i + 1] : (uint32_t) (i + 1);
-        uint32_t v2 = src32 ? src32[i + 2] : (uint32_t) (i + 2);
+        uint32_t v0 = src32 ? src32[0] : (uint32_t) base_index;
+        uint32_t v1 = src32 ? src32[i + 1] : (uint32_t) (base_index + i + 1);
+        uint32_t v2 = src32 ? src32[i + 2] : (uint32_t) (base_index + i + 2);
         own_indices[i * 3 + 0] = v0;
         own_indices[i * 3 + 1] = v1;
         own_indices[i * 3 + 2] = v2;
@@ -1421,11 +1628,12 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
       topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     } else if (params->mode_ == PAM_LINE_LOOP && num_vertices >= 2) {
       size_t nline = num_vertices * 2; /* each segment + closing segment */
+      size_t base_index = params->indices_ ? 0 : params->arrayed_starting_index_;
       own_indices = (uint32_t *) malloc(nline * sizeof(uint32_t));
       if (!own_indices) { free(src32); return 0; }
       for (i = 0; i < num_vertices; i++) {
-        uint32_t a = src32 ? src32[i] : (uint32_t) i;
-        uint32_t b = src32 ? src32[(i + 1) % num_vertices] : (uint32_t) ((i + 1) % num_vertices);
+        uint32_t a = src32 ? src32[i] : (uint32_t) (base_index + i);
+        uint32_t b = src32 ? src32[(i + 1) % num_vertices] : (uint32_t) (base_index + (i + 1) % num_vertices);
         own_indices[i * 2 + 0] = a;
         own_indices[i * 2 + 1] = b;
       }
@@ -1440,27 +1648,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     }
   }
 
-  /* Pack vertices exactly as the software path does. */
   stride = num_cols * sizeof(float);
-  verts = (float *) malloc(num_vertices * stride);
-  if (!verts) goto done;
-  for (u = 0; u < num_vertices; u++) {
-    size_t c;
-    for (c = 0; c < num_cols; c++) {
-      struct primitive_assembly_column_descriptor *cd = pa->column_descriptors_ + c;
-      float val;
-      if (cd->attrib_index_ >= 0 && (size_t) cd->attrib_index_ < as->num_attribs_) {
-        val = aex_attrib_fetch_component(as->attribs_ + cd->attrib_index_,
-                                         cd->attrib_element_index_, u, indices32);
-      } else {
-        val = 0.0f;
-      }
-      verts[u * num_cols + c] = val;
-    }
-  }
-
-  /* Uniform block. */
-  cb_data = aex_pack_uniform_block(params->uniforms_, &cb_bytes);
 
   /* Decide whether this draw can join the open batch, or needs a fresh one.
    * A new batch is required when none is open, the target shape changed, or the
@@ -1482,24 +1670,61 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
         b->target_valid_ = 1;
         b->dirty_ = 1;
       }
-      if (vk_ensure_target(b, width, height, has_depth)) goto done;
+      if (vk_ensure_target(b, width, height, has_depth)) { why = "ensure target"; goto done; }
       /* Also flush if a prior submitted batch left pixels not yet read back and
        * we are about to reseed from CPU data that already reflect them. */
-      if (vk_frame_begin(b, params, width, height, has_depth, can_skip_seed)) goto done;
+      if (vk_frame_begin(b, params, width, height, has_depth, can_skip_seed)) { why = "frame begin"; goto done; }
     }
   }
 
   pipe = vk_get_pipeline(b, params, topo, has_depth);
-  if (!pipe) goto done;
+  if (!pipe) { why = "no pipeline"; goto done; }
+
+  /* The uniform block size and layout are cached on the pipeline. Flush the
+   * current batch if this draw would not fit, then start a fresh batch that
+   * loads the pixels already rendered into the target. */
+  cb_bytes = pipe->plan_.bytes_;
+  {
+    size_t vbytes = num_vertices * stride;
+    size_t ubytes = cb_bytes ? cb_bytes : 16;
+    size_t voff_need = (b->frame_vused_ + 15) & ~(size_t) 15;
+    size_t uoff_need = (b->frame_uused_ + 255) & ~(size_t) 255;
+    if (voff_need + vbytes > b->pv_cap_ || uoff_need + ubytes > b->pu_cap_) {
+      if (vk_frame_submit(b)) goto done;
+      b->target_valid_ = 1;
+      b->dirty_ = 1;
+      if (vk_frame_begin(b, params, width, height, has_depth, 1)) {
+        why = "frame begin after capacity";
+        goto done;
+      }
+    }
+  }
 
   /* Append this draw's vertex data to the frame vertex buffer at an aligned
    * offset. */
   {
     size_t voff = (b->frame_vused_ + 15) & ~(size_t) 15;
     size_t vbytes = num_vertices * stride;
+    float *dst;
     if (vk_reserve(b, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, voff + vbytes,
-                   &b->pv_buf_, &b->pv_mem_, &b->pv_cap_)) goto done;
-    if (vk_write_at(b, b->pv_mem_, voff, verts, vbytes)) goto done;
+                   &b->pv_buf_, &b->pv_mem_, &b->pv_cap_, &b->pv_map_)) goto done;
+    dst = (float *) ((uint8_t *) b->pv_map_ + voff);
+    for (u = 0; u < num_vertices; u++) {
+      size_t c;
+      for (c = 0; c < num_cols; c++) {
+        struct primitive_assembly_column_descriptor *cd = pa->column_descriptors_ + c;
+        float val;
+        if (cd->attrib_index_ >= 0 && (size_t) cd->attrib_index_ < as->num_attribs_) {
+          val = aex_attrib_fetch_component(as->attribs_ + cd->attrib_index_,
+                                           cd->attrib_element_index_,
+                                           indices32 ? u : u + params->arrayed_starting_index_,
+                                           indices32);
+        } else {
+          val = 0.0f;
+        }
+        dst[u * num_cols + c] = val;
+      }
+    }
     b->frame_vused_ = voff + vbytes;
     vbuf = b->pv_buf_;
     vertex_offset_ = voff;
@@ -1510,9 +1735,11 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
     size_t uoff = (b->frame_uused_ + 255) & ~(size_t) 255;
     size_t ubytes = cb_bytes ? cb_bytes : 16;
     if (vk_reserve(b, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, uoff + ubytes,
-                   &b->pu_buf_, &b->pu_mem_, &b->pu_cap_)) goto done;
-    if (cb_data && cb_bytes) {
-      if (vk_write_at(b, b->pu_mem_, uoff, cb_data, cb_bytes)) goto done;
+                   &b->pu_buf_, &b->pu_mem_, &b->pu_cap_, &b->pu_map_)) goto done;
+    if (cb_bytes) {
+      vk_pack_uniform_plan(&pipe->plan_, (uint8_t *) b->pu_map_ + uoff);
+    } else {
+      memset((uint8_t *) b->pu_map_ + uoff, 0, 16);
     }
     b->frame_uused_ = uoff + ubytes;
     ubuf = b->pu_buf_;
@@ -1521,56 +1748,41 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   }
 
   /* Descriptor set for this draw. */
-  {
-    VkDescriptorSetAllocateInfo ai;
-    memset(&ai, 0, sizeof(ai));
-    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    ai.descriptorPool = b->dpool_;
-    ai.descriptorSetCount = 1;
-    ai.pSetLayouts = &b->dsl_;
-    if (vkAllocateDescriptorSets(b->device_, &ai, &b->dset_) != VK_SUCCESS) goto done;
-    b->frame_set_count_++;
-  }
+  dset = vk_next_descriptor_set(b);
+  if (dset == VK_NULL_HANDLE) { why = "descriptor alloc"; goto done; }
+  b->frame_set_count_++;
   memset(&ubo_info, 0, sizeof(ubo_info));
   ubo_info.buffer = ubuf;
   ubo_info.offset = ubo_offset_;
   ubo_info.range = ubo_range_;
   memset(writes, 0, sizeof(writes));
   writes[num_writes].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  writes[num_writes].dstSet = b->dset_;
+  writes[num_writes].dstSet = dset;
   writes[num_writes].dstBinding = 0;
   writes[num_writes].descriptorCount = 1;
   writes[num_writes].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   writes[num_writes].pBufferInfo = &ubo_info;
   num_writes++;
 
-  if (params->uniforms_ && params->sampler_2d_units_) {
-    size_t num_locations = 0;
-    size_t loc;
-    if (sl_uniform_table_num_locations(params->uniforms_, &num_locations)) goto done;
-    for (loc = 0; loc < num_locations && num_samplers < 16; loc++) {
-      void *slab = NULL;
-      sl_reg_alloc_kind_t kind = slrak_void;
-      size_t name_length = 0;
-      char namebuf[256];
+  if (params->sampler_2d_units_) {
+    size_t si;
+    for (si = 0; si < pipe->plan_.num_samplers_ && num_samplers < 16; si++) {
+      const struct vk_sampler_plan_entry *se = pipe->plan_.samplers_ + si;
       uint32_t unit;
       struct sampler_2d *s2d;
-      if (sl_uniform_get_location_info(params->uniforms_, loc, &slab, &kind,
-                                       &name_length, namebuf, NULL, NULL)) goto done;
-      if (kind != slrak_sampler2D) continue;
-      if (!slab) goto done;
-      unit = *(uint32_t *) slab;
-      if (unit >= params->num_sampler_2d_units_) goto done;
+      if (!se->unit_) { why = "sampler slab null"; goto done; }
+      unit = *se->unit_;
+      if (unit >= params->num_sampler_2d_units_) { why = "sampler unit range"; goto done; }
       s2d = (struct sampler_2d *) params->sampler_2d_units_[unit];
-      if (vk_get_sampler(b, s2d, &samp_views[num_samplers])) goto done;
+      if (vk_get_sampler(b, s2d, &samp_views[num_samplers])) { why = "sampler upload"; goto done; }
       memset(&img_infos[num_samplers], 0, sizeof(img_infos[num_samplers]));
       img_infos[num_samplers].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
       img_infos[num_samplers].imageView = samp_views[num_samplers];
       img_infos[num_samplers].sampler = (s2d->mag_filter_ == s2d_linear)
                                           ? b->sampler_linear_ : b->sampler_nearest_;
       writes[num_writes].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-      writes[num_writes].dstSet = b->dset_;
-      writes[num_writes].dstBinding = 1 + (uint32_t) loc;
+      writes[num_writes].dstSet = dset;
+      writes[num_writes].dstBinding = 1 + (uint32_t) se->location_;
       writes[num_writes].descriptorCount = 1;
       writes[num_writes].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
       writes[num_writes].pImageInfo = &img_infos[num_samplers];
@@ -1611,7 +1823,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
 
     vkCmdBindPipeline(b->cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->pipe_);
     vkCmdBindDescriptorSets(b->cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->layout_,
-                            0, 1, &b->dset_, 0, NULL);
+                            0, 1, &dset, 0, NULL);
     {
       VkDeviceSize off = vertex_offset_;
       vkCmdBindVertexBuffers(b->cmd_, 0, 1, &vbuf, &off);
@@ -1630,13 +1842,46 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
   rc = 1;
 
 done:
+  (void) why;
+  if (!rc) AEX_VK_DEBUG("vk decline: %s\n", why);
   /* cmd_ and the frame buffers are persistent; per-draw data lives in the frame
    * buffers at the recorded offsets and is submitted at flush. Sampler images
    * are owned by the sampler cache. Only the CPU-side temporaries are freed. */
-  free(verts);
   free(own_indices);
-  free(cb_data);
   return rc;
+}
+
+/* Submit deferred GPU work and wait, without the CPU readback that flush_ does. */
+static int vk_sync(struct aex_backend *backend) {
+  struct aex_vulkan_backend *b = vk_data(backend);
+  if (!b) return 0;
+  if (b->frame_open_) return vk_frame_submit(b) == 0;
+  return 1;
+}
+
+/* Drop deferred GPU output because the CPU-side framebuffer is about to be
+ * overwritten by a full-screen clear. This avoids both submitting stale draws
+ * and reading the old target back only to discard it. If the clear is for a
+ * different target than the resident one, preserve the resident target first. */
+static void vk_discard(struct aex_backend *backend, void *rgba, size_t stride,
+                       unsigned int width, unsigned int height) {
+  struct aex_vulkan_backend *b = vk_data(backend);
+  if (!b) return;
+  if (b->rb_rgba_ != rgba || b->rb_rgba_stride_ != stride ||
+      b->rb_width_ != width || b->rb_height_ != height) {
+    vk_flush(backend);
+    return;
+  }
+  if (b->frame_open_ && b->cmd_) {
+    vkResetCommandBuffer(b->cmd_, 0);
+    b->frame_open_ = 0;
+  }
+  if (b->seed_stage_mem_) { vkFreeMemory(b->device_, b->seed_stage_mem_, NULL); b->seed_stage_mem_ = VK_NULL_HANDLE; }
+  if (b->seed_stage_) { vkDestroyBuffer(b->device_, b->seed_stage_, NULL); b->seed_stage_ = VK_NULL_HANDLE; }
+  vk_release_retired_buffers(b);
+  b->color_in_attachment_ = 0;
+  b->target_valid_ = 0;
+  b->dirty_ = 0;
 }
 
 /* Copy the resident target back into the CPU framebuffer recorded by the last
@@ -1801,6 +2046,8 @@ struct aex_backend *aex_vulkan_backend_create(void) {
   backend->data_ = b;
   backend->draw_ = vk_draw;
   backend->flush_ = vk_flush;
+  backend->sync_ = vk_sync;
+  backend->discard_ = vk_discard;
 
   /* Descriptor pool: enough for one set with a uniform block and up to 16
    * samplers, reallocated per draw (sets are freed with the pool each draw). */
@@ -1868,19 +2115,24 @@ void aex_vulkan_backend_destroy(struct aex_backend *backend) {
         if (p->layout_) vkDestroyPipelineLayout(b->device_, p->layout_, NULL);
         if (p->vs_mod_) vkDestroyShaderModule(b->device_, p->vs_mod_, NULL);
         if (p->fs_mod_) vkDestroyShaderModule(b->device_, p->fs_mod_, NULL);
+        vk_free_uniform_plan(&p->plan_);
         free(p);
         p = next;
       }
       vk_destroy_target(b);
       if (b->dsl_) vkDestroyDescriptorSetLayout(b->device_, b->dsl_, NULL);
       if (b->dpool_) vkDestroyDescriptorPool(b->device_, b->dpool_, NULL);
+      free(b->dsets_);
       if (b->sampler_nearest_) vkDestroySampler(b->device_, b->sampler_nearest_, NULL);
       if (b->sampler_linear_) vkDestroySampler(b->device_, b->sampler_linear_, NULL);
       if (b->cmd_pool_) vkDestroyCommandPool(b->device_, b->cmd_pool_, NULL);
+      if (b->pv_map_) { vkUnmapMemory(b->device_, b->pv_mem_); b->pv_map_ = NULL; }
       if (b->pv_buf_) vkDestroyBuffer(b->device_, b->pv_buf_, NULL);
       if (b->pv_mem_) vkFreeMemory(b->device_, b->pv_mem_, NULL);
+      if (b->pu_map_) { vkUnmapMemory(b->device_, b->pu_mem_); b->pu_map_ = NULL; }
       if (b->pu_buf_) vkDestroyBuffer(b->device_, b->pu_buf_, NULL);
       if (b->pu_mem_) vkFreeMemory(b->device_, b->pu_mem_, NULL);
+      vk_release_retired_buffers(b);
       {
         struct aex_vk_sampler_cache *e = b->sampler_cache_;
         while (e) {

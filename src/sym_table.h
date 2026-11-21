@@ -61,7 +61,7 @@ struct sym_table {
 
 struct sym {
   /* Red-black tree fields */
-  int is_red_:1;
+  unsigned is_red_:1;
   struct sym *left_, *right_, *parent_;
 
   /* Next and previous symbols in insertion order, head of this is at sym_table::seq_ */

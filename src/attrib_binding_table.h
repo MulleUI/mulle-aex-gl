@@ -24,7 +24,7 @@ typedef enum attrib_binding_table_result {
 
 struct attrib_binding {
   struct attrib_binding *next_, *prev_, *left_, *right_, *parent_;
-  int is_red_:1;
+  unsigned is_red_:1;
 
   /* -1 if not bound, otherwise the bound index */
   int bound_index_;

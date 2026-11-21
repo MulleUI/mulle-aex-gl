@@ -12,45 +12,6 @@ if( MULLE_TRACE_INCLUDE)
 endif()
 
 #
-# Generated from sourcetree: 7EC9BB05-80EF-41C0-B8FE-BC8062E2402E;m;no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update;
-# Disable with : `mulle-sourcetree mark m `
-# Disable for this platform: `mulle-sourcetree mark m no-cmake-platform-${MULLE_UNAME}`
-# Disable for a sdk: `mulle-sourcetree mark m no-cmake-sdk-<name>`
-#
-if( COLLECT_ALL_LOAD_OS_SPECIFIC_LIBRARIES_AS_NAMES)
-   list( APPEND ALL_LOAD_OS_SPECIFIC_LIBRARIES "m")
-else()
-   if( NOT M_LIBRARY)
-      foreach( _TMP_M_LIBRARY_TARGET m)
-         if( TARGET ${_TMP_M_LIBRARY_TARGET})
-            set( M_LIBRARY ${_TMP_M_LIBRARY_TARGET})
-            break()
-         endif()
-      endforeach()
-      if( NOT M_LIBRARY)
-         find_library( M_LIBRARY NAMES
-            m
-         )
-      endif()
-      message( STATUS "M_LIBRARY is ${M_LIBRARY}")
-   endif()
-   if( M_LIBRARY)
-         #
-         # Add M_LIBRARY to ALL_LOAD_OS_SPECIFIC_LIBRARIES list.
-         # Disable with: `mulle-sourcetree mark m no-cmake-add`
-         #
-         if( NOT ${M_LIBRARY} IN_LIST ALL_LOAD_OS_SPECIFIC_LIBRARIES)
-            list( APPEND ALL_LOAD_OS_SPECIFIC_LIBRARIES ${M_LIBRARY})
-         endif()
-         # intentionally left blank
-   else()
-      # Disable with: `mulle-sourcetree mark m no-require-link`
-      message( SEND_ERROR "M_LIBRARY was not found in m")
-   endif()
-endif()
-
-
-#
 # Generated from sourcetree: 925DAF83-6C2D-48FD-94F9-3E46815D1F0D;d3d11;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;
 # Disable with : `mulle-sourcetree mark d3d11 `
 # Disable for this platform: `mulle-sourcetree mark d3d11 no-cmake-platform-${MULLE_UNAME}`
@@ -169,5 +130,44 @@ if( ${CMAKE_SYSTEM_NAME} MATCHES "Linux")
          # Disable with: `mulle-sourcetree mark vulkan no-require-link`
          message( SEND_ERROR "VULKAN_LIBRARY was not found in vulkan")
       endif()
+   endif()
+endif()
+
+
+#
+# Generated from sourcetree: 7EC9BB05-80EF-41C0-B8FE-BC8062E2402E;m;no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update;
+# Disable with : `mulle-sourcetree mark m `
+# Disable for this platform: `mulle-sourcetree mark m no-cmake-platform-${MULLE_UNAME}`
+# Disable for a sdk: `mulle-sourcetree mark m no-cmake-sdk-<name>`
+#
+if( COLLECT_ALL_LOAD_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+   list( APPEND ALL_LOAD_OS_SPECIFIC_LIBRARIES "m")
+else()
+   if( NOT M_LIBRARY)
+      foreach( _TMP_M_LIBRARY_TARGET m)
+         if( TARGET ${_TMP_M_LIBRARY_TARGET})
+            set( M_LIBRARY ${_TMP_M_LIBRARY_TARGET})
+            break()
+         endif()
+      endforeach()
+      if( NOT M_LIBRARY)
+         find_library( M_LIBRARY NAMES
+            m
+         )
+      endif()
+      message( STATUS "M_LIBRARY is ${M_LIBRARY}")
+   endif()
+   if( M_LIBRARY)
+         #
+         # Add M_LIBRARY to ALL_LOAD_OS_SPECIFIC_LIBRARIES list.
+         # Disable with: `mulle-sourcetree mark m no-cmake-add`
+         #
+         if( NOT ${M_LIBRARY} IN_LIST ALL_LOAD_OS_SPECIFIC_LIBRARIES)
+            list( APPEND ALL_LOAD_OS_SPECIFIC_LIBRARIES ${M_LIBRARY})
+         endif()
+         # intentionally left blank
+   else()
+      # Disable with: `mulle-sourcetree mark m no-require-link`
+      message( SEND_ERROR "M_LIBRARY was not found in m")
    endif()
 endif()

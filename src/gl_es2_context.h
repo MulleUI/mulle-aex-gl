@@ -253,7 +253,7 @@ struct gl_es2_program {
   struct named_object no_;
 
   /* glGetProgramiv(GL_DELETE_STATUS) */
-  int flagged_for_deletion_:1;
+  unsigned flagged_for_deletion_:1;
 
   struct gl_es2_program_shader_attachment vertex_shader_;
   struct gl_es2_program_shader_attachment fragment_shader_;
@@ -279,13 +279,13 @@ struct gl_es2_shader {
   struct gl_es2_program_shader_attachment *first_program_attached_to_;
 
   /* glGetShaderiv(GL_DELETE_STATUS) */
-  int flagged_for_deletion_:1;
+  unsigned flagged_for_deletion_:1;
 
   /* Number of programs whose linked executable still references this shader. */
   int num_programs_linked_;
 
   /* glGetShaderiv(GL_COMPILE_STATUS) */
-  int compilation_status_:1;
+  unsigned compilation_status_:1;
 
   struct sl_shader shader_;
 };
@@ -300,10 +300,10 @@ struct gl_es2_context {
   struct aex_backend *backend_;
 
   /* If non-zero, you can rely on this gl_es2_context to be a gl_es2_ctx_ field in a struct aex_gl_context. */
-  int is_egl_context_:1;
+  unsigned is_egl_context_:1;
 
   /* If non-zero, the current frame should dump the drawing in great detail to disk. Debug flag. */
-  int is_detailed_debug_frame_:1;
+  unsigned is_detailed_debug_frame_:1;
   int debug_frame_ordinal_; /* screenshot number of the debug frame */
   int debug_frame_op_;      /* draw operation number of the debug frame */
 
@@ -318,7 +318,7 @@ struct gl_es2_context {
    *
    * default is 0.
    */
-  int allow_internals_:1;
+  unsigned allow_internals_:1;
 
   struct ref_range_allocator framebuffer_rra_;
   struct named_object_table framebuffer_not_;
@@ -373,7 +373,7 @@ struct gl_es2_context {
   struct gl_es2_program *current_program_;
 
   /* is depth testing enabled ? - glEnable/glDisable(GL_DEPTH_TEST) */
-  int is_depth_test_enabled_:1;
+  unsigned is_depth_test_enabled_:1;
 
   /* glDepthFunc() - glGet(GL_DEPTH_FUNC) */
   primitive_assembly_zbuf_func_t zbuf_func_;
@@ -385,7 +385,7 @@ struct gl_es2_context {
   int32_t vp_x_, vp_y_, vp_width_, vp_height_;
 
   /* is culling enabled ? - glEnable/glDisable(GL_CULL_FACE) */
-  int is_culling_enabled_:1;
+  unsigned is_culling_enabled_:1;
 
   /* glCullFace() - glGet(GL_CULL_FACE_MODE) */
   enum gl_es2_cull_face cull_face_mode_;
@@ -416,17 +416,17 @@ struct gl_es2_context {
 
 
   /* glEnable(GL_SCISSOR_TEST), glDisable(GL_SCISSOR_TEST), glIsEnabled(GL_SCISSOR_TEST) */
-  int is_scissor_test_enabled_:1;
+  unsigned is_scissor_test_enabled_:1;
 
   /* glScissor() - glGet(GL_SCISSOR_BOX) */
   int32_t scissor_left_, scissor_bottom_counted_from_bottom_;
   int32_t scissor_width_, scissor_height_;
 
   /* glDepthMask(f) - glGet(GL_DEPTH_WRITEMASK) */
-  int depth_mask_:1;
+  unsigned depth_mask_:1;
 
   /* glColorMask(r,g,b,a) - glGet(GL_COLOR_WRITEMASK) */
-  int red_mask_:1, green_mask_:1, blue_mask_:1, alpha_mask_:1;
+  unsigned red_mask_:1, green_mask_:1, blue_mask_:1, alpha_mask_:1;
 
   /* glClearColor(r,g,b,a) - glGet(GL_COLOR_CLEAR_VALUE) */
   uint8_t clear_color_red_;
@@ -441,7 +441,7 @@ struct gl_es2_context {
   uint16_t clear_stencil_;
 
   /* is blending enabled? glEnable/glDisable(GL_BLEND) */
-  int is_blend_enabled_:1;
+  unsigned is_blend_enabled_:1;
 
   /* glBlendEquation & glGet(GL_BLEND_EQUATION_RGB) & glGet(GL_BLEND_EQUATION_ALPHA) */
   blend_eq_t blend_rgb_eq_;
@@ -469,32 +469,32 @@ struct gl_es2_context {
 
   /* glSampleCoverage(), glGet(GL_SAMPLE_COVERAGE_VALUE), glGet(GL_SAMPLE_COVERAGE_INVERT) */
   float sample_coverage_value_;
-  int sample_coverage_invert_:1;
+  unsigned sample_coverage_invert_:1;
 
   /* Pack and unpack alignment. glPixelStorei(), glGet(GL_ES2_PACK_ALIGNMENT), glGet(GL_ES2_UNPACK_ALIGNMENT) */
   int pack_alignment_;
   int unpack_alignment_;
 
   /* glPixelStorei(GL_UNPACK_PREMULTIPLY_ALPHA_WEBGL) */
-  int unpack_premultiply_alpha_:1;
+  unsigned unpack_premultiply_alpha_:1;
 
   /* Is stencil testing and writing enabled? glEnable/glDisable(GL_STENCIL_TEST) */
-  int is_stencil_test_enabled_:1;
+  unsigned is_stencil_test_enabled_:1;
 
   /* Is polygon offset enabled? glPolygonOffset(), glEnable/glDisable(GL_POLYGON_OFFSET_FILL) */
-  int is_polygon_offset_fill_enabled_:1;
+  unsigned is_polygon_offset_fill_enabled_:1;
 
   /* is dithering enabled? - glEnable/glDisable(GL_DITHER)
    * (not supported) */
-  int is_dither_enabled_:1;
+  unsigned is_dither_enabled_:1;
 
   /* Is sample alpha to coverage enabled? - glEnable/glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE)
    * (not supported) */
-  int is_sample_alpha_to_coverage_enabled_:1;
+  unsigned is_sample_alpha_to_coverage_enabled_:1;
 
   /* Is sample coverage enabled? - glEnable/glDisable(GL_SAMPLE_COVERAGE)
    * (not supported) */
-  int is_sample_coverage_enabled_:1;
+  unsigned is_sample_coverage_enabled_:1;
 };
 
 void gl_es2_ctx_init(struct gl_es2_context *c);

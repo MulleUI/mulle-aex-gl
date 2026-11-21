@@ -77,6 +77,7 @@
 #include "sl_quadop_snippet_inc.h"
 #include "sl_reg_alloc.h"
 #include "sl_reg_move.h"
+#include "sl_reg_move_simd.h"
 #include "sl_senop_snippet_inc.h"
 #include "sl_shader.h"
 #include "sl_stmt.h"

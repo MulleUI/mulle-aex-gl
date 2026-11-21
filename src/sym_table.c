@@ -471,6 +471,7 @@ static void st_process_insert(struct sym_table *st, struct sym *x) {
      * This implies that x is always red. */
     assert(x->is_red_);
     cycle_counter++;
+    (void) cycle_counter;
 
     struct sym *parent = x->parent_;
     if (!parent) {

@@ -1018,7 +1018,7 @@ int primitive_assembly_gather_attribs(struct primitive_assembly *pa, struct attr
               }
             }
             else {
-              pi8 = (uint8_t *restrict)p;
+              pi8 = (int8_t *restrict)p;
               for (row = 0; row < num_rows; ++row) {
                 *pf++ = ((float)pi8[indices[row]] + 128.f) * norm - 1.f;
               }
@@ -1094,7 +1094,7 @@ int primitive_assembly_gather_attribs(struct primitive_assembly *pa, struct attr
               }
             }
             else {
-              pi16 = (uint16_t *restrict)p;
+              pi16 = (int16_t *restrict)p;
               for (row = 0; row < num_rows; ++row) {
                 *pf++ = ((float)pi16[indices[row]] + 32768.f) * norm - 1.f;
               }
@@ -1170,7 +1170,7 @@ int primitive_assembly_gather_attribs(struct primitive_assembly *pa, struct attr
               }
             }
             else {
-              pi32 = (uint32_t *restrict)p;
+              pi32 = (int32_t *restrict)p;
               for (row = 0; row < num_rows; ++row) {
                 *pf++ = ((float)pi32[indices[row]] +  2147483648.f) * norm - 1.f;
               }
@@ -1560,7 +1560,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                                       cs->num_varyings_ * sizeof(float),
                                       (int32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SX,
                                       (int32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SY,
-                                      (int32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SZ,
+                                      (uint32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SZ,
                                       cs->num_varyings_ * sizeof(int32_t));
 
               v0 = cs->triangle_varyings_b_ + cs->num_varyings_ * clip_tri_idx;
@@ -2263,7 +2263,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                                       cs->num_varyings_ * sizeof(float),
                                       (int32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SX,
                                       (int32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SY,
-                                      (int32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SZ,
+                                      (uint32_t *)cs->triangle_varyings_b_ + CLIPPING_STAGE_IDX_SZ,
                                       cs->num_varyings_ * sizeof(int32_t));
 
               for (clip_tri_idx = 0; (clip_tri_idx + 2) < (3 * cs->num_triangles_in_b_); clip_tri_idx += 3) {

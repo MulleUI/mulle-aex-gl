@@ -22,15 +22,20 @@ extern "C" {
 
 #include "aex_backend.h"
 
-/* Export spec for the functions below. On Windows a DLL exports nothing unless
- * each symbol is marked; MULLE__AEX__GL_BUILD is defined when compiling this
- * library (dllexport), and a consumer gets dllimport. Elsewhere it is empty.
- * Mirrors GL_ES2_DECL_SPEC in gl_es2_impl.h. */
+/* Export spec for the functions below. Same static/dynamic rules as
+ * MULLE__CONTAINER_GLOBAL: building the library -> dllexport, consuming the
+ * DLL (MULLE__AEX__GL_INCLUDE_DYNAMIC / MULLE_INCLUDE_DYNAMIC) -> dllimport,
+ * otherwise plain extern (static or direct-source build). Mirrors
+ * GL_ES2_DECL_SPEC in gl_es2_impl.h. */
 #if defined( _WIN32) || defined( __CYGWIN__)
 # if defined( MULLE__AEX__GL_BUILD)
-#  define AEX_D3D11_DECL_SPEC __declspec( dllexport)
+#  define AEX_D3D11_DECL_SPEC extern __declspec( dllexport)
 # else
-#  define AEX_D3D11_DECL_SPEC __declspec( dllimport)
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define AEX_D3D11_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define AEX_D3D11_DECL_SPEC extern
+#  endif
 # endif
 #else
 # define AEX_D3D11_DECL_SPEC

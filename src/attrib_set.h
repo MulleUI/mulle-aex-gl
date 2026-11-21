@@ -73,12 +73,12 @@ struct attrib {
    * Signed integer types are normalized to -1..1 from their corresponding
    * MIN_INT, MAX_INT range. Unsigned integer types are normalized to
    * 0..1, from their corresponding 0, MAX_UINT range. */
-  int normalize_:1;
+  unsigned normalize_:1;
 
   /* If enabled (true,) ptr_ is deemed valid, and points into an array or is an
    * offset into the buffer specified by buf_. If disabled (false,) ptr_ is
    * ignored, and all 4 elements are accessed from the generic_value_ */
-  int enabled_:1;
+  unsigned enabled_:1;
 
   /* Pointer to the data if buf_ is NULL, alternatively, an offset (convert
    * to uintptr_t) into the buf_ if buf_ is not NULL. */
