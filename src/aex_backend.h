@@ -13,8 +13,15 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+
 #ifndef AEX_BACKEND_H
 #define AEX_BACKEND_H
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {

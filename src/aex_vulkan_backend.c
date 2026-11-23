@@ -53,7 +53,9 @@
 
 #ifdef AEX_HAVE_VULKAN
 
+struct aex_vulkan_backend;
 static int vk_flush(struct aex_backend *backend);
+static int vk_wait_frame(struct aex_vulkan_backend *b);
 
 #include <vulkan/vulkan.h>
 
@@ -131,6 +133,8 @@ struct aex_vulkan_backend {
   VkCommandPool cmd_pool_;
   VkCommandBuffer cmd_;
   int cmd_in_flight_;             /* cmd_ was begun and not yet submitted */
+  VkFence frame_fence_;           /* signals completion of the last submitted batch */
+  int frame_in_flight_;           /* a batch was submitted and its fence not yet waited */
 
   /* Persistent host-visible buffers reused across draws (grow-only). During a
    * batch they accumulate every draw's vertex/uniform data at increasing
@@ -1316,6 +1320,9 @@ static int vk_frame_begin(struct aex_vulkan_backend *b, struct aex_draw_params *
   AEX_VK_DEBUG("vk frame begin %ux%u skip=%d rgba=%p gen=%lu\n",
                width, height, can_skip_seed, (void *) params->rgba_,
                params->framebuffer_generation_);
+  /* The previous batch's command buffer and host-visible buffers are reused
+   * below; wait for it to finish first and free the buffers it referenced. */
+  if (!vk_wait_frame(b)) return -1;
   vkResetDescriptorPool(b->device_, b->dpool_, 0);
   b->frame_set_count_ = 0;
   b->dset_cap_ = 0;
@@ -1474,6 +1481,29 @@ static void vk_release_retired_buffers(struct aex_vulkan_backend *b) {
   b->retired_buffers_ = NULL;
 }
 
+/* Wait for the last submitted batch to finish and free the buffers it still
+ * referenced. The frame fence replaces vkQueueWaitIdle: a submit no longer
+ * stalls the host, the wait happens only when the command buffer or the
+ * host-visible buffers are about to be reused. Idempotent: returns 1
+ * immediately when nothing is in flight. */
+static int vk_wait_frame(struct aex_vulkan_backend *b) {
+  if (!b->frame_in_flight_) return 1;
+  if (b->frame_fence_) {
+    if (vkWaitForFences(b->device_, 1, &b->frame_fence_, VK_TRUE,
+                        UINT64_MAX) != VK_SUCCESS) return 0;
+    vkResetFences(b->device_, 1, &b->frame_fence_);
+  }
+  b->frame_in_flight_ = 0;
+  if (b->seed_stage_mem_) { vkFreeMemory(b->device_, b->seed_stage_mem_, NULL); b->seed_stage_mem_ = VK_NULL_HANDLE; }
+  if (b->seed_stage_) { vkDestroyBuffer(b->device_, b->seed_stage_, NULL); b->seed_stage_ = VK_NULL_HANDLE; }
+  vk_release_retired_buffers(b);
+  return 1;
+}
+
+/* End the render pass, transition color to TRANSFER_SRC, end the command
+ * buffer and submit it with the frame fence. Returns without waiting: the
+ * caller decides when to wait by calling vk_wait_frame(). The seed staging
+ * buffer and retired buffers stay alive until that wait. Returns 0 on success. */
 static int vk_frame_submit(struct aex_vulkan_backend *b) {
   VkSubmitInfo si;
   if (!b->frame_open_) return 0;
@@ -1488,12 +1518,9 @@ static int vk_frame_submit(struct aex_vulkan_backend *b) {
   si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
   si.commandBufferCount = 1;
   si.pCommandBuffers = &b->cmd_;
-  if (vkQueueSubmit(b->queue_, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) { b->frame_open_ = 0; return -1; }
-  if (vkQueueWaitIdle(b->queue_) != VK_SUCCESS) { b->frame_open_ = 0; return -1; }
+  if (vkQueueSubmit(b->queue_, 1, &si, b->frame_fence_) != VK_SUCCESS) { b->frame_open_ = 0; return -1; }
   b->frame_open_ = 0;
-  if (b->seed_stage_mem_) { vkFreeMemory(b->device_, b->seed_stage_mem_, NULL); b->seed_stage_mem_ = VK_NULL_HANDLE; }
-  if (b->seed_stage_) { vkDestroyBuffer(b->device_, b->seed_stage_, NULL); b->seed_stage_ = VK_NULL_HANDLE; }
-  vk_release_retired_buffers(b);
+  b->frame_in_flight_ = 1;
   return 0;
 }
 
@@ -1852,12 +1879,13 @@ done:
   return rc;
 }
 
-/* Submit deferred GPU work and wait, without the CPU readback that flush_ does. */
+/* Submit deferred GPU work and wait for it to complete, without the CPU readback
+ * that flush_ does. This is what glFinish() calls. */
 static int vk_sync(struct aex_backend *backend) {
   struct aex_vulkan_backend *b = vk_data(backend);
   if (!b) return 0;
-  if (b->frame_open_) return vk_frame_submit(b) == 0;
-  return 1;
+  if (b->frame_open_ && vk_frame_submit(b)) return 0;
+  return vk_wait_frame(b);
 }
 
 /* Drop deferred GPU output because the CPU-side framebuffer is about to be
@@ -1873,6 +1901,9 @@ static void vk_discard(struct aex_backend *backend, void *rgba, size_t stride,
     vk_flush(backend);
     return;
   }
+  /* A submitted batch may still be reading the command buffer and the seed /
+   * retired buffers; wait for it before resetting or freeing them. */
+  if (!vk_wait_frame(b)) return;
   if (b->frame_open_ && b->cmd_) {
     vkResetCommandBuffer(b->cmd_, 0);
     b->frame_open_ = 0;
@@ -1901,12 +1932,19 @@ static int vk_flush(struct aex_backend *backend) {
   if (b->frame_open_) {
     if (vk_frame_submit(b)) return 0;
   }
+  /* The copy below reads the target image, so the batch that wrote it must be
+   * complete; a cross-submission dependency needs a host wait. This also frees
+   * the seed and retired buffers the batch referenced. */
+  if (!vk_wait_frame(b)) return 0;
 
   if (!b->dirty_) return 1;
   if (!width || !height || !b->target_.color_) { b->dirty_ = 0; return 1; }
 
-  if (vk_upload_buffer(b, VK_BUFFER_USAGE_TRANSFER_DST_BIT, NULL, 0, &stage, &stage_mem)) {
-    /* vk_upload_buffer with 0 bytes is invalid; create a plain host buffer. */
+  {
+    /* Host-visible staging buffer big enough for the whole target. Do not go
+     * through vk_upload_buffer here: a zero-byte upload is invalid, and a
+     * driver that partly succeeds would leak the first allocation when the
+     * fallback overwrites the handles. */
     VkBufferCreateInfo bci;
     VkMemoryRequirements mr;
     VkMemoryAllocateInfo mai;
@@ -1921,9 +1959,9 @@ static int vk_flush(struct aex_backend *backend) {
     mai.allocationSize = mr.size;
     if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                            &mai.memoryTypeIndex)) return 0;
-    if (vkAllocateMemory(b->device_, &mai, NULL, &stage_mem) != VK_SUCCESS) return 0;
-    if (vkBindBufferMemory(b->device_, stage, stage_mem, 0) != VK_SUCCESS) return 0;
+                            &mai.memoryTypeIndex)) { rc = 0; goto done; }
+    if (vkAllocateMemory(b->device_, &mai, NULL, &stage_mem) != VK_SUCCESS) { rc = 0; goto done; }
+    if (vkBindBufferMemory(b->device_, stage, stage_mem, 0) != VK_SUCCESS) { rc = 0; goto done; }
   }
 
   if (vk_begin_one_shot(b, &cmd)) { rc = 0; goto done; }
@@ -2050,6 +2088,19 @@ struct aex_backend *aex_vulkan_backend_create(void) {
   backend->sync_ = vk_sync;
   backend->discard_ = vk_discard;
 
+  /* One fence tracks the last submitted batch. Created unsignaled: a fence
+   * passed to vkQueueSubmit must be unsignaled. vk_wait_frame() resets it after
+   * each wait so the next submit starts from a clean state. */
+  {
+    VkFenceCreateInfo fci;
+    memset(&fci, 0, sizeof(fci));
+    fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    if (vkCreateFence(device, &fci, NULL, &b->frame_fence_) != VK_SUCCESS) {
+      vkDestroyDevice(device, NULL); vkDestroyInstance(inst, NULL); free(b); free(backend);
+      return NULL;
+    }
+  }
+
   /* Descriptor pool: enough for one set with a uniform block and up to 16
    * samplers, reallocated per draw (sets are freed with the pool each draw). */
   {
@@ -2133,6 +2184,8 @@ void aex_vulkan_backend_destroy(struct aex_backend *backend) {
       if (b->pu_map_) { vkUnmapMemory(b->device_, b->pu_mem_); b->pu_map_ = NULL; }
       if (b->pu_buf_) vkDestroyBuffer(b->device_, b->pu_buf_, NULL);
       if (b->pu_mem_) vkFreeMemory(b->device_, b->pu_mem_, NULL);
+      if (b->seed_stage_mem_) { vkFreeMemory(b->device_, b->seed_stage_mem_, NULL); b->seed_stage_mem_ = VK_NULL_HANDLE; }
+      if (b->seed_stage_) { vkDestroyBuffer(b->device_, b->seed_stage_, NULL); b->seed_stage_ = VK_NULL_HANDLE; }
       vk_release_retired_buffers(b);
       {
         struct aex_vk_sampler_cache *e = b->sampler_cache_;
@@ -2146,6 +2199,7 @@ void aex_vulkan_backend_destroy(struct aex_backend *backend) {
         }
       }
     }
+    if (b->device_ && b->frame_fence_) vkDestroyFence(b->device_, b->frame_fence_, NULL);
     if (b->device_) vkDestroyDevice(b->device_, NULL);
     if (b->instance_) vkDestroyInstance(b->instance_, NULL);
     free(b);

@@ -3056,17 +3056,25 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(EnableVertexAt
 }
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Finish)(void) {
-  /* Would wait for the drawing to complete, however: all drawing starts and completes immediately at the draw call. So we're done. */
+  /* A GPU backend defers work; glFinish must wait for it. The software path has
+   * no sync_ hook and draws synchronously, so this is a no-op there. */
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_Finish(c);
+  if (c->backend_ && c->backend_->sync_) {
+    c->backend_->sync_(c->backend_);
+  }
   gl_es2_ctx_release(c);
 }
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Flush)(void) {
-  /* Would flush for execution all accummulated draw commands, however: all drawing completes immediately at the draw call, so there's
-   * nothing to flush. */
+  /* Submit deferred work. sync_ is the only submit hook the backend exposes, so
+   * glFlush uses it; it waits for completion, which is stronger than GLES2
+   * requires but correct. */
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_Flush(c);
+  if (c->backend_ && c->backend_->sync_) {
+    c->backend_->sync_(c->backend_);
+  }
   gl_es2_ctx_release(c);
 }
 
