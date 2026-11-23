@@ -62,9 +62,10 @@ struct rasterizer {
 
   int32_t z_offset_;
 
-  int32_t x0_, y0_, z0_;
-  int32_t x1_, y1_, z1_;
-  int32_t x2_, y2_, z2_;
+  int32_t x0_, y0_;
+  int32_t x1_, y1_;
+  int32_t x2_, y2_;
+  uint32_t z0_, z1_, z2_;
 
   uint8_t *pixel_TL_, *pixel_TR_, *pixel_BL_, *pixel_BR_;
   uint8_t *zbuf_TL_, *zbuf_TR_, *zbuf_BL_, *zbuf_BR_;

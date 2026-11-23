@@ -482,9 +482,12 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
   int64_t D012;
   int orientation; /* RASTERIZER_CLOCKWISE or RASTERIZER_COUNTERCLOCKWISE */
   int32_t z_offset;
-  int32_t x0, y0, z0;
-  int32_t x1, y1, z1;
-  int32_t x2, y2, z2;
+  int32_t x0, y0;
+  int32_t x1, y1;
+  int32_t x2, y2;
+  uint32_t z0;
+  uint32_t z1;
+  uint32_t z2;
   uint8_t *pixel_TL, *pixel_TR, *pixel_BL, *pixel_BR;
   uint8_t *zbuf_TL, *zbuf_TR, *zbuf_BL, *zbuf_BR;
   uint8_t *stencil_TL, *stencil_TR, *stencil_BL, *stencil_BR;
@@ -934,13 +937,15 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
 
     /* We have z_s_TL (the top-left fragment of our quadruple fragments), now take 1-pixel steps in X and Y
      * directions to find bottom-left (BL), top-right (TR) and bottom-right (BR) fragment numerators and
-     * starting positions. */
+     * starting positions. The whole-pixel step (z_yq/z_xq) is added first, then the +-1 carry from the
+     * fractional accumulator is *added* to it. Assigning the carry instead of adding it would drop the
+     * whole-pixel step and make the odd rows/columns hold the value of their even neighbours. */
     int64_t step_mask;
     z_BL = z_TL + z_yq;
     z_s_BL = z_s_TL - z_yp;
     step_mask = z_s_BL >> 63;
     z_s_BL += D012 & step_mask;
-    z_BL = z_TL + (z_yi & step_mask);
+    z_BL += (z_yi & step_mask);
 
     if (direction_xy_flips) {
       /* Flip numerator to column (x) direction so we can form TR and BR */
@@ -952,13 +957,13 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
     z_s_TR = z_s_TL - z_xp;
     step_mask = z_s_TR >> 63;
     z_s_TR += D012 & step_mask;
-    z_TR = z_TL + (z_xi & step_mask);
+    z_TR += (z_xi & step_mask);
 
     z_BR = z_BL + z_xq;
     z_s_BR = z_s_BL - z_xp;
     step_mask = z_s_BR >> 63;
     z_s_BR += D012 & step_mask;
-    z_BR = z_BL + (z_xi & step_mask);
+    z_BR += (z_xi & step_mask);
 
     if (direction_xy_flips) {
       /* Flip numerator back to rows so we can iterate */

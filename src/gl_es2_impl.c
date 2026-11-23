@@ -6004,10 +6004,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
 
     gl_es2_framebuffer_attachment_raw_ptr(&c->framebuffer_->depth_attachment_, &db_data, &db_stride);
 
-    /* framebuffer pointer to last row, stride negative (so increasing Y goes back in memory) */
-    void *db_data_bottom_left = ((char *)db_data) + ((size_t)(height - 1)) * db_stride;
-    size_t db_stride_going_up = (size_t)-(intptr_t)db_stride; /* two's complement, this'll work, cast to prevent signed/unsigned warnings on - */
-
     int num_src_bytes = 0;
     int num_dst_bytes = 0;
     switch (c->framebuffer_->depth_attachment_.kind_) {
@@ -6054,8 +6050,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
         num_dst_bytes = 4;
         break;
     }
-    uint8_t *src_ptr = (uint8_t *)db_data_bottom_left;
+    uint8_t *src_ptr = ((uint8_t *)db_data) +
+                       ((size_t)gl_es2_framebuffer_get_bitmap_row_num(c->framebuffer_, y)) * db_stride +
+                       ((size_t)x) * (size_t)num_src_bytes;
     uint8_t *dst_ptr = (uint8_t *)pixels;
+    size_t db_stride_going_up = (size_t)-(intptr_t)db_stride; /* two's complement, this'll work, cast to prevent signed/unsigned warnings on - */
     size_t dst_stride = ((width * num_dst_bytes) + (size_t)c->pack_alignment_ - 1) & ~(((size_t)c->pack_alignment_) - 1);
     size_t row, col;
     for (row = 0; row < height; ++row) {

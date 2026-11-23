@@ -51,15 +51,22 @@ void viewport_transformation(int32_t vp_x, int32_t vp_y,
     *osx = (int32_t)((half_w * *px + center_x) * (1 << RASTERIZER_SUBPIXEL_BITS));
     *osy = subpixel_screen_height - (int32_t)((half_h * *py + center_y) * (1 << RASTERIZER_SUBPIXEL_BITS));
     float z_rescaled_0to1 = half_depth_range * *pz + depth_range_middle;
+    if (z_rescaled_0to1 < 0.f) z_rescaled_0to1 = 0.f;
+    if (z_rescaled_0to1 > 1.f) z_rescaled_0to1 = 1.f;
 
     /* in-place update the Z component to be in range depth_range_near..depth_range_far -
      * this is typically 0..1 and is what the fragment shaders are expecting. */
     *pz = z_rescaled_0to1;
 
-    /* llroundf rounds to nearest int64, which we then cast down to uint32 for the z-buffer value.
+    /* llround rounds to nearest, which we then cast down to uint32 for the z-buffer value.
      * This is necessary so we induce the desired round-to-nearest behavior, rather than whatever
-     * arbitrary rounding mode the FPU/SSE/compiler might otherwise do (e.g. truncation.) */
-    *osz = (uint32_t)llroundf(max_z * z_rescaled_0to1);
+     * arbitrary rounding mode the FPU/SSE/compiler might otherwise do (e.g. truncation.)
+     *
+     * The multiply must be done in double, not float: max_z is 0xffffffff for a 32 bit z-buffer,
+     * which is not exactly representable as a float (it rounds up to 2^32.) Multiplying in float
+     * would make a window z of exactly 1.0 round up to 2^32, and the cast back down to uint32
+     * would wrap to 0 -- storing the far plane as the near plane. */
+    *osz = (uint32_t)llround((double)max_z * (double)z_rescaled_0to1);
 
     px = (float *)(input_stride + (char *)px);
     py = (float *)(input_stride + (char *)py);

@@ -1,0 +1,28 @@
+baseline: depth cleared to 0 (probe window depth 0.75):
+  y= 0 -> fail
+  y= 8 -> fail
+  y=16 -> fail
+  y=24 -> fail
+  y=32 -> fail
+  y=40 -> fail
+  y=48 -> fail
+  y=56 -> fail
+stored depth as fraction of max, column x=32 (expect ~y/64):
+  y= 0 -> 0.0078
+  y= 8 -> 0.1328
+  y=16 -> 0.2578
+  y=24 -> 0.3828
+  y=32 -> 0.5078
+  y=40 -> 0.6328
+  y=48 -> 0.7578
+  y=56 -> 0.8828
+after ramp write (probe window depth 0.75):
+  y= 0 -> fail
+  y= 8 -> fail
+  y=16 -> fail
+  y=24 -> fail
+  y=32 -> fail
+  y=40 -> fail
+  y=48 -> PASS
+  y=56 -> PASS
+glGetError = 0x0
