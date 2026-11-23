@@ -118,6 +118,11 @@ struct aex_draw_params {
   /* Culling: a mask of RASTERIZER_CLOCKWISE / RASTERIZER_COUNTERCLOCKWISE */
   int permitted_orientations_;
 
+  /* Which winding (RASTERIZER_CLOCKWISE / RASTERIZER_COUNTERCLOCKWISE) counts as
+   * front-facing, from glFrontFace(). The software rasterizer reports the
+   * winding of each triangle it processes; gl_FrontFacing is that comparison. */
+  int front_facing_orientation_;
+
   /* Stencil test */
   int enable_stencil_test_;
   uint32_t stencil_cw_mask_;

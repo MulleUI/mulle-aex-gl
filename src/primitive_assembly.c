@@ -1337,6 +1337,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                                           uint8_t *zbuf, size_t zbuf_stride, size_t zbuf_step,
                                           uint8_t *stencil_buf, size_t stencil_stride, size_t stencil_step,
                                           int permitted_orientations,
+                                          int front_facing_orientation,
                                           int enable_stencil_test, 
                                           uint32_t stencil_cw_mask,
                                           primitive_assembly_stencil_func_t stencil_cw_func, uint32_t stencil_cw_func_ref, uint32_t stencil_cw_func_mask,
@@ -1368,6 +1369,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
   struct sl_function *vmain = NULL;
   struct sl_variable *fgl_FragCoord = NULL;
   struct sl_variable *fgl_PointCoord = NULL;
+  struct sl_variable *fgl_FrontFacing = NULL;
 
   float *v0 = NULL, *v1 = NULL, *v2 = NULL;
   float point_left = 0.0f, point_top = 0.0f;
@@ -1388,6 +1390,9 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
 
   vgl_PointSize = sl_compilation_unit_find_variable(&vertex_shader->cu_, "gl_PointSize");
   fgl_PointCoord = sl_compilation_unit_find_variable(&fragment_shader->cu_, "gl_PointCoord");
+  /* Looked up before the continuation jump below, so it is available on both
+   * the initial and the resumed entry into this function. */
+  fgl_FrontFacing = sl_compilation_unit_find_variable(&fragment_shader->cu_, "gl_FrontFacing");
 
   if (pa->continue_from_fragments_) {
     vgl_Position = pa->vgl_Position_;
@@ -2074,7 +2079,19 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                     for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
                       int32_t frag_ycoord = ((int32_t *)fragbuf->column_data_[FB_IDX_Y_COORD])[frag_row];
 
-                      y[frag_row] = 0.5f + (float)frag_ycoord;
+                      /* gl_FragCoord.y is counted from the bottom of the window;
+                       * the rasterizer's row coordinate counts down from the top. */
+                      y[frag_row] = ((float)screen_height - 0.5f) - (float)frag_ycoord;
+                    }
+                  }
+                  if (fgl_FrontFacing) {
+                    int frontfacing_reg = fgl_FrontFacing->reg_alloc_.v_.regs_[0];
+                    if (frontfacing_reg != SL_REG_NONE) {
+                      unsigned char * restrict ff = fragment_shader->exec_.bool_regs_[frontfacing_reg];
+                      /* Lines have no facing; gl_FrontFacing is true for them. */
+                      for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
+                        ff[frag_row] = 0xFF;
+                      }
                     }
                   }
                   int primary_coord;
@@ -2340,7 +2357,9 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                     if (frag_coord_y_reg != SL_REG_NONE) {
                       float * restrict y = fragment_shader->exec_.float_regs_[frag_coord_y_reg];
                       for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
-                        y[frag_row] = 0.5f + (float)((int32_t *)fragbuf->column_data_[FB_IDX_Y_COORD])[frag_row];
+                        /* gl_FragCoord.y is counted from the bottom of the window;
+                         * the rasterizer's row coordinate counts down from the top. */
+                        y[frag_row] = ((float)screen_height - 0.5f) - (float)((int32_t *)fragbuf->column_data_[FB_IDX_Y_COORD])[frag_row];
                       }
                     }
                     if (frag_coord_z_reg != SL_REG_NONE) {
@@ -2358,6 +2377,20 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                         oow[frag_row] = dp12[frag_row] * v0[CLIPPING_STAGE_IDX_W]
                                       + dp20[frag_row] * v1[CLIPPING_STAGE_IDX_W]
                                       + dp01[frag_row] * v2[CLIPPING_STAGE_IDX_W];
+                      }
+                    }
+
+                    if (fgl_FrontFacing) {
+                      int frontfacing_reg = fgl_FrontFacing->reg_alloc_.v_.regs_[0];
+                      if (frontfacing_reg != SL_REG_NONE) {
+                        unsigned char * restrict ff = fragment_shader->exec_.bool_regs_[frontfacing_reg];
+                        /* Points are expanded to triangles, but they have no facing;
+                         * gl_FrontFacing is true for them. Everything else is the
+                         * triangle's winding compared against glFrontFace(). */
+                        unsigned char ff_value = ((mode == PAM_POINTS) || (orientation == front_facing_orientation)) ? 0xFF : 0;
+                        for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
+                          ff[frag_row] = ff_value;
+                        }
                       }
                     }
 
@@ -3526,6 +3559,7 @@ void primitive_assembly_draw_elements(struct primitive_assembly *pa,
                                       uint8_t *zbuf, size_t zbuf_stride, size_t zbuf_step,
                                       uint8_t *stencil_buf, size_t stencil_stride, size_t stencil_step,
                                       int permitted_orientations,
+                                      int front_facing_orientation,
                                       int enable_stencil_test, 
                                       uint32_t stencil_cw_mask,
                                       primitive_assembly_stencil_func_t stencil_cw_func, uint32_t stencil_cw_func_ref, uint32_t stencil_cw_func_mask,
@@ -3570,6 +3604,7 @@ void primitive_assembly_draw_elements(struct primitive_assembly *pa,
                                                max_z, rgba, rgba_stride, zbuf, zbuf_stride, zbuf_step,
                                                stencil_buf, stencil_stride, stencil_step, 
                                                permitted_orientations,
+                                               front_facing_orientation,
                                                enable_stencil_test,
                                                stencil_cw_mask, stencil_cw_func, stencil_cw_func_ref, stencil_cw_func_mask,
                                                stencil_cw_sfail, stencil_cw_zfail, stencil_cw_zpass,

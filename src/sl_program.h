@@ -118,6 +118,8 @@ int sl_program_load_uniforms_for_execution(struct sl_program *prog,
 
 int sl_program_link(struct sl_program *prog);
 
+int sl_program_set_builtin_depth_range(struct sl_program *prog, float near, float far);
+
 int sl_program_set_attrib_binding_index(struct sl_program *prog, const char *name, int index);
 
 #ifdef __cplusplus

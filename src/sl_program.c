@@ -645,6 +645,39 @@ int sl_program_load_uniforms_for_execution(struct sl_program *prog,
   return 0;
 }
 
+int sl_program_set_builtin_depth_range(struct sl_program *prog, float near, float far) {
+  /* gl_DepthRange has no glUniform* entry point; its value is glDepthRangef()
+   * state. The struct is a uniform like any other, so the state goes straight
+   * into its slab, which sl_program_load_uniforms_for_execution() copies to the
+   * shader's registers at draw time. A program that never reads gl_DepthRange
+   * has no such uniform and is left untouched. */
+  static const char *field_names[3] = {
+    "gl_DepthRange.near", "gl_DepthRange.far", "gl_DepthRange.diff"
+  };
+  float field_values[3];
+  int n;
+  field_values[0] = near;
+  field_values[1] = far;
+  field_values[2] = far - near;
+  for (n = 0; n < 3; ++n) {
+    size_t location;
+    int r;
+    r = sl_uniform_get_named_location(&prog->uniforms_, field_names[n], &location);
+    if (r == SL_ERR_INVALID_ARG) {
+      /* No gl_DepthRange in this program. */
+      return 0;
+    }
+    if (r) return r;
+    void *mem = NULL;
+    sl_reg_alloc_kind_t location_type = slrak_void;
+    r = sl_uniform_get_location_info(&prog->uniforms_, location, &mem, &location_type, NULL, NULL, NULL, NULL);
+    if (r) return r;
+    if (location_type != slrak_float) return SL_ERR_INVALID_ARG;
+    if (mem) *(float *)mem = field_values[n];
+  }
+  return 0;
+}
+
 int sl_program_set_attrib_binding_index(struct sl_program *prog, const char *name, int index) {
   attrib_binding_table_result_t abtr;
   struct attrib_binding *ab;

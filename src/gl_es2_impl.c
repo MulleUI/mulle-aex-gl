@@ -2690,6 +2690,7 @@ static void aex_draw_params_call_software(struct aex_draw_params *p) {
                                    p->zbuf_, p->zbuf_stride_, p->zbuf_step_,
                                    p->stencil_buf_, p->stencil_stride_, p->stencil_step_,
                                    p->permitted_orientations_,
+                                   p->front_facing_orientation_,
                                    p->enable_stencil_test_,
                                    p->stencil_cw_mask_,
                                    p->stencil_cw_func_, p->stencil_cw_func_ref_, p->stencil_cw_func_mask_,
@@ -2799,8 +2800,10 @@ static void perform_draw(primitive_assembly_mode_t mode,
   struct stencil_settings *ss_front, *ss_back;
 
   int permitted_orientations = RASTERIZER_BOTH;
+  int front_facing_orientation = RASTERIZER_COUNTERCLOCKWISE;
 
   if (c->front_face_ == gl_es2_front_face_clockwise) {
+    front_facing_orientation = RASTERIZER_CLOCKWISE;
     ss_front = &stencil_cw;
     ss_back = &stencil_ccw;
     if (c->is_culling_enabled_) {
@@ -2917,6 +2920,7 @@ static void perform_draw(primitive_assembly_mode_t mode,
   dp.stencil_stride_ = stencil_buffer_stride;
   dp.stencil_step_ = 2;
   dp.permitted_orientations_ = permitted_orientations;
+  dp.front_facing_orientation_ = front_facing_orientation;
   dp.enable_stencil_test_ = is_stencil_enabled;
   dp.stencil_cw_mask_ = stencil_cw.mask;
   dp.stencil_cw_func_ = stencil_cw.func;
@@ -2956,6 +2960,11 @@ static void perform_draw(primitive_assembly_mode_t mode,
   dp.index_type_ = index_type;
   dp.arrayed_starting_index_ = arrayed_starting_index;
   dp.indices_ = indices;
+
+  /* gl_DepthRange is a built-in uniform with no glUniform* entry point; its
+   * values come from glDepthRangef() state. Populate its slab before the seam
+   * so both the software path and a backend see the current depth range. */
+  sl_program_set_builtin_depth_range(prog, c->near_plane_, c->far_plane_);
 
   /* The seam. A GPU backend may handle the draw; if there is none, or it declines
    * (returns 0), the software rasterizer renders it from the same struct. Before

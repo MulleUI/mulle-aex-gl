@@ -61,6 +61,7 @@ void aex_draw_params_assign(struct aex_draw_params *dst, const struct aex_draw_p
   dst->stencil_step_ = src->stencil_step_;
 
   dst->permitted_orientations_ = src->permitted_orientations_;
+  dst->front_facing_orientation_ = src->front_facing_orientation_;
 
   dst->enable_stencil_test_ = src->enable_stencil_test_;
   dst->stencil_cw_mask_ = src->stencil_cw_mask_;
