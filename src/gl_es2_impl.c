@@ -1765,6 +1765,19 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CompressedTexS
   gl_es2_ctx_release(c);
 }
 
+/* A GPU backend keeps a raw pointer to the framebuffer's colour bitmap and
+ * copies its results back into that bitmap when it flushes. Re-specifying the
+ * storage of a texture that is attached to a framebuffer frees that bitmap, so
+ * flush first: a pending write-back must not land in memory that is about to be
+ * freed. The texture's contents are discarded by the re-specification anyway
+ * (GLES2 3.7.1), so the pixels copied back are thrown away with the old bitmap. */
+static void gl_es2_flush_before_texture_respecify(struct gl_es2_context *c, struct gl_es2_texture *tex) {
+  if (!tex || !tex->first_framebuffer_attached_to_) return;
+  if (c->backend_ && c->backend_->flush_) {
+    c->backend_->flush_(c->backend_);
+  }
+}
+
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D)(gl_es2_enum target, gl_es2_int level, gl_es2_enum internalformat, gl_es2_int x, gl_es2_int y, gl_es2_sizei width, gl_es2_sizei height, gl_es2_int border) {
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_CopyTexImage2D(c, target, level, internalformat, x, y, width, height, border);
@@ -1871,6 +1884,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
     return;
   }
 
+  gl_es2_flush_before_texture_respecify(c, tex);
   r = sampler_2d_set_storage(s2d, level, s2d_format, width, height);
   if (r == SL_ERR_NO_MEM) {
     set_gl_err(GL_ES2_OUT_OF_MEMORY);
@@ -6151,6 +6165,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
   enum blitter_format src_blit_format = transfer_row->blit_format_;
   size_t src_bytes_per_pixel = transfer_row->bytes_per_pixel_;
 
+  gl_es2_flush_before_texture_respecify(c, tex);
   r = sampler_2d_set_storage(s2d, level, internal_components, width, height);
   if (r == SL_ERR_INVALID_ARG) {
     set_gl_err(GL_ES2_INVALID_VALUE);

@@ -12,8 +12,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
 #ifndef SAMPLER_2D_H
 #define SAMPLER_2D_H
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
+#endif
 
 #ifndef SL_EXECUTION_H_INCLUDED
 #define SL_EXECUTION_H_INCLUDED

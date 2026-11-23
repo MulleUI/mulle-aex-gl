@@ -22,6 +22,11 @@
 #include <math.h>
 #endif
 
+#ifndef STRING_H_INCLUDED
+#define STRING_H_INCLUDED
+#include <string.h>
+#endif
+
 #ifndef SL_DEFS_H_INCLUDED
 #define SL_DEFS_H_INCLUDED
 #include "sl_defs.h"
@@ -80,6 +85,9 @@ void sampler_2d_init(struct sampler_2d *s2d) {
   s2d->max_mipmap_level_ = 1000;
   s2d->num_maps_ = 0;
   s2d->mipmaps_ = NULL;
+  s2d->is_complete_ = 0;
+  s2d->is_power_of_two_ = 0;
+  s2d->content_revision_ = 0;
   
   s2d->runtime_active_sampler_chain_ = NULL;
   s2d->runtime_rows_ = SL_EXEC_NO_CHAIN;
@@ -2486,6 +2494,14 @@ int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_compo
 
   void *new_bitmap = malloc(num_bytes_per_row_8B_aligned * (size_t)alloc_height);
   if (!new_bitmap) return SL_ERR_NO_MEM;
+  /* Re-specifying a level (a second TexImage2D on the same level) replaces its
+   * storage; the old bitmap would otherwise be unreachable. Callers flush the
+   * backend first, so no pending GPU readback still points at it. */
+  free(lvl->bitmap_);
+  /* Zero the whole allocation. The blitter fills only the used texels; the
+   * spare edge texel and the row padding are read by the bilinear filter and
+   * by mipmap generation, so they must not be uninitialised. */
+  memset(new_bitmap, 0, num_bytes_per_row_8B_aligned * (size_t)alloc_height);
   lvl->bitmap_ = new_bitmap;
   lvl->components_ = internal_format;
   lvl->width_ = width;
