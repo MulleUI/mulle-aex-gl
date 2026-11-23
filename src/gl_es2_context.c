@@ -80,6 +80,7 @@ void gl_es2_framebuffer_attachment_detach(struct gl_es2_framebuffer_attachment *
     fa->kind_ = gl_es2_faot_none;
     fa->v_.rb_ = NULL;
     fa->next_ = fa->prev_ = NULL;
+    gl_es2_renderbuffer_delete_if_unreferenced(rb);
   }
   else if (fa->kind_ == gl_es2_faot_texture) {
     struct gl_es2_texture *tex;
@@ -97,6 +98,7 @@ void gl_es2_framebuffer_attachment_detach(struct gl_es2_framebuffer_attachment *
     fa->kind_ = gl_es2_faot_none;
     fa->v_.tex_ = NULL;
     fa->next_ = fa->prev_ = NULL;
+    gl_es2_texture_delete_if_unreferenced(tex);
   }
   else /* gl_es2_faot_none -- no attachment */ {
   }
@@ -384,6 +386,7 @@ void gl_es2_framebuffer_cleanup(struct gl_es2_framebuffer *fb) {
 
 void gl_es2_renderbuffer_init(struct gl_es2_renderbuffer *rb) {
   rb->first_framebuffer_attached_to_ = NULL;
+  rb->flagged_for_deletion_ = 0;
   rb->format_ = gl_es2_renderbuffer_format_none;
   rb->internal_format_ = GL_ES2_RGBA4;
   rb->width_ = 0;
@@ -393,10 +396,47 @@ void gl_es2_renderbuffer_init(struct gl_es2_renderbuffer *rb) {
 }
 
 void gl_es2_renderbuffer_cleanup(struct gl_es2_renderbuffer *rb) {
+  rb->flagged_for_deletion_ = 0; /* a real free supersedes a pending delete */
   while (rb->first_framebuffer_attached_to_) {
     gl_es2_framebuffer_attachment_detach(rb->first_framebuffer_attached_to_);
   }
   if (rb->bitmap_) free(rb->bitmap_);
+}
+
+/* Drop the renderbuffer's image from the currently bound framebuffer and free
+ * it if nothing else refers to it. GLES2 (4.4.4) only detaches a deleted
+ * renderbuffer from the *currently bound* framebuffer; an attachment on any
+ * other framebuffer keeps referring to this object, so it stays alive (flagged)
+ * until its last attachment is gone. A renderbuffer recreated under the same
+ * name is this same object, which is how glBindRenderbuffer() ends up
+ * restoring that other framebuffer's attachment. */
+void gl_es2_renderbuffer_delete(struct gl_es2_renderbuffer *rb) {
+  struct gl_es2_context *c = gl_es2_ctx_dont_lock();
+  struct gl_es2_framebuffer_attachment *fa;
+  fa = rb->first_framebuffer_attached_to_;
+  while (fa) {
+    struct gl_es2_framebuffer_attachment *next;
+    next = (fa->next_ == fa) ? NULL : fa->next_;
+    if (fa->fb_ == c->framebuffer_) {
+      gl_es2_framebuffer_attachment_detach(fa);
+    }
+    fa = next;
+  }
+  rb->flagged_for_deletion_ = 1;
+  gl_es2_renderbuffer_delete_if_unreferenced(rb);
+}
+
+void gl_es2_renderbuffer_delete_if_unreferenced(struct gl_es2_renderbuffer *rb) {
+  if (!rb->flagged_for_deletion_ || rb->first_framebuffer_attached_to_) {
+    return;
+  }
+  {
+    struct gl_es2_context *c = gl_es2_ctx_dont_lock();
+    ref_range_mark_range_free(&c->renderbuffer_rra_, rb->no_.name_, rb->no_.name_ + 1);
+    not_remove(&c->renderbuffer_not_, &rb->no_);
+  }
+  gl_es2_renderbuffer_cleanup(rb);
+  free(rb);
 }
 
 int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_renderbuffer_format format, uint32_t width, uint32_t height) {
@@ -455,6 +495,7 @@ int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_rend
 void gl_es2_texture_init(struct gl_es2_texture *tex) {
   tex->kind_ = gl_es2_texture_invalid;
   tex->first_framebuffer_attached_to_ = NULL;
+  tex->flagged_for_deletion_ = 0;
   sampler_2d_init(&tex->texture_2d_);
   size_t n;
   for (n = 0; n < 6; ++n) {
@@ -463,6 +504,7 @@ void gl_es2_texture_init(struct gl_es2_texture *tex) {
 }
 
 void gl_es2_texture_cleanup(struct gl_es2_texture *tex) {
+  tex->flagged_for_deletion_ = 0; /* a real free supersedes a pending delete */
   while (tex->first_framebuffer_attached_to_) {
     gl_es2_framebuffer_attachment_detach(tex->first_framebuffer_attached_to_);
   }
@@ -472,6 +514,49 @@ void gl_es2_texture_cleanup(struct gl_es2_texture *tex) {
     sampler_2d_cleanup(&tex->texture_cube_maps_[n]);
   }
   named_object_cleanup(&tex->no_);
+}
+
+/* Detach the texture from every texture unit and from the currently bound
+ * framebuffer, then free it if nothing else refers to it. As with
+ * renderbuffers, a delete only detaches from the *currently bound* framebuffer;
+ * a texture attached to another framebuffer survives (flagged) until that
+ * attachment is gone. */
+void gl_es2_texture_delete(struct gl_es2_texture *tex) {
+  struct gl_es2_context *c = gl_es2_ctx_dont_lock();
+  size_t m;
+  for (m = 0; m < c->num_active_texture_units_; ++m) {
+    if (c->active_texture_units_[m].texture_2d_ == tex) {
+      c->active_texture_units_[m].texture_2d_ = &c->active_texture_units_[m].default_texture_2d_;
+    }
+    else if (c->active_texture_units_[m].texture_cube_map_ == tex) {
+      c->active_texture_units_[m].texture_cube_map_ = &c->active_texture_units_[m].default_cube_map_;
+    }
+  }
+  struct gl_es2_framebuffer_attachment *fa;
+  fa = tex->first_framebuffer_attached_to_;
+  while (fa) {
+    struct gl_es2_framebuffer_attachment *next;
+    next = (fa->next_ == fa) ? NULL : fa->next_;
+    if (fa->fb_ == c->framebuffer_) {
+      gl_es2_framebuffer_attachment_detach(fa);
+    }
+    fa = next;
+  }
+  tex->flagged_for_deletion_ = 1;
+  gl_es2_texture_delete_if_unreferenced(tex);
+}
+
+void gl_es2_texture_delete_if_unreferenced(struct gl_es2_texture *tex) {
+  if (!tex->flagged_for_deletion_ || tex->first_framebuffer_attached_to_) {
+    return;
+  }
+  {
+    struct gl_es2_context *c = gl_es2_ctx_dont_lock();
+    ref_range_mark_range_free(&c->texture_rra_, tex->no_.name_, tex->no_.name_ + 1);
+    not_remove(&c->texture_not_, &tex->no_);
+  }
+  gl_es2_texture_cleanup(tex);
+  free(tex);
 }
 
 struct sampler_2d *gl_es2_texture_get_sampler_2d_for_cube_map_face(struct gl_es2_texture *tex, enum gl_es2_cube_map_face cube_map_face) {
@@ -709,6 +794,28 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_cleanup(struct gl_es2_context *c) {
   c->log_callback_user_data_ = NULL;
   c->debug_callback_ = NULL;
   c->debug_callback_user_data_ = NULL;
+
+  /* A renderbuffer or texture deleted while attached to a non-currently-bound
+   * framebuffer survives (flagged) until its last attachment is gone. Teardown
+   * must not take that deferred-free path: it frees every object through the
+   * loops below, and it can run with the context already detached from the
+   * thread (eglDestroyContext), in which case gl_es2_ctx_dont_lock() would
+   * resolve to the default context and free into the wrong tables. Clearing the
+   * flags first turns the detach hook into a no-op. */
+  if (c->renderbuffer_not_.seq_) {
+    struct named_object *no = c->renderbuffer_not_.seq_;
+    do {
+      ((struct gl_es2_renderbuffer *)no)->flagged_for_deletion_ = 0;
+      no = no->next_;
+    } while (no != c->renderbuffer_not_.seq_);
+  }
+  if (c->texture_not_.seq_) {
+    struct named_object *no = c->texture_not_.seq_;
+    do {
+      ((struct gl_es2_texture *)no)->flagged_for_deletion_ = 0;
+      no = no->next_;
+    } while (no != c->texture_not_.seq_);
+  }
 
   ref_range_allocator_cleanup(&c->framebuffer_rra_);
   while (c->framebuffer_not_.seq_) {

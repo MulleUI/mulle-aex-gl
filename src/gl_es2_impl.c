@@ -705,7 +705,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(BindRenderbuff
     return;
   }
   else if (r == NOT_DUPLICATE) {
-    /* Common path if is_allocated, strange path we'll just run with if not */
+    /* Common path if is_allocated, strange path we'll just run with if not.
+     * Binding the name of a renderbuffer that was deleted while attached to a
+     * non-bound framebuffer revives it: the pending deletion is cancelled and
+     * the name refers to an object again (see gl_es2_renderbuffer_delete). */
+    rb->flagged_for_deletion_ = 0;
     c->renderbuffer_ = rb;
   }
   else if (r == NOT_OK) {
@@ -763,7 +767,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(BindTexture)(g
       return;
     }
     else if (r == NOT_DUPLICATE) {
-      /* Common path if is_allocated, strange path we'll just run with if not */
+      /* Common path if is_allocated, strange path we'll just run with if not.
+       * Binding the name of a texture that was deleted while attached to a
+       * non-bound framebuffer revives it; see gl_es2_texture_delete. */
+      tex->flagged_for_deletion_ = 0;
     }
     else if (r == NOT_OK) {
       /* Newly created texture */
@@ -2437,17 +2444,20 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(DeleteRenderbu
         struct gl_es2_renderbuffer *rb = NULL;
         rb = (struct gl_es2_renderbuffer *)not_find(&c->renderbuffer_not_, rb_name);
         if (rb) {
-          /* renderbuffer was bound & created before; release and free it.
-           * Binding reverts to "no renderbuffer" (name 0), which for
-           * renderbuffers is a NULL pointer, matching BindRenderbuffer(0). */
+          /* renderbuffer was bound & created before. Binding reverts to "no
+           * renderbuffer" (name 0), which for renderbuffers is a NULL pointer,
+           * matching BindRenderbuffer(0). The object is freed here, or deferred
+           * while a non-currently-bound framebuffer still refers to it (see
+           * gl_es2_renderbuffer_delete). Only free the name ourselves when there
+           * was no object. */
           if (rb == c->renderbuffer_) {
             c->renderbuffer_ = NULL;
           }
-          not_remove(&c->renderbuffer_not_, &rb->no_);
-          gl_es2_renderbuffer_cleanup(rb);
-          free(rb);
+          gl_es2_renderbuffer_delete(rb);
         }
-        ref_range_mark_range_free(&c->renderbuffer_rra_, rb_name, rb_name + 1);
+        else {
+          ref_range_mark_range_free(&c->renderbuffer_rra_, rb_name, rb_name + 1);
+        }
       }
     }
   }
@@ -2503,23 +2513,17 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(DeleteTextures
         struct gl_es2_texture *tex = NULL;
         tex = (struct gl_es2_texture *)not_find(&c->texture_not_, tex_name);
         if (tex) {
-          /* texture was bound & created before; release and free it. A unit that
-           * had this texture bound reverts to its own default (name 0) texture,
-           * which is a per-unit field and not in texture_not_. */
-          size_t m;
-          for (m = 0; m < c->num_active_texture_units_; ++m) {
-            if (c->active_texture_units_[m].texture_2d_ == tex) {
-              c->active_texture_units_[m].texture_2d_ = &c->active_texture_units_[m].default_texture_2d_;
-            }
-            else if (c->active_texture_units_[m].texture_cube_map_ == tex) {
-              c->active_texture_units_[m].texture_cube_map_ = &c->active_texture_units_[m].default_cube_map_;
-            }
-          }
-          not_remove(&c->texture_not_, &tex->no_);
-          gl_es2_texture_cleanup(tex);
-          free(tex);
+          /* texture was bound & created before. A unit that had this texture
+           * bound reverts to its own default (name 0) texture, which is a
+           * per-unit field and not in texture_not_. The object is freed here,
+           * or deferred while a non-currently-bound framebuffer still refers to
+           * it (see gl_es2_texture_delete). Only free the name ourselves when
+           * there was no object. */
+          gl_es2_texture_delete(tex);
         }
-        ref_range_mark_range_free(&c->texture_rra_, tex_name, tex_name + 1);
+        else {
+          ref_range_mark_range_free(&c->texture_rra_, tex_name, tex_name + 1);
+        }
       }
     }
   }

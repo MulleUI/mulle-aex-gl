@@ -246,6 +246,15 @@ struct gl_es2_renderbuffer {
 
   struct gl_es2_framebuffer_attachment *first_framebuffer_attached_to_;
 
+  /* Set when glDeleteRenderbuffers() removed the renderbuffer's name while it
+   * was still attached to a framebuffer that was not the currently bound one.
+   * GLES2 only detaches a deleted renderbuffer's image from the *currently
+   * bound* framebuffer, so attachments on other framebuffers keep referring to
+   * it (a same-named renderbuffer recreated later restorages this very object,
+   * which is what dEQP's reference context does too). The object therefore
+   * survives until its last attachment goes away. */
+  unsigned flagged_for_deletion_:1;
+
   int width_, height_;
   size_t num_bytes_per_bitmap_row_;
   void *bitmap_;
@@ -266,6 +275,11 @@ struct gl_es2_texture {
   enum gl_es2_texture_kind kind_;
 
   struct gl_es2_framebuffer_attachment *first_framebuffer_attached_to_;
+
+  /* Set when glDeleteTextures() removed the texture's name while it was still
+   * attached to a framebuffer that was not the currently bound one; see the
+   * matching field on struct gl_es2_renderbuffer. */
+  unsigned flagged_for_deletion_:1;
 
   struct sampler_2d texture_2d_;
   struct sampler_2d texture_cube_maps_[6];
@@ -679,10 +693,14 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
 
 void gl_es2_renderbuffer_init(struct gl_es2_renderbuffer *rb);
 void gl_es2_renderbuffer_cleanup(struct gl_es2_renderbuffer *rb);
+void gl_es2_renderbuffer_delete(struct gl_es2_renderbuffer *rb);
+void gl_es2_renderbuffer_delete_if_unreferenced(struct gl_es2_renderbuffer *rb);
 int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_renderbuffer_format format, uint32_t width, uint32_t height);
 
 void gl_es2_texture_init(struct gl_es2_texture *tex);
 void gl_es2_texture_cleanup(struct gl_es2_texture *tex);
+void gl_es2_texture_delete(struct gl_es2_texture *tex);
+void gl_es2_texture_delete_if_unreferenced(struct gl_es2_texture *tex);
 struct sampler_2d *gl_es2_texture_get_sampler_2d_for_cube_map_face(struct gl_es2_texture *tex, enum gl_es2_cube_map_face cube_map_face);
 
 void gl_es2_buffer_init(struct gl_es2_buffer *buf);
