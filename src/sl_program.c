@@ -261,6 +261,18 @@ int sl_program_link(struct sl_program *prog) {
   if (fail_invalid_arg) {
     return SL_ERR_INVALID_ARG;
   }
+
+  /* A program can be linked more than once (glLinkProgram after recompiling an
+   * attached shader). Discard the state derived by a previous link first: the
+   * uniform table and attribute routings would otherwise be appended to, and
+   * would still point into the previous (now replaced) compilation units.
+   * Deliberately kept: the attrib_binding_table, because it also holds the
+   * application's glBindAttribLocation() bindings, which survive relinking. */
+  sl_uniform_table_cleanup(&prog->uniforms_);
+  sl_uniform_table_init(&prog->uniforms_);
+  attrib_routing_cleanup(&prog->ar_);
+  attrib_routing_init(&prog->ar_);
+
   struct ref_range_allocator rra;
   ref_range_allocator_init(&rra);
 

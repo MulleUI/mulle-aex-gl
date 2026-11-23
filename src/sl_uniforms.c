@@ -453,6 +453,17 @@ int sl_uniform_get_active_info(struct sl_uniform_table *ut, size_t index, void *
     r = sl_uniform_get_reg_alloc_num_indices(&v->reg_alloc_, &num_locations_in_uniform);
     if (r) return r;
 
+    /* Built-in uniforms (gl_DepthRange and its .near/.far/.diff fields) are
+     * part of the runtime state, but they are not "active uniforms" in the GL
+     * sense: glGetActiveUniform() and GL_ACTIVE_UNIFORMS must not report them.
+     * They still occupy locations, so they are passed over here without
+     * consuming an active index. User identifiers cannot start with "gl_"
+     * because that prefix is reserved. */
+    if (!strncmp(v->name_, "gl_", 3)) {
+      locations_skipped += num_locations_in_uniform;
+      continue;
+    }
+
     size_t active_count = num_locations_in_uniform;
     if (v->reg_alloc_.kind_ == slrak_array &&
         sl_uniform_reg_alloc_is_simple_type(v->reg_alloc_.v_.array_.head_)) {
@@ -780,6 +791,13 @@ int sl_uniform_table_num_active_uniforms(struct sl_uniform_table *ut, size_t *pn
       u = u->chain_;
 
       struct sl_variable *v = u->vertex_variable_ ? u->vertex_variable_ : (u->fragment_variable_ ? u->fragment_variable_ : u->debug_variable_);
+
+      /* Built-in uniforms (gl_DepthRange) are not active uniforms in the GL
+       * sense and must not be counted by GL_ACTIVE_UNIFORMS; see
+       * sl_uniform_get_active_info(). */
+      if (!strncmp(v->name_, "gl_", 3)) {
+        continue;
+      }
 
       size_t num_locations_in_uniform;
       r = sl_uniform_get_reg_alloc_num_indices(&v->reg_alloc_, &num_locations_in_uniform);

@@ -158,6 +158,21 @@ int sl_shader_set_source(struct sl_shader *sh, size_t num_strings, const char * 
 
 int sl_shader_compile(struct sl_shader *sh) {
   int r = SL_ERR_OK;
+
+  /* A shader can be compiled more than once (glCompileShader on an already
+   * compiled shader). The compilation unit, type base and executable carry the
+   * builtin prologue and the previous compile's symbols, so they have to be
+   * discarded first; otherwise the builtins collide with themselves and the
+   * second compile fails with "duplicate identifier". The source, GL object
+   * name, info log and program back-references live outside these structures
+   * and are left alone. */
+  sl_exec_cleanup(&sh->exec_);
+  sl_exec_init(&sh->exec_);
+  sl_compilation_unit_cleanup(&sh->cu_);
+  sl_compilation_unit_init(&sh->cu_);
+  sl_type_base_cleanup(&sh->tb_);
+  sl_type_base_init(&sh->tb_);
+
   struct glsl_es1_compiler cc;
   glsl_es1_compiler_init(&cc);
 
