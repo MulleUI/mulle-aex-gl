@@ -316,6 +316,14 @@ struct gl_es2_shader {
   struct sl_shader shader_;
 };
 
+/* Log and debug sinks. gl_es2_log.c writes one line per GL call to the API log;
+ * a host that wants those lines without redirecting a FILE* installs a callback
+ * instead. The callback receives complete, newline-terminated text: the log
+ * writer composes some lines in several pieces and buffers them until the line
+ * is complete. The callback runs with the context lock held, so it must not call
+ * back into GL. */
+typedef void (*gl_es2_log_callback)(void *user_data, const char *text);
+
 struct gl_es2_context {
   struct thread_mutex lock_;
 
@@ -335,6 +343,24 @@ struct gl_es2_context {
 
   /* If non-NULL, the output file for the log */
   FILE *log_file_;
+
+  /* Optional log sink. When set it takes precedence over log_file_: every
+   * complete API log line goes to log_callback_ instead of the file. See
+   * gl_es2_ctx_set_log_callback(). */
+  gl_es2_log_callback log_callback_;
+  void *log_callback_user_data_;
+
+  /* Optional debug sink for GL errors. Receives one newline-terminated line per
+   * error the context records. See gl_es2_ctx_set_debug_callback(). */
+  gl_es2_log_callback debug_callback_;
+  void *debug_callback_user_data_;
+
+  /* Pending text for the log callback: the log writer composes some lines in
+   * several pieces, so pieces are accumulated until a newline completes the
+   * line. Empty when no callback is set. */
+  char *log_line_;
+  size_t log_line_length_;
+  size_t log_line_capacity_;
 
   gl_es2_enum current_error_;
 
@@ -592,6 +618,24 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_release(struct gl_es2_context *c);
 
 GL_ES2_DECL_SPEC void gl_es2_ctx_get_normalized_scissor_rect(struct gl_es2_context *c, uint32_t *left, uint32_t *top, uint32_t *right, uint32_t *bottom);
 
+/* ---------------------------------------------------------------------------
+ * Log and debug callbacks
+ *
+ * The API log is a line per GL call, written to gl_es2_context::log_file_ when
+ * that is set. A host that wants the log without owning a FILE* installs a
+ * callback: every complete line is then handed to the callback instead. The
+ * callback takes precedence over log_file_. A NULL callback removes the sink.
+ *
+ * The debug callback receives one line per GL error the context records, so a
+ * host can surface errors without polling glGetError(). It is independent of the
+ * API log: either, both or neither sink may be installed.
+ *
+ * Both callbacks run with the context lock held. Do not call GL functions from
+ * them; copy the text out if you need to process it elsewhere. Set or clear the
+ * callbacks while no other thread is using the context.
+ * ------------------------------------------------------------------------- */
+GL_ES2_DECL_SPEC void gl_es2_ctx_set_log_callback(struct gl_es2_context *c, gl_es2_log_callback callback, void *user_data);
+GL_ES2_DECL_SPEC void gl_es2_ctx_set_debug_callback(struct gl_es2_context *c, gl_es2_log_callback callback, void *user_data);
 
 void gl_es2_framebuffer_attachment_init(struct gl_es2_framebuffer *fb, struct gl_es2_framebuffer_attachment *fa);
 void gl_es2_framebuffer_attachment_cleanup(struct gl_es2_framebuffer_attachment *fa);

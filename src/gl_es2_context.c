@@ -30,6 +30,11 @@
 #include "gl_es2_context.h"
 #endif
 
+#ifndef GL_ES2_LOG_H_INCLUDED
+#define GL_ES2_LOG_H_INCLUDED
+#include "gl_es2_log.h"
+#endif
+
 #ifndef THREAD_CONTEXT_H_INCLUDED
 #define THREAD_CONTEXT_H_INCLUDED
 #include "thread_context.h"
@@ -564,6 +569,13 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c) {
   c->debug_frame_ordinal_ = 0;
   c->debug_frame_op_ = 0;
   c->log_file_ = NULL;
+  c->log_callback_ = NULL;
+  c->log_callback_user_data_ = NULL;
+  c->debug_callback_ = NULL;
+  c->debug_callback_user_data_ = NULL;
+  c->log_line_ = NULL;
+  c->log_line_length_ = 0;
+  c->log_line_capacity_ = 0;
   c->current_error_ = GL_ES2_NO_ERROR;
 
   ref_range_allocator_init(&c->framebuffer_rra_);
@@ -685,7 +697,17 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c) {
   c->is_sample_coverage_enabled_ = 0;
 }
 
-void gl_es2_ctx_cleanup(struct gl_es2_context *c) {
+GL_ES2_DECL_SPEC void gl_es2_ctx_cleanup(struct gl_es2_context *c) {
+  gl_es2_log_flush(c);
+  free(c->log_line_);
+  c->log_line_ = NULL;
+  c->log_line_length_ = 0;
+  c->log_line_capacity_ = 0;
+  c->log_callback_ = NULL;
+  c->log_callback_user_data_ = NULL;
+  c->debug_callback_ = NULL;
+  c->debug_callback_user_data_ = NULL;
+
   ref_range_allocator_cleanup(&c->framebuffer_rra_);
   while (c->framebuffer_not_.seq_) {
     struct gl_es2_framebuffer *fb = (struct gl_es2_framebuffer *)c->framebuffer_not_.seq_;
@@ -858,6 +880,26 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_release(struct gl_es2_context *c) {
   if (c) {
     thread_mutex_leave(&c->lock_);
   }
+}
+
+/* The callback setters do not take the context lock: the documented way to reach
+ * a context is gl_es2_ctx(), which returns it locked, and a setter that locked
+ * would deadlock there. They are setup calls, made while no other thread uses the
+ * context. */
+GL_ES2_DECL_SPEC void gl_es2_ctx_set_log_callback(struct gl_es2_context *c, gl_es2_log_callback callback, void *user_data) {
+  if (!c) return;
+  if (c->log_callback_ && c->log_callback_ != callback) {
+    /* Deliver the tail of a line that was still being composed to the old sink. */
+    gl_es2_log_flush(c);
+  }
+  c->log_callback_ = callback;
+  c->log_callback_user_data_ = callback ? user_data : NULL;
+}
+
+GL_ES2_DECL_SPEC void gl_es2_ctx_set_debug_callback(struct gl_es2_context *c, gl_es2_log_callback callback, void *user_data) {
+  if (!c) return;
+  c->debug_callback_ = callback;
+  c->debug_callback_user_data_ = callback ? user_data : NULL;
 }
 
 static int set_framebuffer_storage_impl(struct gl_es2_context *c,

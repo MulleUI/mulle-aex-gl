@@ -30,6 +30,14 @@
 extern "C" {
 #endif
 
+/* Hands any pending (not yet newline-terminated) log text to the installed log
+ * callback. Called when a callback is removed and when the context is cleaned up. */
+void gl_es2_log_flush(struct gl_es2_context *c);
+
+/* Reports a GL error to the debug callback, if one is installed. Called from
+ * set_gl_err() when the context records an error. */
+void gl_es2_log_error_event(struct gl_es2_context *c, gl_es2_enum error);
+
 void gl_es2_log_ActiveTexture(struct gl_es2_context *c, gl_es2_enum texture);
 void gl_es2_log_AttachShader(struct gl_es2_context *c, gl_es2_uint program, gl_es2_uint shader);
 void gl_es2_log_BindAttribLocation(struct gl_es2_context *c, gl_es2_uint program, gl_es2_uint index, const gl_es2_char *name);

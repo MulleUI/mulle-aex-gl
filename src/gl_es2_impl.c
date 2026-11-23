@@ -144,7 +144,11 @@ static void *premultiply_alpha_source(const struct gl_es2_context *c,
 
 static void set_gl_err(gl_es2_enum error_code) {
   struct gl_es2_context *c = gl_es2_ctx_dont_lock();
-  if (c->current_error_ == GL_ES2_NO_ERROR) c->current_error_ = error_code;
+  if (c->current_error_ == GL_ES2_NO_ERROR) {
+    c->current_error_ = error_code;
+    /* Surface the error to a host that installed a debug callback. */
+    gl_es2_log_error_event(c, error_code);
+  }
 }
 
 static void generic_name_gen(struct ref_range_allocator *rra, gl_es2_sizei n, gl_es2_uint *names) {

@@ -18,6 +18,21 @@
 #include <stdlib.h>
 #endif
 
+#ifndef STDIO_H_INCLUDED
+#define STDIO_H_INCLUDED
+#include <stdio.h>
+#endif
+
+#ifndef STDARG_H_INCLUDED
+#define STDARG_H_INCLUDED
+#include <stdarg.h>
+#endif
+
+#ifndef STRING_H_INCLUDED
+#define STRING_H_INCLUDED
+#include <string.h>
+#endif
+
 #ifndef INTTYPES_H_INCLUDED
 #define INTTYPES_H_INCLUDED
 #include <inttypes.h>
@@ -28,12 +43,93 @@
 #include "gl_es2_log.h"
 #endif
 
+/* Appends text to the context's pending log line and, when the text completes a
+ * line (ends in '\n'), hands the whole line to the log callback. The API log is
+ * written as a stream of pieces (glShaderSource and friends call apilog once per
+ * argument), so the callback only ever sees complete lines. */
+static void apilog_buffer(struct gl_es2_context *c, const char *text, size_t len) {
+  size_t needed = c->log_line_length_ + len + 1;
+  if (needed > c->log_line_capacity_) {
+    size_t capacity = c->log_line_capacity_ ? c->log_line_capacity_ : 256;
+    char *grown;
+    while (capacity < needed) capacity *= 2;
+    grown = (char *) realloc(c->log_line_, capacity);
+    if (!grown) return;
+    c->log_line_ = grown;
+    c->log_line_capacity_ = capacity;
+  }
+  memcpy(c->log_line_ + c->log_line_length_, text, len);
+  c->log_line_length_ += len;
+  c->log_line_[c->log_line_length_] = 0;
+  if (c->log_line_length_ && c->log_line_[c->log_line_length_ - 1] == '\n') {
+    c->log_callback_(c->log_callback_user_data_, c->log_line_);
+    c->log_line_length_ = 0;
+    c->log_line_[0] = 0;
+  }
+}
+
+void gl_es2_log_flush(struct gl_es2_context *c) {
+  if (c->log_callback_ && c->log_line_length_) {
+    c->log_callback_(c->log_callback_user_data_, c->log_line_);
+    c->log_line_length_ = 0;
+    c->log_line_[0] = 0;
+  }
+}
+
 static void apilog(struct gl_es2_context *c, const char *fmt, ...) {
   va_list args;
+  char stack[1024];
+  char *heap = NULL;
+  const char *text = stack;
+  int n;
+
+  if (c->log_callback_) {
+    /* Format into a stack buffer; grow to the heap only for long lines. */
+    va_start(args, fmt);
+    n = vsnprintf(stack, sizeof(stack), fmt, args);
+    va_end(args);
+    if (n < 0) return;
+    if ((size_t) n >= sizeof(stack)) {
+      heap = (char *) malloc((size_t) n + 1);
+      if (!heap) return;
+      va_start(args, fmt);
+      vsnprintf(heap, (size_t) n + 1, fmt, args);
+      va_end(args);
+      text = heap;
+    }
+    apilog_buffer(c, text, (size_t) n);
+    free(heap);
+    return;
+  }
+
   if (!c->log_file_) return;
   va_start(args, fmt);
   vfprintf(c->log_file_, fmt, args);
   va_end(args);
+}
+
+static const char *error_text(gl_es2_enum error) {
+  switch (error) {
+    case GL_ES2_INVALID_ENUM: return "GL_INVALID_ENUM";
+    case GL_ES2_INVALID_VALUE: return "GL_INVALID_VALUE";
+    case GL_ES2_INVALID_OPERATION: return "GL_INVALID_OPERATION";
+    case GL_ES2_INVALID_FRAMEBUFFER_OPERATION: return "GL_INVALID_FRAMEBUFFER_OPERATION";
+    case GL_ES2_OUT_OF_MEMORY: return "GL_OUT_OF_MEMORY";
+    default: return NULL;
+  }
+}
+
+void gl_es2_log_error_event(struct gl_es2_context *c, gl_es2_enum error) {
+  const char *text;
+  char line[64];
+  if (!c->debug_callback_) return;
+  text = error_text(error);
+  if (text) {
+    snprintf(line, sizeof(line), "glError: %s\n", text);
+  } else {
+    snprintf(line, sizeof(line), "glError: 0x%04x\n", (unsigned int) error);
+  }
+  c->debug_callback_(c->debug_callback_user_data_, line);
 }
 
 void gl_es2_log_ActiveTexture(struct gl_es2_context *c, gl_es2_enum texture) {
@@ -1111,15 +1207,8 @@ void gl_es2_log_GetBufferParameteriv(struct gl_es2_context *c, gl_es2_enum targe
 }
 
 void gl_es2_log_GetError(struct gl_es2_context *c, gl_es2_enum error_returned) { 
-  const char *msg = NULL;
-  switch (error_returned) {
-    case GL_ES2_NO_ERROR: msg = "GL_NO_ERROR"; break;
-    case GL_ES2_INVALID_ENUM: msg = "GL_INVALID_ENUM"; break;
-    case GL_ES2_INVALID_VALUE: msg = "GL_INVALID_VALUE"; break;
-    case GL_ES2_INVALID_OPERATION: msg = "GL_INVALID_OPERATION"; break;
-    case GL_ES2_INVALID_FRAMEBUFFER_OPERATION: msg = "GL_INVALID_FRAMEBUFFER_OPERATION"; break;
-    case GL_ES2_OUT_OF_MEMORY: msg = "GL_OUT_OF_MEMORY"; break;
-  }
+  const char *msg = error_text(error_returned);
+  if (error_returned == GL_ES2_NO_ERROR) msg = "GL_NO_ERROR";
   if (msg) {
     apilog(c, "glGetError() = %s;\n", msg);
   }
