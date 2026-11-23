@@ -44,6 +44,24 @@ There are quite a few more options to tweak each test.
 See [mulle-test](//github.com/mulle-sde/mulle-test) for more info.
 
 
+## The opt-in EGL test
+
+`100-egl/egl.c` exercises the narrow EGL shim in `src/egl_impl.{c,h}`. The shim
+is off by default, so that test probes weakly for `eglGetDisplay`: in a default
+build it reports a skip on stderr and still passes, which keeps one golden for
+both modes. To actually run the EGL checks, configure the library with the
+CMake option:
+
+``` sh
+cd test
+mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
+mulle-sde test run 100-egl/egl.c
+```
+
+The Windows leg is skipped by `egl.skip.windows`. See `ANALYSIS-EGL-SHIM.md` for
+what the shim does and does not implement.
+
+
 ## Memory checking with valgrind
 
 mulle-test has a built-in memcheck mode. valgrind is Linux-only, so pin the
@@ -64,7 +82,7 @@ code 77. `--valgrind-no-leaks` skips the leak checker when only memory errors
 are wanted.
 
 Every linux test in the suite is clean under this run: `mulle-sde test
---valgrind run --platform linux` from `test/` reports "All linux tests (78)
+--valgrind run --platform linux` from `test/` reports "All linux tests (79)
 passed successfully" with `--error-exitcode=77` and leak checking on. That
 includes the Vulkan tests, which create a real device and submit real work.
 The leaks valgrind found are fixed, not suppressed: a function prototype

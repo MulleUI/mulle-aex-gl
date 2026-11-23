@@ -27,6 +27,7 @@ src/builtins.c
 src/clipping_stage.c
 src/data_buffer.c
 src/debug_dump.c
+src/egl_impl.c
 src/fragment_buffer.c
 src/gl_es2_caps.c
 src/gl_es2_context.c

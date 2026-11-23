@@ -25,6 +25,14 @@ option( MULLE_LIBRARY_FORCE_LINK
 # headers you probably need to turn this on
 SET( RESOLVE_INSTALLABLE_HEADER_SYMLINKS OFF CACHE BOOL "Copy headers as files")
 
+# The narrow, headless EGL shim in src/egl_impl.{c,h}. Off by default: without
+# it the library exports no egl* symbols and behaves exactly as before. Turn it
+# on for the headless suites (piglit, deqp) and for test/100-egl:
+#
+#    mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
+#
+option( AEX_EGL "Build the narrow headless EGL/GLES2 shim (HAVE_AEX_EGL)" OFF)
+
 set( MULLE_PROJECT_TYPE "Library")
 
 ### mulle-sde environment
@@ -115,6 +123,9 @@ elseif( "${MULLE_PROJECT_TYPE}" STREQUAL "Library")
 
    # use LIBRARY_COMPILE_TARGET for compiler options
    target_compile_definitions( "${LIBRARY_COMPILE_TARGET}" PUBLIC)
+   if( AEX_EGL)
+      target_compile_definitions( "${LIBRARY_COMPILE_TARGET}" PRIVATE HAVE_AEX_EGL=1)
+   endif()
    target_compile_options( "${LIBRARY_COMPILE_TARGET}" PUBLIC)
    # use LIBRARY_LINK_TARGET for linker options
    if( LINK_PHASE)
