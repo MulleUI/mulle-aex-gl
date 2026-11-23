@@ -1373,8 +1373,13 @@ void blitter_blit_apply_mask4x8(void *bitmap, size_t stride,
   uint64_t left_mask_mask;
   uint64_t right_mask_mask;
   
-  left_mask_mask = (~(uint64_t)0) >> (32 * (x & 1));
-  right_mask_mask = (~(uint64_t)0) << (32 * (1 - (right_edge_inclusive & 1)));
+  /* A 64-bit word holds two pixels, the low half being the earlier (even)
+   * pixel index. lmask covers the pixels of the first word from x onwards, so
+   * for an odd x only the high half is inside; rmask covers up to and
+   * including right_edge, so for an even right_edge only the low half is
+   * inside. */
+  left_mask_mask = (~(uint64_t)0) << (32 * (x & 1));
+  right_mask_mask = (~(uint64_t)0) >> (32 * (1 - (right_edge_inclusive & 1)));
 
   uint64_t lmask, rmask;
   lmask = imask & left_mask_mask;
@@ -1435,8 +1440,10 @@ void blitter_blit_apply_mask16(void *bitmap, size_t stride, uint16_t mask, uint1
   uint64_t left_mask_mask;
   uint64_t right_mask_mask;
   
-  left_mask_mask = (~(uint64_t)0) >> (16 * (x & 3));
-  right_mask_mask = (~(uint64_t)0) << (16 * (3 - (right_edge_inclusive & 3)));
+  /* See blitter_blit_apply_mask4x8: four 16-bit pixels to a 64-bit word, low
+   * half first, so lmask/rmask cover the inside pixels of the edge words. */
+  left_mask_mask = (~(uint64_t)0) << (16 * (x & 3));
+  right_mask_mask = (~(uint64_t)0) >> (16 * (3 - (right_edge_inclusive & 3)));
 
   uint64_t lmask, rmask;
   lmask = imask & left_mask_mask;
@@ -1505,8 +1512,9 @@ void blitter_blit_apply_mask32(void *bitmap, size_t stride, uint32_t mask, uint3
   uint64_t left_mask_mask;
   uint64_t right_mask_mask;
   
-  left_mask_mask = (~(uint64_t)0) >> (32 * (x & 1));
-  right_mask_mask = (~(uint64_t)0) << (32 * (1 - (right_edge_inclusive & 1)));
+  /* See blitter_blit_apply_mask4x8. */
+  left_mask_mask = (~(uint64_t)0) << (32 * (x & 1));
+  right_mask_mask = (~(uint64_t)0) >> (32 * (1 - (right_edge_inclusive & 1)));
 
   uint64_t lmask, rmask;
   lmask = imask & left_mask_mask;

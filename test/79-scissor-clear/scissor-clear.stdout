@@ -1,0 +1,15 @@
+scissored clear, grid printed top row first:
+rect  0: scissor( 0, 0,16,16) -> PASS (0 bad pixels)
+rect  1: scissor( 4, 4, 8, 8) -> PASS (0 bad pixels)
+rect  2: scissor( 5, 3, 8, 6) -> PASS (0 bad pixels)
+rect  3: scissor( 1, 1, 1, 1) -> PASS (0 bad pixels)
+rect  4: scissor( 2, 2, 2, 2) -> PASS (0 bad pixels)
+rect  5: scissor( 7, 9, 5, 3) -> PASS (0 bad pixels)
+rect  6: scissor(11, 0, 1,16) -> PASS (0 bad pixels)
+rect  7: scissor( 3,13,10, 2) -> PASS (0 bad pixels)
+rect  8: scissor( 9, 5, 7, 7) -> PASS (0 bad pixels)
+rect  9: scissor( 6, 6, 9, 4) -> PASS (0 bad pixels)
+rect 10: scissor(-3,-2, 8, 6) -> PASS (0 bad pixels)
+rect 11: scissor(12,12, 8, 8) -> PASS (0 bad pixels)
+0 of 12 rectangles failed
+glGetError = 0x0
