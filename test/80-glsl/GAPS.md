@@ -10,6 +10,12 @@ not accidentally undone.
 - Array constructors are rejected with a specific diagnostic. GLSL ES 1.00 has
   no array constructors (only scalar, vector/matrix, and structure
   constructors).
+- Expressions nested more deeply than the implementation allows are rejected
+  with `expression is nested too deeply` rather than parsed. The parser's own
+  recursion is bounded at 200 levels and the resulting expression tree at 512,
+  so a pathological input cannot overflow the C stack in the parser or in any
+  later recursive tree walk. The spec permits rejecting a shader that exceeds
+  an implementation's nesting limit, and real shaders are far below both.
 - Variadic macros, stringize (`#`), and token paste (`##`) are rejected.
   GLSL ES 1.00 has no number-sign based preprocessor operators.
 - `#version 300 es` is rejected; only version 100 is supported.
@@ -22,6 +28,11 @@ not accidentally undone.
   the first port), so field selection works.
 - Function calls with an invalid argument no longer crash; the error is
   reported and the call expression becomes NULL.
+- An operator whose operand has no type (e.g. `foo( a * b)` with all three
+  names undeclared) no longer crashes the type checker; `sl_expr_type` returns
+  NULL and the error already reported stands.
+- A statement that runs off the end of the token stream (e.g. `void
+  main(){if(1)`) no longer frees an uninitialized statement pointer.
 - `#line` is applied before the next line is tokenized, so token, parser, and
   semantic diagnostics use the adjusted line.
 - Errors inside a macro expansion are reported at the invocation site rather

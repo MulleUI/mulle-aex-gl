@@ -51,10 +51,15 @@ void sl_stmt_cleanup(struct sl_stmt *s) {
   sl_expr_free(s->expr_);
   sl_expr_free(s->condition_);
   sl_expr_free(s->post_);
-  while (s->prep_) sl_stmt_cleanup(s->prep_);
-  while (s->prep_cond_) sl_stmt_cleanup(s->prep_cond_);
-  while (s->true_branch_) sl_stmt_cleanup(s->true_branch_);
-  while (s->false_branch_) sl_stmt_cleanup(s->false_branch_);
+  /* A statement owns the statements hanging off it, so freeing it frees them
+   * too. sl_stmt_free() detaches the child from this statement's list before
+   * recursing, which is what advances each loop; the old code called
+   * sl_stmt_cleanup() here, which cleaned the child but never freed it, so
+   * every statement below the top of a body was leaked. */
+  while (s->prep_) sl_stmt_free(s->prep_);
+  while (s->prep_cond_) sl_stmt_free(s->prep_cond_);
+  while (s->true_branch_) sl_stmt_free(s->true_branch_);
+  while (s->false_branch_) sl_stmt_free(s->false_branch_);
   if (s->scope_) {
     aex_st_cleanup(s->scope_);
     free(s->scope_);

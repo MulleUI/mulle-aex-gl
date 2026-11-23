@@ -1,0 +1,24 @@
+# build.sh artifacts - the code and seed corpus are tracked, the rest is not.
+build/
+include/mulle-aex-gl
+fuzz_glsl_compile
+fuzz_glsl_gles2
+fuzz_glsl_link
+crash-*
+
+# The hand-written seeds in corpus/ are tracked; libFuzzer writes its generated
+# units into the same directory when it is passed as the first corpus argument,
+# so ignore everything else there.
+corpus/*
+!corpus/01-basic-pair.glsl
+!corpus/02-loop-function.glsl
+!corpus/03-struct-array.glsl
+!corpus/04-broken-pair.glsl
+!corpus/05-builtins.glsl
+
+# The fuzzers' accumulated corpora. Pass one of these *first* on the command
+# line so libFuzzer writes here instead of into corpus/:
+#   ./fuzz_glsl_link -dict=glsl.dict corpus_link corpus
+#   ./fuzz_glsl_compile -dict=glsl.dict corpus_compile corpus
+corpus_link/
+corpus_compile/

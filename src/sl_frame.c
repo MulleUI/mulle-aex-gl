@@ -70,6 +70,10 @@ void sl_variable_init(struct sl_variable *v) {
 }
 
 void sl_variable_cleanup(struct sl_variable *v) {
+  if (v->name_) {
+    free(v->name_);
+    v->name_ = NULL;
+  }
   aex_situs_cleanup(&v->location_);
   sl_expr_temp_cleanup(&v->value_);
   sl_reg_alloc_cleanup(&v->reg_alloc_);

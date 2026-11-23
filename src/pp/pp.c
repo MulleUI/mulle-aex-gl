@@ -191,10 +191,76 @@ static const struct pp_operator pp_operators[] = {
   { NULL, PPTK_INVALID }
 };
 
+/* Builds (once per source buffer) the array of line-start offsets used by
+ * pp_token_column(). mulle-cpp-engine gives a token's line and byte range but
+ * no column, so the column has to be derived from the buffer. Deriving it by
+ * scanning back to the previous '\n' for every token is quadratic in the length
+ * of a line, and a minified shader is a single long line. One O(buffer) pass
+ * plus a binary search per token makes it linear instead.
+ *
+ * Returns 0 with the index available, or -1 if it could not be allocated;
+ * the caller then falls back to the scan. */
+static int pp_ensure_line_offsets(struct preprocessor *pp) {
+  const char *source;
+  size_t size;
+  size_t i;
+  size_t n;
+  size_t *offsets;
+
+  if (pp->line_offsets_source_ == pp->source_start_) {
+    return 0;
+  }
+
+  free(pp->line_offsets_);
+  pp->line_offsets_ = NULL;
+  pp->num_line_offsets_ = 0;
+  pp->line_offsets_source_ = NULL;
+
+  if (!pp->source_start_ || !pp->source_end_ ||
+      pp->source_end_ <= pp->source_start_) {
+    return 0;
+  }
+
+  source = pp->source_start_;
+  size = (size_t) (pp->source_end_ - pp->source_start_);
+
+  /* offset 0 always starts a line; every byte after a '\n' starts one too,
+   * except one that would sit at the end of the buffer (range->start never
+   * reaches there). */
+  n = 1;
+  for (i = 0; i < size; ++i) {
+    if (source[i] == '\n' && (i + 1) < size) {
+      ++n;
+    }
+  }
+
+  offsets = (size_t *) malloc(n * sizeof(*offsets));
+  if (!offsets) {
+    return -1;
+  }
+
+  n = 0;
+  offsets[n++] = 0;
+  for (i = 0; i < size; ++i) {
+    if (source[i] == '\n' && (i + 1) < size) {
+      offsets[n++] = i + 1;
+    }
+  }
+
+  pp->line_offsets_ = offsets;
+  pp->num_line_offsets_ = n;
+  pp->line_offsets_source_ = pp->source_start_;
+  return 0;
+}
+
 static int pp_token_column(struct preprocessor *pp,
                            struct mulle_cpp_token *token) {
   struct mulle_cpp_lexer_range *range;
   const char *p;
+  size_t offset;
+  size_t lo;
+  size_t hi;
+  size_t mid;
 
   if (!pp->source_start_ || !mulle_cpp_token_get_nranges(token)) {
     return 1;
@@ -204,6 +270,23 @@ static int pp_token_column(struct preprocessor *pp,
       range->start >= pp->source_end_) {
     return 1;
   }
+
+  if (pp_ensure_line_offsets(pp) == 0 && pp->num_line_offsets_) {
+    /* greatest line start <= offset; offsets[0] is 0, so this always finds one */
+    offset = (size_t) (range->start - pp->source_start_);
+    lo = 0;
+    hi = pp->num_line_offsets_;
+    while (lo + 1 < hi) {
+      mid = lo + (hi - lo) / 2;
+      if (pp->line_offsets_[mid] <= offset) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return (int) (offset - pp->line_offsets_[lo]) + 1;
+  }
+
   p = range->start;
   while (p > pp->source_start_ && p[-1] != '\n') {
     --p;
@@ -465,6 +548,8 @@ void pp_cleanup(struct preprocessor *pp) {
     free(pp->input_file_);
     pp->input_file_ = NULL;
   }
+  free(pp->line_offsets_);
+  pp->line_offsets_ = NULL;
   dx_diags_cleanup(&pp->default_dx_);
 }
 
@@ -554,6 +639,9 @@ enum preprocessor_result pp_preprocessor_stage(struct preprocessor *pp) {
 
     pp->source_start_ = (const char *) ifile->input_;
     pp->source_end_ = (const char *) ifile->input_ + ifile->input_size_;
+    /* Force pp_token_column() to rebuild its line index for this buffer; the
+     * previous buffer may have been freed and its address reused. */
+    pp->line_offsets_source_ = NULL;
     pp->source_unpoppable_ = ifile->unpoppable_;
     if (mulle_cpp_push_source(pp->cpp_, ifile->filename_, ifile->input_,
                               ifile->input_size_) != mulle_cpp_ok) {

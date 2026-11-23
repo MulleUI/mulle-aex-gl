@@ -836,9 +836,19 @@ int glsl_es1_declare_variable(struct glsl_es1_compiler *cc, const char *name, co
     dx_no_memory(cc->dx_);
     return _GLSL_ES1_NO_MEMORY;
   }
-  var->symbol_ = s;
-  s->v_.variable_ = var;
-  if (ppvar) *ppvar = var;
+  /* Only bind the variable to the symbol when this declaration created the
+   * symbol. On STR_DUPLICATE, s is a pre-existing symbol - for input
+   * "vec4 log" it is the builtin function "log" - and writing v_.variable_
+   * would overwrite its union while kind_ still says SK_FUNCTION. That left a
+   * symbol whose kind_ and v_ disagreed, and freeing its functions then
+   * treated the variable as a function (fuzzer SEGV in sl_parameter_cleanup).
+   * The duplicate has already been diagnosed above. */
+  if( str == STR_OK)
+  {
+     var->symbol_ = s;
+     s->v_.variable_ = var;
+  }
+  if( ppvar) *ppvar = var;
   return 0; /* 0 = good */
 }
 
@@ -949,7 +959,14 @@ int glsl_es1_process_initializer(struct glsl_es1_compiler *cc, struct sl_variabl
 
       /* We issued the error and that's enough, we don't need to halt compilation by having
        * it return a value, the user has the diagnostic, the variable was declared, but its
-       * initialization is not valid and hence not performed. */
+       * initialization is not valid and hence not performed.
+       *
+       * Nothing owns initializer_stmt or var_expr yet - the caller only takes the
+       * statement through *pinitializer_stmt and the assignment expression takes
+       * var_expr on success - so free both here. Found by valgrind: "int x = ..."
+       * with an incompatible initializer leaked the statement and the lvalue. */
+      sl_stmt_free(initializer_stmt);
+      sl_expr_free(var_expr);
       return 0;
     }
 
@@ -1063,11 +1080,21 @@ int glsl_es1_process_function_prototype(struct glsl_es1_compiler *cc, struct sl_
         int r = glsl_es1_start_function_definition(cc, f);
         if (r) return r;
 
-        /* Keep the function prototype declaration; add the definition to the existing chain */
-        existing_sym->v_.function_ = f;
-
-        f->overload_chain_ = existing_sym->v_.function_->overload_chain_;
-        existing_sym->v_.function_->overload_chain_ = f;
+        /* Keep the function prototype declaration; add the definition to the
+         * existing (tail-cyclic) overload chain. The old head must be read
+         * before it is replaced: the previous order assigned
+         * existing_sym->v_.function_ = f first, so the link was read from f
+         * itself and then pointed at f again. That dropped the prototype from
+         * the chain entirely, and sl_compilation_unit_free_functions() - which
+         * frees the chain - never saw it. sl_function_call_search() relies on
+         * both being present: it prefers the chain entry with a body. */
+        {
+          struct sl_function *prototype = existing_sym->v_.function_;
+          f->overload_chain_ = prototype->overload_chain_;
+          prototype->overload_chain_ = f;
+          existing_sym->v_.function_ = f;
+        }
+        f->symbol_ = existing_sym;
 
         /* Exchange the function prototype for the function definition for any and all
          * prior invocations */

@@ -12,12 +12,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+
 #ifndef NAMED_OBJECT_TABLE_H
 #define NAMED_OBJECT_TABLE_H
 
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED
 #include <stdint.h>
+#endif
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
 #endif
 
 #ifdef __cplusplus

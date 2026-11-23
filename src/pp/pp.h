@@ -69,6 +69,14 @@ struct preprocessor {
   unsigned source_unpoppable_ :1;
   const char *source_start_;
   const char *source_end_;
+
+  /* Line-start offsets (relative to source_start_) of the source buffer in
+   * use, so a token's column is a binary search rather than a scan back to the
+   * previous newline. Rebuilt when the source buffer changes; line_offsets_
+   * owns the array. */
+  const char *line_offsets_source_;
+  size_t *line_offsets_;
+  size_t num_line_offsets_;
 };
 
 void pp_init(struct preprocessor *pp);

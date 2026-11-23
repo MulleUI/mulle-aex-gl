@@ -1,0 +1,94 @@
+# valgrind suppressions for the mulle-aex-gl test suite.
+#
+# Run a test under memcheck with:
+#
+#    mulle-sde test --platform linux --valgrind run test/80-glsl/glsl-fuzz.c
+#
+# mulle-test builds the valgrind command line from VALGRIND_OPTIONS. Its
+# default already includes -q --error-exitcode=77 --leak-check=full
+# --num-callers=500 --track-origins=yes. To add this file, set the variable in
+# the test project environment so the setting survives into the mulle-test
+# process (a leading "VAR=value mulle-sde ..." does not; mulle-sde re-execs):
+#
+#    cd test
+#    mulle-sde -d test environment --scope project set VALGRIND_OPTIONS \
+#       "--q --error-exitcode=77 --leak-check=full --num-callers=500 \
+#        --track-origins=yes --suppressions=$PWD/valgrind.suppressions"
+#
+# Remove it again with "mulle-sde -d test environment --scope project remove
+# VALGRIND_OPTIONS".
+#
+# Every test under test/80-glsl is clean under memcheck --error-exitcode=77 with
+# leak checking on: the leaks valgrind found in this suite (function prototypes
+# dropped from an overload chain, uniforms, and the register slab) were fixed
+# rather than suppressed. Suppress only leaks that come from outside
+# mulle-aex-gl, such as a driver or a C library, and say so here. Prefer a
+# narrow match over a broad one, and always record why.
+#
+# The Vulkan tests do hit third-party leaks. Creating a VkInstance loads the
+# driver (Mesa/lavapipe) and, through it, dbus; those libraries keep a few
+# allocations alive at exit. The three records below are all inside
+# libvulkan/libdbus/libc, reached from vkCreateInstance -- nothing in
+# mulle-aex-gl owns them. They are suppressed so the Vulkan tests can run under
+# valgrind with --error-exitcode=77 like the rest of the suite.
+
+{
+   vulkan-instance-dbus
+   Memcheck:Leak
+   match-leak-kinds: definite,possible
+   ...
+   fun:dbus_bus_register
+   ...
+   fun:vkCreateInstance
+   fun:aex_vulkan_backend_create
+   ...
+}
+
+{
+   vulkan-instance-tls
+   Memcheck:Leak
+   match-leak-kinds: definite,possible
+   ...
+   fun:_dl_resize_dtv
+   ...
+   fun:vkCreateInstance
+   fun:aex_vulkan_backend_create
+   ...
+}
+
+{
+   vulkan-instance-internal
+   Memcheck:Leak
+   match-leak-kinds: definite,possible
+   ...
+   fun:vkCreateInstance
+   fun:aex_vulkan_backend_create
+   ...
+}
+#
+# Suppression format (see "man valgrind" -> Suppression types):
+#
+# {
+#    a-short-name-for-the-leak
+#    Memcheck:Leak
+#    match-leak-kinds: definite
+#    fun:malloc
+#    ...
+#    fun:the_third_party_entry_point
+# }
+#
+# Example, from virglrenderer's tests/valgrind.suppressions, for a leak inside
+# the Mesa/GBM screen creation path rather than in the code under test:
+#
+# {
+#    eglleak
+#    Memcheck:Leak
+#    match-leak-kinds: definite
+#    fun:malloc
+#    ...
+#    fun:dri_screen_create*
+#    fun:dri_device_create
+#    fun:_gbm_create_device
+#    fun:gbm_create_device
+#    ...
+# }

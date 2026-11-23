@@ -13,12 +13,19 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+
 #ifndef DATA_BUFFER_H
 #define DATA_BUFFER_H
 
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED
 #include <stdint.h>
+#endif
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
 #endif
 
 #ifdef __cplusplus

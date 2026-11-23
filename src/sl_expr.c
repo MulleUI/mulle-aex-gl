@@ -68,6 +68,9 @@ void sl_expr_init(struct sl_expr *x) {
   x->next_caller_ = x->prev_caller_ = NULL;
   x->constructor_type_ = NULL;
   x->variable_ = NULL;
+  x->type_cache_ = NULL;
+  x->type_cached_ = 0;
+  x->depth_ = 1;
 }
 
 void sl_expr_cleanup(struct sl_expr *x) {
@@ -1938,7 +1941,25 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
   }
 }
 
+static struct sl_type *sl_expr_type_uncached(struct sl_type_base *tb,
+                                             struct sl_expr *x);
+
+/* Memoized entry point. The uncached computation walks the subtree, so a
+ * left-leaning chain of binary operators made this quadratic in the chain
+ * length. The result is stable - see the field comment in sl_expr.h - so it can
+ * be cached on the node. */
 struct sl_type *sl_expr_type(struct sl_type_base *tb, struct sl_expr *x) {
+  if (!x) return NULL;
+  if (x->type_cached_) {
+    return x->type_cache_;
+  }
+  x->type_cache_ = sl_expr_type_uncached(tb, x);
+  x->type_cached_ = 1;
+  return x->type_cache_;
+}
+
+static struct sl_type *sl_expr_type_uncached(struct sl_type_base *tb,
+                                             struct sl_expr *x) {
   if (!x) return NULL;
   switch (x->op_) {
     case exop_invalid:
@@ -2030,6 +2051,10 @@ struct sl_type *sl_expr_type(struct sl_type_base *tb, struct sl_expr *x) {
       struct sl_type *rtype = sl_expr_type(tb, x->children_[1]);
       ltype = sl_type_unqualified(ltype);
       rtype = sl_type_unqualified(rtype);
+      /* An operand can be untyped: the parser still builds the operator node
+       * when it has already reported an undeclared identifier or the like, and
+       * the callers of sl_expr_type expect a NULL result for that. */
+      if (!ltype || !rtype) return NULL;
       sl_type_kind_t lkind = ltype->kind_;
       sl_type_kind_t rkind = rtype->kind_;
       sl_type_kind_t lesser_kind = lkind < rkind ? lkind : rkind;
@@ -2122,6 +2147,8 @@ struct sl_type *sl_expr_type(struct sl_type_base *tb, struct sl_expr *x) {
       struct sl_type *rtype = sl_expr_type(tb, x->children_[1]);
       ltype = sl_type_unqualified(ltype);
       rtype = sl_type_unqualified(rtype);
+      /* See exop_multiply: an untyped operand yields an untyped result. */
+      if (!ltype || !rtype) return NULL;
       sl_type_kind_t lkind = ltype->kind_;
       sl_type_kind_t rkind = rtype->kind_;
       sl_type_kind_t lesser_kind = lkind < rkind ? lkind : rkind;
@@ -2288,6 +2315,20 @@ struct sl_expr *sl_expr_alloc_bool_lit(int b, const struct situs *loc) {
   return x;
 }
 
+/* Sets x->depth_ from its newly attached children. Kept next to the
+ * allocators so the parser can read the resulting tree depth without walking
+ * the tree it just built. A leaf keeps the depth sl_expr_init() gave it. */
+static void sl_expr_set_depth(struct sl_expr *x) {
+  int d = 0;
+  size_t n;
+  for (n = 0; n < x->num_children_; ++n) {
+    if (x->children_[n] && x->children_[n]->depth_ > d) {
+      d = x->children_[n]->depth_;
+    }
+  }
+  x->depth_ = d + 1;
+}
+
 struct sl_expr *sl_expr_alloc_function_call(struct sl_function *f, const struct situs *loc, struct sl_expr **pexpr, size_t pexpr_stride) {
   struct sl_expr *x = sl_expr_alloc(exop_function_call, loc);
   if (!x) return NULL;
@@ -2303,6 +2344,7 @@ struct sl_expr *sl_expr_alloc_function_call(struct sl_function *f, const struct 
     pexpr = (struct sl_expr **)(((char *)pexpr) + pexpr_stride);
   }
   sl_expr_attach_caller(x, f); /* this sets function_ */
+  sl_expr_set_depth(x);
   return x;
 }
 
@@ -2321,6 +2363,7 @@ struct sl_expr *sl_expr_alloc_constructor(struct sl_type *t, const struct situs 
     x->children_[n] = *pexpr;
     pexpr = (struct sl_expr **)(((char *)pexpr) + pexpr_stride);
   }
+  sl_expr_set_depth(x);
   return x;
 }
 
@@ -2343,6 +2386,7 @@ struct sl_expr *sl_expr_alloc_swizzle_selection(struct sl_expr *vec_expr, size_t
   x->children_[0] = vec_expr;
   x->num_components_ = (int)num_tgt_components;
   memcpy(x->component_selection_, component_selection, num_tgt_components);
+  sl_expr_set_depth(x);
   return x;
 }
 
@@ -2358,6 +2402,7 @@ struct sl_expr *sl_expr_alloc_field_selection(struct sl_expr *expr, struct sl_ty
   x->children_[0] = expr;
   x->field_selection_ = field;
   x->field_index_ = field_index;
+  sl_expr_set_depth(x);
   return x;
 }
 
@@ -2372,6 +2417,7 @@ struct sl_expr *sl_expr_alloc_unop(expr_op_t op,const struct situs *loc, struct 
   }
   x->children_[0] = *opd; *opd = NULL;
 
+  sl_expr_set_depth(x);
   return x;
 }
 
@@ -2387,6 +2433,7 @@ struct sl_expr *sl_expr_alloc_binop(expr_op_t op, const struct situs *loc, struc
   x->children_[0] = *lhs; *lhs = NULL;
   x->children_[1] = *rhs; *rhs = NULL;
 
+  sl_expr_set_depth(x);
   return x;
 }
 
@@ -2403,6 +2450,7 @@ struct sl_expr *sl_expr_alloc_ternop(expr_op_t op,const struct situs *loc,struct
   x->children_[1] = *opd1; *opd1 = NULL;
   x->children_[2] = *opd2; *opd2 = NULL;
 
+  sl_expr_set_depth(x);
   return x;
 }
 

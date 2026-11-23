@@ -241,6 +241,25 @@ struct sl_expr {
 
   /* exop_variable, the variable */
   struct sl_variable *variable_;
+
+  /* Cache for sl_expr_type(). Computing the type walks the subtree, so
+   * without this a left-leaning chain of binary operators is quadratic in the
+   * chain length. The result is stable: a node's type follows from its subtree
+   * and the symbols it resolves through, all of which are fixed by the time the
+   * node is built and are not mutated afterwards. sl_expr_type() is called
+   * during parsing too (resolving a call's argument types), which is where the
+   * NULL-operand crash of ACTION-LIST.md F1c lived - the cached NULL is as
+   * valid as a cached type. type_cached_ distinguishes a cached NULL from "not
+   * computed". */
+  struct sl_type *type_cache_;
+  int type_cached_;
+
+  /* Depth of this node in the expression tree, 1 for a leaf. The parser
+   * rejects a tree deeper than GLSL_ES1_MAX_EXPRESSION_DEPTH, because the
+   * recursive walks over the tree (validation, type checking, register
+   * allocation, freeing, the emitters) would otherwise overflow the stack on
+   * a pathological input. Maintained by sl_expr_alloc_* (see sl_expr.c). */
+  int depth_;
 };
 
 void sl_expr_init(struct sl_expr *x);

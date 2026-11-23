@@ -1,0 +1,12 @@
+fuzz-functions-never-freed: OK
+fuzz-variable-name-never-freed: OK
+fuzz-expression-on-error-path: OK
+fuzz-trailing-comma-eof: OK
+fuzz-trailing-comma-eof-min: OK
+fuzz-variable-shadows-builtin: OK
+fuzz-variable-shadows-builtin-min: OK
+fuzz-untyped-operand-multiply: OK
+fuzz-untyped-operand-multiply-min: OK
+fuzz-statement-eof-uninitialized: OK
+fuzz-statement-eof-uninitialized-min: OK
+11/11 fuzz inputs compiled without crashing

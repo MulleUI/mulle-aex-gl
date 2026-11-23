@@ -50,6 +50,9 @@ extern "C" {
     int failed_;
     int result_;
     int loop_depth_;
+    /* Recursion depth of the expression currently being parsed, bounded by
+     * GLSL_ES1_MAX_PARSE_DEPTH. */
+    int expression_depth_;
     struct sl_type *current_return_type_;
   };
 

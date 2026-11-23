@@ -29,8 +29,34 @@ void sl_compilation_unit_init(struct sl_compilation_unit *cu) {
   sl_exec_call_graph_results_init(&cu->register_counts_);
 }
 
+/* Frees every function in the scope, including all overloads of each name.
+ * Functions are reachable only through their symbol's overload chain; the
+ * sl_function::chain_ / sl_frame::functions_ list described in sl_frame.h was
+ * never maintained, so the symbol table is the authoritative list. Without
+ * this, each compiled shader leaked its own functions, their parameter arrays,
+ * their bodies and their frames. */
+static void sl_compilation_unit_free_functions(struct sym_table *st) {
+  struct sym *s = st->seq_;
+  if (!s) return;
+  do {
+    if ((s->kind_ == SK_FUNCTION) && s->v_.function_) {
+      struct sl_function *head = s->v_.function_;
+      struct sl_function *f = head;
+      do {
+        struct sl_function *next = f->overload_chain_;
+        sl_frame_free_function(f);
+        f = next;
+      } while (f != head);
+      /* The payload is gone; leave the symbol itself for aex_st_cleanup(). */
+      s->v_.function_ = NULL;
+    }
+    s = s->next_;
+  } while (s != st->seq_);
+}
+
 void sl_compilation_unit_cleanup(struct sl_compilation_unit *cu) {
   sl_exec_call_graph_results_cleanup(&cu->register_counts_);
+  sl_compilation_unit_free_functions(&cu->global_scope_);
   sl_frame_cleanup(&cu->global_frame_);
   aex_st_cleanup(&cu->global_scope_);
 }

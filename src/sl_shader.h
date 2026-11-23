@@ -12,8 +12,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
 #ifndef SL_SHADER_H
 #define SL_SHADER_H
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
+#endif
 
 #ifndef SL_COMPILATION_UNIT_H_INCLUDED
 #define SL_COMPILATION_UNIT_H_INCLUDED

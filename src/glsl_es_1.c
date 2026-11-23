@@ -94,6 +94,23 @@
 #endif
 
 
+/* Recursive-descent parsing and every later walk of the expression tree
+ * (type checking, validation, register allocation, freeing, the emitters) use
+ * the C stack, so an expression nested deeply enough overflows it before it
+ * can be diagnosed. A few thousand nested parentheses, or one expression with
+ * tens of thousands of operands, does it. Real shaders stay far below either
+ * bound, and the GLSL ES 1.00 spec allows an implementation to reject a shader
+ * that exceeds its nesting limit, so both are rejected rather than truncated.
+ *
+ * GLSL_ES1_MAX_PARSE_DEPTH bounds the parser's own recursion (about eight
+ * native frames per nesting level), so it is the smaller of the two.
+ * GLSL_ES1_MAX_EXPRESSION_DEPTH bounds the depth of the tree that is built;
+ * it catches a left-associative chain, which is built by a loop and so never
+ * grows the parser's recursion even as the tree gets deep. */
+#define GLSL_ES1_MAX_PARSE_DEPTH      200
+#define GLSL_ES1_MAX_EXPRESSION_DEPTH 512
+
+
 struct condition_value
 {
    struct sl_stmt   *initializer_;
@@ -216,6 +233,14 @@ static void   parser_syntax_error_expected( struct glsl_es1_stack *p, int tok)
    else
       dx_error( dx, "syntax error: expected %s, unexpected end of file",
                 token_description( tok));
+   p->failed_ = 1;
+   p->result_ = _GLSL_ES1_SYNTAX_ERROR;
+}
+
+
+static void   parser_expression_too_deep( struct glsl_es1_stack *p)
+{
+   dx_error( p->cc_->dx_, "expression is nested too deeply");
    p->failed_ = 1;
    p->result_ = _GLSL_ES1_SYNTAX_ERROR;
 }
@@ -1038,8 +1063,14 @@ parse_call_arguments:
       {
          if( glsl_es1_function_call_append_parameter( &fc, args[ n], &args[ n]->op_loc_))
          {
+            /* append_parameter() took ownership only of the arguments it
+             * accepted; free the rest, clearing the slots so call_error()
+             * does not free them a second time. */
             for( ; n < num_args; ++n)
+            {
                sl_expr_free( args[ n]);
+               args[ n] = NULL;
+            }
             r = parser_nomem( p);
             goto call_error;
          }
@@ -1056,6 +1087,16 @@ parse_call_arguments:
    return( 0);
 
 call_error:
+   /* Free the argument expressions collected so far. Slots that were already
+    * handed to the function call (or freed just above) are NULL. The old code
+    * freed only the args[] array, so every argument parsed before a syntax
+    * error leaked - found by the fuzzer (ACTION-LIST.md F1a #3). */
+   {
+      size_t   n;
+
+      for( n = 0; n < num_args; ++n)
+         sl_expr_free( args[ n]);
+   }
    free( args);
    glsl_es1_function_call_cleanup( &fc);
    return( r);
@@ -1080,6 +1121,15 @@ static int   parse_postfix_expression( struct glsl_es1_stack *p,
    {
       if( ! expr)
          break;
+
+      if( expr->depth_ > GLSL_ES1_MAX_EXPRESSION_DEPTH)
+      {
+         dx_error_loc( p->cc_->dx_, &expr->op_loc_,
+                       "expression is nested too deeply");
+         sl_expr_free( expr);
+         *out = NULL;
+         return( _GLSL_ES1_SYNTAX_ERROR);
+      }
 
       tk = peek_token( p, 0);
       if( ! tk)
@@ -1356,6 +1406,14 @@ static int   parse_binary_expression( struct glsl_es1_stack *p,
       return( parser_nomem( p));
     }
     lhs = result;
+    if( lhs->depth_ > GLSL_ES1_MAX_EXPRESSION_DEPTH)
+    {
+      dx_error_loc( p->cc_->dx_, &tk->situs_,
+                    "expression is nested too deeply");
+      sl_expr_free( lhs);
+      *out = NULL;
+      return( _GLSL_ES1_SYNTAX_ERROR);
+    }
   }
   *out = lhs;
   return( 0);
@@ -1416,8 +1474,8 @@ static int   parse_conditional_expression( struct glsl_es1_stack *p,
 }
 
 
-static int   parse_assignment_expression( struct glsl_es1_stack *p,
-                                         struct sl_expr **out)
+static int   parse_assignment_expression_inner( struct glsl_es1_stack *p,
+                                               struct sl_expr **out)
 {
    struct sl_expr   *lhs;
    struct sl_expr   *rhs;
@@ -1529,6 +1587,29 @@ static int   parse_assignment_expression( struct glsl_es1_stack *p,
 }
 
 
+/* Counts the parser's recursion into sub-expressions. Every nesting that
+ * recurses - parentheses, a constructor's arguments, a call's arguments, the
+ * branches of ?:, an assignment's right-hand side - arrives here, so one
+ * counter bounds them all. See GLSL_ES1_MAX_PARSE_DEPTH. */
+static int   parse_assignment_expression( struct glsl_es1_stack *p,
+                                         struct sl_expr **out)
+{
+   int   r;
+
+   if( ++p->expression_depth_ > GLSL_ES1_MAX_PARSE_DEPTH)
+   {
+      --p->expression_depth_;
+      parser_expression_too_deep( p);
+      return( _GLSL_ES1_SYNTAX_ERROR);
+   }
+
+   r = parse_assignment_expression_inner( p, out);
+
+   --p->expression_depth_;
+   return( r);
+}
+
+
 static int   parse_expression( struct glsl_es1_stack *p,
                               struct sl_expr **out)
 {
@@ -1558,6 +1639,14 @@ static int   parse_expression( struct glsl_es1_stack *p,
          return( parser_nomem( p));
       }
       lhs = result;
+      if( lhs->depth_ > GLSL_ES1_MAX_EXPRESSION_DEPTH)
+      {
+         dx_error_loc( p->cc_->dx_, &op->situs_,
+                       "expression is nested too deeply");
+         sl_expr_free( lhs);
+         *out = NULL;
+         return( _GLSL_ES1_SYNTAX_ERROR);
+      }
    }
    *out = lhs;
    return( 0);
@@ -1846,6 +1935,12 @@ static int   parse_statement_with_scope( struct glsl_es1_stack *p,
    st = push_scope( p);
    if( ! st)
       return( _GLSL_ES1_NO_MEMORY);
+   /* parse_statement_no_new_scope() does not touch *out when it fails, and the
+    * error path below frees stmt, so it must start NULL. Found by the fuzzer:
+    * a statement that runs off the end of the token stream (e.g. an `if` body)
+    * left stmt uninitialized and sl_stmt_free_list() walked stack garbage
+    * (ACTION-LIST.md F1d). */
+   stmt = NULL;
    if( token_is( p, PPTK_CUBRACE_OPEN))
       r = parse_compound_statement( p, 0, &stmt);
    else
@@ -2376,6 +2471,16 @@ static int   parse_init_declarator_list( struct glsl_es1_stack *p,
    for(;;)
    {
       name_tk = advance_token( p);
+      /* A declarator needs a name. The pre-loop check only covers the first
+       * declarator; after a ',' the input can end (e.g. "vec2 a,"), in which
+       * case advance_token() returns NULL and every use of name_tk below
+       * would dereference it. Found by the fuzzer (ACTION-LIST.md F1b). */
+      if( ! name_tk || (name_tk->tok_ != PPTK_IDENT))
+      {
+         parser_syntax_error( p);
+         r = _GLSL_ES1_SYNTAX_ERROR;
+         goto error;
+      }
       type = base_type;
 
       if( accept_token( p, PPTK_SQBRACE_OPEN))
@@ -2811,6 +2916,7 @@ int   glsl_es1_parser_finish( struct glsl_es1_stack *stack,
    stack->failed_ = 0;
    stack->result_ = _GLSL_ES1_FINISH;
    stack->loop_depth_ = 0;
+   stack->expression_depth_ = 0;
    stack->current_return_type_ = NULL;
 
    while( (stack->pos_ < stack->count_) && ! stack->failed_)

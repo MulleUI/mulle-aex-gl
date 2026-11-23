@@ -76,6 +76,19 @@ void sl_uniform_table_init(struct sl_uniform_table *ut) {
 }
 
 void sl_uniform_table_cleanup(struct sl_uniform_table *ut) {
+  /* Free the tail-cyclic chain of uniforms built by
+   * sl_uniform_table_add_uniform(). This used to be empty, so every linked
+   * program leaked all of its uniform slabs when it was deleted. Found by
+   * valgrind over the GLSL suite (ACTION-LIST.md F4). */
+  struct sl_uniform *u = ut->uniforms_;
+  if (u) {
+    do {
+      struct sl_uniform *next = u->chain_;
+      free(u);
+      u = next;
+    } while (u != ut->uniforms_);
+    ut->uniforms_ = NULL;
+  }
 }
 
 static int sl_uniform_get_reg_alloc_num_indices(struct sl_reg_alloc *ra, size_t *pnum_locations) {
@@ -711,7 +724,7 @@ static int sl_uniform_max_ra_name_length(struct sl_reg_alloc *ra, size_t *pmax_n
     *pmax_name_length = len + child_len;
     return 0;
   }
-  else if (ra->kind_ == slrak_array) {
+  else if (ra->kind_ == slrak_struct) {
     size_t n;
     size_t max_len = 0;
     struct sl_type_field *tf = ra->v_.comp_.struct_type_->fields_;
