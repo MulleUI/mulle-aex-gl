@@ -32,7 +32,7 @@ One display, one config, any number of contexts and pbuffers.
 | Piece | Behaviour |
 |---|---|
 | Display | one static default display; `EGL_DEFAULT_DISPLAY` only; version 1.4 |
-| Extension | `EGL_KHR_surfaceless_context` and nothing else |
+| Extension | `EGL_KHR_surfaceless_context` and `EGL_KHR_get_all_proc_addresses`; nothing else |
 | Config | one: RGBA8 (32-bit buffer), 32-bit depth, 16-bit stencil, `EGL_PBUFFER_BIT`, ES2 renderable/conformant, no multisample |
 | Surface | pbuffer only, size carried in the handle; window and pixmap surfaces are refused with the matching `EGL_BAD_NATIVE_*` |
 | Context | ES2 only (`EGL_CONTEXT_CLIENT_VERSION` 2); share groups are `EGL_BAD_PARAMETER` |
@@ -58,6 +58,13 @@ and the table together, and `test/100-egl` walks the whole list.
 Unknown names return NULL without raising an EGL error, which is the extension
 mechanism. The core EGL entry points resolve through the same call too.
 
+Because the table is complete, the shim advertises
+`EGL_KHR_get_all_proc_addresses`, which is exactly the promise that
+`eglGetProcAddress` can return core entry points rather than only extensions.
+That is not decoration: dEQP checks for the name and, when present, resolves all
+core functions through `eglGetProcAddress` instead of opening `libGLESv2`, so the
+advertisement is what removes the need for a second shared object.
+
 ## What is deliberately absent
 
 - **Presentation.** No window/pixmap surface, no REAL swap, no vsync. L0 (D1 in
@@ -77,10 +84,27 @@ the test asserts the absences.
 
 ## What is left before piglit/deqp run
 
-1. **Packaging.** `libmulle-aex-gl.so` exports the symbols, but piglit links
-   `-lEGL -lGLESv2` (or dlopens those names). Two options: build two thin
-   shared objects from the existing objects (preferred; the forwarding list is
-   already in the table), or teach the harness to load the driver by path. D3
+1. **Packaging: naming, not new libraries.** Both suites find EGL by name at
+   runtime and need nothing else:
+
+   - dEQP (`framework/platform/lnx/X11/tcuLnxX11EglDisplayFactory.cpp`) does
+     `eglw::DefaultLibrary("libEGL.so")`, so the shim must be reachable as
+     `libEGL.so` — a symlink to `libmulle-aex-gl.so` is enough. It then checks
+     `EGL_KHR_get_all_proc_addresses` and, seeing it, resolves the whole ES2
+     core set (exactly these 142 names, from `glwInitES20.inl`) through
+     `eglGetProcAddress`. It only opens `libGLESv2.so` when the extension is
+     absent, so **no `libGLESv2` is needed at all**.
+   - piglit needs a real build-time EGL: `pkg_check_modules(EGL REQUIRED egl)`,
+     so an `egl.pc` and `include/EGL/egl.h` must exist, and tests link
+     `-lEGL` (again satisfied by the `libEGL.so` symlink). For core GLES2
+     functions it deliberately tries `dlsym("libGLESv2.so.2")` first and then
+     falls back to `eglGetProcAddress` (`piglit-dispatch-init.c`), so the shim
+     works without a `libGLESv2`; the fallback merely prints one dlerror per
+     function. Shipping a symlink with no `gl*` symbols would not help —
+     exporting `gl*` aliases is an optimization, not a requirement.
+
+   Concretely: one `libEGL.so` (`.so.1`) symlink, `include/EGL/egl.h` (this
+   header), an `egl.pc`, and `LD_LIBRARY_PATH` to `libmulle-aex-gl.so.0`. D3
    (pin the dependency) overlaps here.
 2. **The harness.** Fetch/build piglit, point it at the shim, run a subset,
    collect the first missing query. That is the iterative part, not the EGL

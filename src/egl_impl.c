@@ -457,7 +457,12 @@ EGLAPI const char *EGLAPIENTRY eglQueryString( EGLDisplay dpy, EGLint name)
       case EGL_VERSION:
          return( "1.4 mulle-aex-gl");
       case EGL_EXTENSIONS:
-         return( "EGL_KHR_surfaceless_context");
+         /* Both are true of this implementation: no surface is needed for a
+          * context, and eglGetProcAddress resolves every core GLES2 entry
+          * point, not just extensions. The second one matters: dEQP uses
+          * eglGetProcAddress for all core functions when it sees this name,
+          * and only falls back to dlopen("libGLESv2.so") when it does not. */
+         return( "EGL_KHR_surfaceless_context EGL_KHR_get_all_proc_addresses");
       case EGL_CLIENT_APIS:
          return( "OpenGL_ES");
       default:

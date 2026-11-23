@@ -24,7 +24,8 @@
  *   - pbuffer surfaces, whose storage is the context's default framebuffer,
  *   - surfaceless contexts (EGL_KHR_surfaceless_context),
  *   - ES2 context creation through EGL_CONTEXT_CLIENT_VERSION,
- *   - a complete eglGetProcAddress table for the 142 GLES2 core entry points.
+ *   - a complete eglGetProcAddress table for the 142 GLES2 core entry points,
+ *     advertised as EGL_KHR_get_all_proc_addresses.
  *
  * There is no window/pixmap presentation, no share group, no multisample or
  * alternate config, and no EGL extension beyond surfaceless. Those are all

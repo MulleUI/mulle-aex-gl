@@ -340,7 +340,8 @@ static int   run_checks( void)
    check_string( eglQueryString( dpy, EGL_VENDOR), "mulle-aex-gl", "EGL_VENDOR");
    check_string( eglQueryString( dpy, EGL_VERSION), "1.4 mulle-aex-gl", "EGL_VERSION");
    check_string( eglQueryString( dpy, EGL_EXTENSIONS),
-                "EGL_KHR_surfaceless_context", "EGL_EXTENSIONS");
+                "EGL_KHR_surfaceless_context EGL_KHR_get_all_proc_addresses",
+                "EGL_EXTENSIONS");
    check_string( eglQueryString( dpy, EGL_CLIENT_APIS), "OpenGL_ES", "EGL_CLIENT_APIS");
    check_string( eglQueryString( EGL_NO_DISPLAY, EGL_CLIENT_APIS), "OpenGL_ES",
                 "client API list without a display");
