@@ -69,7 +69,7 @@ static const struct gl_es2_cap_row gl_es2_cap_rows_[] = {
    * is not implemented, so the vertex count is 0 and the combined count is the
    * fragment count. */
   { GL_ES2_MAX_TEXTURE_IMAGE_UNITS,          1, { GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS } },
-  { GL_ES2_MAX_VERTEX_TEXTURE_IMAGE_UNITS,   1, { 0 } },
+  { GL_ES2_MAX_VERTEX_TEXTURE_IMAGE_UNITS,   1, { GL_ES2_IMPL_MAX_VERTEX_TEXTURE_IMAGE_UNITS } },
   { GL_ES2_MAX_COMBINED_TEXTURE_IMAGE_UNITS, 1, { GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS } },
 
   /* Vertex attributes. */

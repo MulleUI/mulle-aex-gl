@@ -65,6 +65,17 @@
 #include "glsl_es1_compiler.h"
 #endif
 
+/* The GL_ES2_IMPL_MAX_* macros in gl_es2_context.h are the values glGet*()
+ * reports for the corresponding limits. The built-in constants a shader sees
+ * have to agree with them, so they are stringified from the same macros. */
+#ifndef GL_ES2_CONTEXT_H_INCLUDED
+#define GL_ES2_CONTEXT_H_INCLUDED
+#include "gl_es2_context.h"
+#endif
+
+#define AEX_GL_STRINGIFY_VALUE_(value) #value
+#define AEX_GL_STRINGIFY_VALUE(value)  AEX_GL_STRINGIFY_VALUE_(value)
+
 #ifndef SHA1_H_INCLUDED
 #define SHA1_H_INCLUDED
 #include "sha1.h"
@@ -202,17 +213,18 @@ int sl_shader_compile(struct sl_shader *sh) {
     }
   }
 
-  /* Declare built-in constants for GLSL v1 shaders */
-  /* NOTE: Below are the minimums, see page 61 of GLSL ES Specification 1.00  -- we want to upgrade this to something more sensible. */
+  /* Declare built-in constants for GLSL v1 shaders. These must match what the
+   * GL side reports for the same limits (see gl_es2_caps.c); a shader that
+   * compares gl_MaxTextureImageUnits against glGetIntegerv() has to agree. */
   cr = glsl_es1_compile_builtin_prologue(&cc,
-    "const mediump int gl_MaxVertexAttribs = 8;\n"
-    "const mediump int gl_MaxVertexUniformVectors = 128;\n"
-    "const mediump int gl_MaxVaryingVectors = 8;\n"
-    "const mediump int gl_MaxVertexTextureImageUnits = 0;\n"
-    "const mediump int gl_MaxCombinedTextureImageUnits = 8;\n"
-    "const mediump int gl_MaxTextureImageUnits = 8;\n"
-    "const mediump int gl_MaxFragmentUniformVectors = 16;\n"
-    "const mediump int gl_MaxDrawBuffers = 1;\n");
+    "const mediump int gl_MaxVertexAttribs = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS) ";\n"
+    "const mediump int gl_MaxVertexUniformVectors = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_VERTEX_UNIFORM_VECTORS) ";\n"
+    "const mediump int gl_MaxVaryingVectors = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_VARYING_VECTORS) ";\n"
+    "const mediump int gl_MaxVertexTextureImageUnits = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_VERTEX_TEXTURE_IMAGE_UNITS) ";\n"
+    "const mediump int gl_MaxCombinedTextureImageUnits = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS) ";\n"
+    "const mediump int gl_MaxTextureImageUnits = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS) ";\n"
+    "const mediump int gl_MaxFragmentUniformVectors = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_FRAGMENT_UNIFORM_VECTORS) ";\n"
+    "const mediump int gl_MaxDrawBuffers = " AEX_GL_STRINGIFY_VALUE(GL_ES2_IMPL_MAX_DRAW_BUFFERS) ";\n");
   if (cr != GLSL_ES1_R_SUCCESS) {
     r = SL_ERR_INTERNAL;
     goto cleanup;

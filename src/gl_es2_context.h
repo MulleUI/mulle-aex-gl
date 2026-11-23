@@ -90,8 +90,15 @@
  * same number; vertex texture fetch is not implemented. */
 #define GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS 64
 
+/* glGet(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS); vertex texture fetch is not
+ * implemented. */
+#define GL_ES2_IMPL_MAX_VERTEX_TEXTURE_IMAGE_UNITS 0
+
 /* glGet(GL_MAX_VERTEX_ATTRIBS) */
 #define GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS 1024
+
+/* glGet(GL_MAX_DRAW_BUFFERS); the one color attachment is always draw buffer 0. */
+#define GL_ES2_IMPL_MAX_DRAW_BUFFERS 1
 
 /* The largest width or height, in pixels, of a viewport, a texture, a cube-map
  * face or a renderbuffer. One number for all four because they share the same
@@ -109,8 +116,10 @@
 #define GL_ES2_IMPL_MIN_LINE_WIDTH 1
 #define GL_ES2_IMPL_MAX_LINE_WIDTH 1
 
-/* glGet(GL_ALIASED_POINT_SIZE_RANGE) */
-#define GL_ES2_IMPL_MIN_POINT_SIZE 0
+/* glGet(GL_ALIASED_POINT_SIZE_RANGE). GLES2 6.20 requires the range to be
+ * (1, max) at minimum; a lower bound of 0 is rejected by conformant
+ * implementations' tests. */
+#define GL_ES2_IMPL_MIN_POINT_SIZE 1
 #define GL_ES2_IMPL_MAX_POINT_SIZE 1024
 
 /* glGet(GL_MAX_VERTEX_UNIFORM_VECTORS), glGet(GL_MAX_FRAGMENT_UNIFORM_VECTORS)
