@@ -58,8 +58,13 @@ mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
 mulle-sde test run 100-egl/egl.c
 ```
 
-The Windows leg is skipped by `egl.skip.windows`. See `ANALYSIS-EGL-SHIM.md` for
-what the shim does and does not implement.
+The Windows leg is skipped by `egl.skip.windows`. Besides the shim inside the
+library, `-DAEX_EGL=ON` builds a self-contained `libEGL.so.1` (+ `libEGL.so`)
+from the same object files; it is the artifact piglit/deqp `dlopen`. Turning
+the option off again does not prune the staged copy — the dependency directory
+is a cache — so delete `libEGL.so*` from `dependency/<config>/lib` if you need
+the default state to be clean. See `ANALYSIS-EGL-SHIM.md` for what the shim does
+and does not implement.
 
 
 ## Memory checking with valgrind

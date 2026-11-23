@@ -15,6 +15,14 @@ mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
 mulle-sde test run 100-egl/egl.c
 ```
 
+With the option on, the same object files also produce a self-contained
+`libEGL.so.1` plus the `libEGL.so` development symlink, installed next to
+`libmulle-aex-gl`. That is the artifact the suites load: this project's normal
+artifact is static, and a static archive cannot be `dlopen`ed. It is a copy, not
+a facade — the suite finds `eglGetDisplay`, the whole object model and every GL
+entry point inside that one file, with no `libmulle-aex-gl.so` needed at
+runtime. Nothing is built or installed unless `AEX_EGL` is ON.
+
 The default build compiles `src/egl_impl.c` to an empty translation unit and
 exports no `egl*` symbol, so nothing changes for existing consumers. The
 Windows leg of `test/100-egl` is skipped (`egl.skip.windows`): the shim is for
@@ -84,28 +92,36 @@ the test asserts the absences.
 
 ## What is left before piglit/deqp run
 
-1. **Packaging: naming, not new libraries.** Both suites find EGL by name at
-   runtime and need nothing else:
+1. **Packaging: the shared object exists, the dev files do not.** `AEX_EGL`
+   now builds and installs `libEGL.so.1.4.0` with SONAME `libEGL.so.1` and the
+   `libEGL.so` symlink (see `CMakeLists.txt`). A smoke test that only
+   `dlopen("libEGL.so")`s it — the way dEQP does — resolves
+   `eglGetDisplay`, reports `EGL 1.4`, advertises both extensions, picks the
+   config, creates a pbuffer context, resolves `glClear`/`glReadPixels` through
+   `eglGetProcAddress`, and reads back the cleared colour. Still missing for
+   piglit's build:
 
-   - dEQP (`framework/platform/lnx/X11/tcuLnxX11EglDisplayFactory.cpp`) does
-     `eglw::DefaultLibrary("libEGL.so")`, so the shim must be reachable as
-     `libEGL.so` — a symlink to `libmulle-aex-gl.so` is enough. It then checks
-     `EGL_KHR_get_all_proc_addresses` and, seeing it, resolves the whole ES2
-     core set (exactly these 142 names, from `glwInitES20.inl`) through
-     `eglGetProcAddress`. It only opens `libGLESv2.so` when the extension is
-     absent, so **no `libGLESv2` is needed at all**.
-   - piglit needs a real build-time EGL: `pkg_check_modules(EGL REQUIRED egl)`,
-     so an `egl.pc` and `include/EGL/egl.h` must exist, and tests link
-     `-lEGL` (again satisfied by the `libEGL.so` symlink). For core GLES2
-     functions it deliberately tries `dlsym("libGLESv2.so.2")` first and then
-     falls back to `eglGetProcAddress` (`piglit-dispatch-init.c`), so the shim
-     works without a `libGLESv2`; the fallback merely prints one dlerror per
-     function. Shipping a symlink with no `gl*` symbols would not help —
-     exporting `gl*` aliases is an optimization, not a requirement.
+   - `include/EGL/egl.h` (this header) and a minimal `include/EGL/eglext.h`;
+   - an `egl.pc`, because piglit does `pkg_check_modules(EGL REQUIRED egl)`.
 
-   Concretely: one `libEGL.so` (`.so.1`) symlink, `include/EGL/egl.h` (this
-   header), an `egl.pc`, and `LD_LIBRARY_PATH` to `libmulle-aex-gl.so.0`. D3
-   (pin the dependency) overlaps here.
+   No `libGLESv2` is needed. dEQP
+   (`framework/platform/lnx/X11/tcuLnxX11EglDisplayFactory.cpp`) dlopens
+   `libEGL.so` and, seeing `EGL_KHR_get_all_proc_addresses`, resolves the whole
+   ES2 core set (exactly these 142 names, from `glwInitES20.inl`) through
+   `eglGetProcAddress`; only without the extension does it open `libGLESv2.so`.
+   piglit prefers `dlsym("libGLESv2.so.2")` and falls back to
+   `eglGetProcAddress` (`piglit-dispatch-init.c`), so it works either way.
+   Shipping a `libGLESv2` with no `gl*` symbols would not help; exporting `gl*`
+   aliases is an optimization, not a requirement.
+
+   dEQP's surfaceless platform uses plain `eglGetDisplay(NULL)` (no platform
+   extensions), which this shim answers. It then post-filters the chosen
+   configs with **exact** equality on depth/stencil/samples
+   (`tcuSurfacelessPlatform.cpp`), so the default `rgba8888d24s8ms0` request
+   matches at the EGL level (32/16 is "at least") but is rejected by that
+   filter. Run dEQP with `--deqp-renderconfig=rgba8888d32s16ms0` — the parser
+   accepts `d32` and `s16` — rather than teaching the shim a config that lies
+   about its buffers.
 2. **The harness.** Fetch/build piglit, point it at the shim, run a subset,
    collect the first missing query. That is the iterative part, not the EGL
    part.

@@ -132,6 +132,48 @@ elseif( "${MULLE_PROJECT_TYPE}" STREQUAL "Library")
       target_link_options( "${LIBRARY_LINK_TARGET}" PUBLIC)
    endif()
 
+   #
+   # The headless EGL shim as its own shared object.
+   #
+   # piglit and deqp find EGL by name, not by linking this project: deqp's
+   # Linux display factory dlopens "libEGL.so" and piglit links -lEGL after a
+   # pkg-config check. This project's normal artifact is a static library, and
+   # a static archive cannot be dlopened, so when AEX_EGL is on, build a
+   # self-contained libEGL.so from the same object files. The object files
+   # already carry the egl* entry points (src/egl_impl.c compiles them under
+   # HAVE_AEX_EGL) and every aex_gl_es2_* they dispatch to.
+   #
+   # It is a copy, not a facade: the suite loads libEGL.so and nothing else,
+   # and resolves the GL entry points through eglGetProcAddress (deqp via
+   # EGL_KHR_get_all_proc_addresses, piglit by falling back to it). Off by
+   # default; nothing is built or installed unless -DAEX_EGL=ON.
+   #
+   if( AEX_EGL AND NOT WIN32)
+      set( AEX_EGL_OBJECTS $<TARGET_OBJECTS:${LIBRARY_COMPILE_TARGET}>)
+      if( STAGE2_SOURCES)
+         list( APPEND AEX_EGL_OBJECTS $<TARGET_OBJECTS:${LIBRARY_STAGE2_TARGET}>)
+      endif()
+
+      add_library( aex-egl SHARED ${AEX_EGL_OBJECTS})
+      set_target_properties( aex-egl PROPERTIES
+         OUTPUT_NAME "EGL"
+         VERSION "1.4.0"
+         SOVERSION 1
+         POSITION_INDEPENDENT_CODE TRUE)
+      target_link_libraries( aex-egl PRIVATE
+         ${DEPENDENCY_LIBRARIES}
+         ${DEPENDENCY_FRAMEWORKS}
+         ${OS_SPECIFIC_LIBRARIES}
+         ${OS_SPECIFIC_FRAMEWORKS}
+         ${ALL_LOAD_DEPENDENCY_LIBRARIES}
+         ${ALL_LOAD_OS_SPECIFIC_LIBRARIES})
+      add_dependencies( aex-egl ${LIBRARY_COMPILE_TARGET})
+
+      install( TARGETS aex-egl
+               LIBRARY DESTINATION "lib"
+               RUNTIME DESTINATION "bin")
+   endif()
+
    include( InstallLibrary)
 
    if( LINK_PHASE)
