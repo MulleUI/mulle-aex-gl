@@ -42,3 +42,41 @@ Extension   | Description
 
 There are quite a few more options to tweak each test. 
 See [mulle-test](//github.com/mulle-sde/mulle-test) for more info.
+
+
+## Memory checking with valgrind
+
+mulle-test has a built-in memcheck mode. valgrind is Linux-only, so pin the
+platform (otherwise the Windows leg is attempted and fails under wine):
+
+``` sh
+cd test
+mulle-sde test --platform linux --valgrind run 80-glsl/glsl-fuzz.c
+```
+
+Run it from `test/` and name the test relative to that directory; the
+suppressions path in `VALGRIND_OPTIONS` is relative to each test's own
+directory.
+
+This runs the test under `valgrind -q --error-exitcode=77 --leak-check=full
+--num-callers=500 --track-origins=yes`; a leak makes the test fail with exit
+code 77. `--valgrind-no-leaks` skips the leak checker when only memory errors
+are wanted.
+
+Every linux test in the suite is clean under this run: `mulle-sde test
+--valgrind run --platform linux` from `test/` reports "All linux tests (78)
+passed successfully" with `--error-exitcode=77` and leak checking on. That
+includes the Vulkan tests, which create a real device and submit real work.
+The leaks valgrind found are fixed, not suppressed: a function prototype
+dropped from an overload chain, the uniform slabs of a linked program, the
+register slab of an execution, a texture level's old bitmap on re-upload, and
+uninitialised mipmap padding. See `ACTION-LIST.md` F4.
+
+`test/valgrind.suppressions` is the place for suppressions. It carries three
+narrow entries for the leaks a Vulkan instance leaves in Mesa/libvulkan and
+dbus; those are outside this library and would otherwise fail the Vulkan tests
+under `--error-exitcode=77`. Everything mulle-aex-gl owns is fixed, not
+suppressed. `VALGRIND_OPTIONS` in the test project environment points at the
+file (`--suppressions=../valgrind.suppressions`, relative to each test's working
+directory). Add a suppression only for a leak from outside this library, keep it
+narrow, and say why.
