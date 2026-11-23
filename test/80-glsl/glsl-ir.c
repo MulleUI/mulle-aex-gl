@@ -186,6 +186,104 @@ static struct ir_case   ir_cases[] =
       "}\n",
       "1\n"
       "1\n"
+   },
+   /* A matrix column read through an effective register index (global matrix
+    * into a local vector, and a matrix function parameter) once wrote only
+    * column 0 because the column counter was reused as the row index without
+    * being reset; the reads below returned garbage or crashed. */
+   {
+      "matrix-global-index-into-local",
+      "mat4 g;\n"
+      "void main(void)\n"
+      "{\n"
+      "   g = mat4( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0,\n"
+      "             8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0);\n"
+      "   vec4 l = g[ 2];\n"
+      "   dump( l);\n"
+      "}\n",
+      "vec4(8.000000, 9.000000, 10.000000, 11.000000)\n"
+   },
+   {
+      "matrix-param-index",
+      "vec4 column( mat4 m, int i)\n"
+      "{\n"
+      "   return m[ i];\n"
+      "}\n"
+      "void main(void)\n"
+      "{\n"
+      "   mat4 m = mat4( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0,\n"
+      "                  8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0);\n"
+      "   dump( column( m, 2));\n"
+      "}\n",
+      "vec4(8.000000, 9.000000, 10.000000, 11.000000)\n"
+   },
+   /* == and != on vectors and matrices fold every component (GLSL ES 1.00
+    * 5.9); only component 0 used to be compared. */
+   {
+      "vector-equality",
+      "void main(void)\n"
+      "{\n"
+      "   ivec2 a = ivec2( 1, 2);\n"
+      "   ivec2 b = ivec2( 1, 2);\n"
+      "   ivec2 c = ivec2( 1, 3);\n"
+      "   dump( a == b);\n"
+      "   dump( a == c);\n"
+      "}\n",
+      "true\n"
+      "false\n"
+   },
+   {
+      "bool-vector-equality",
+      "void main(void)\n"
+      "{\n"
+      "   bvec2 a = bvec2( true, false);\n"
+      "   bvec2 b = bvec2( true, false);\n"
+      "   bvec2 c = bvec2( true, true);\n"
+      "   dump( a == b);\n"
+      "   dump( a != c);\n"
+      "}\n",
+      "true\n"
+      "true\n"
+   },
+   {
+      "matrix-equality",
+      "void main(void)\n"
+      "{\n"
+      "   mat2 a = mat2( 1.0, 2.0, 3.0, 4.0);\n"
+      "   mat2 b = mat2( 1.0, 2.0, 3.0, 4.0);\n"
+      "   mat2 c = mat2( 1.0, 2.0, 3.0, 9.0);\n"
+      "   dump( a == b);\n"
+      "   dump( a != c);\n"
+      "}\n",
+      "true\n"
+      "true\n"
+   },
+   /* A constructor whose sole argument has more components than the target
+    * keeps the leading components (GLSL ES 1.00 5.4.2). */
+   {
+      "vec2-from-vec4",
+      "void main(void)\n"
+      "{\n"
+      "   vec4 v = vec4( 1.0, 2.0, 3.0, 4.0);\n"
+      "   dump( vec2( v));\n"
+      "}\n",
+      "vec2(1.000000, 2.000000)\n"
+   },
+   /* mat2 -> mat3 pads with the identity; the (2,2) diagonal entry must be 1,
+    * not left at 0 by using a fixed mat4 stride. */
+   {
+      "mat2-to-mat3-identity",
+      "void main(void)\n"
+      "{\n"
+      "   mat2 m = mat2( 1.0, 2.0, 3.0, 4.0);\n"
+      "   mat3 n = mat3( m);\n"
+      "   dump( n[ 0]);\n"
+      "   dump( n[ 1]);\n"
+      "   dump( n[ 2]);\n"
+      "}\n",
+      "vec3(1.000000, 2.000000, 0.000000)\n"
+      "vec3(3.000000, 4.000000, 0.000000)\n"
+      "vec3(0.000000, 0.000000, 1.000000)\n"
    }
 };
 

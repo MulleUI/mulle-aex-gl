@@ -15,4 +15,11 @@ loop-sum: OK
 comma-operator: OK
 conditional-operator: OK
 logical-xor-precedence: OK
-17/17 IR tests passed, 0 gaps
+matrix-global-index-into-local: OK
+matrix-param-index: OK
+vector-equality: OK
+bool-vector-equality: OK
+matrix-equality: OK
+vec2-from-vec4: OK
+mat2-to-mat3-identity: OK
+24/24 IR tests passed, 0 gaps
