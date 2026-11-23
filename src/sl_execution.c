@@ -202,7 +202,13 @@ void sl_exec_f_div(uint8_t row, uint8_t *restrict chain_column, float *restrict 
 }
 
 void sl_exec_i_div(uint8_t row, uint8_t *restrict chain_column, int64_t *restrict result_column, const int64_t *restrict left_column, const int64_t *restrict right_column) {
-#define BINOP_SNIPPET_OPERATOR(left, right) left / right
+/* GLSL ES 1.00 leaves integer division by zero undefined (section 5.9), and
+ * the most negative integer divided by -1 overflows; the first raises SIGFPE
+ * and the second too. Neither may trap here: the fragment shader also runs on
+ * the rasterizer's edge quads, whose interpolants are extrapolated and can
+ * therefore hold any value, and whose color output is masked out later. Both
+ * cases yield 0 (the divisor is only 0/ -1 for such masked-out lanes). */
+#define BINOP_SNIPPET_OPERATOR(left, right) (((right) == 0) || (((right) == -1) && ((left) == INT64_MIN)) ? 0 : (left) / (right))
 #define BINOP_SNIPPET_TYPE int64_t
 #include "sl_binop_snippet_inc.h"
 #undef BINOP_SNIPPET_OPERATOR
@@ -342,6 +348,75 @@ void sl_exec_b_ne(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict
 #include "sl_binop_snippet_inc.h"
 #undef BINOP_SNIPPET_OPERATOR
 #undef BINOP_SNIPPET_TYPE
+}
+
+/* GLSL ES 1.00 section 5.9: equality (==) and inequality (!=) on vectors and
+ * matrices produce a *scalar* bool, true when all components compare equal
+ * (respectively, when no component compares equal). The scalar operators above
+ * only look at one component; these fold every component into one bool column.
+ * num_components is 1 for the scalar case, so callers may route everything
+ * through here, but the single-component path keeps using the vectorized
+ * snippets above. Booleans are compared by truthiness because they are not
+ * stored canonically (see sl_exec_b_eq). */
+static void sl_exec_f_eq_all(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict result_column, const float *const *restrict left_columns, const float *const *restrict right_columns, int num_components, int not_equal) {
+  for (;;) {
+    uint8_t accum = not_equal ? 0 : 0xFF;
+    int k;
+    for (k = 0; k < num_components; ++k) {
+      uint8_t eq = (uint8_t)(0 - (left_columns[k][row] == right_columns[k][row]));
+      accum = not_equal ? (uint8_t)(accum | (uint8_t)~eq) : (uint8_t)(accum & eq);
+    }
+    result_column[row] = accum;
+
+    uint8_t delta = chain_column[row];
+    if (!delta) break;
+    row += delta;
+  }
+}
+
+static void sl_exec_i_eq_all(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict result_column, const int64_t *const *restrict left_columns, const int64_t *const *restrict right_columns, int num_components, int not_equal) {
+  for (;;) {
+    uint8_t accum = not_equal ? 0 : 0xFF;
+    int k;
+    for (k = 0; k < num_components; ++k) {
+      uint8_t eq = (uint8_t)(0 - (left_columns[k][row] == right_columns[k][row]));
+      accum = not_equal ? (uint8_t)(accum | (uint8_t)~eq) : (uint8_t)(accum & eq);
+    }
+    result_column[row] = accum;
+
+    uint8_t delta = chain_column[row];
+    if (!delta) break;
+    row += delta;
+  }
+}
+
+static void sl_exec_b_eq_all(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict result_column, const uint8_t *const *restrict left_columns, const uint8_t *const *restrict right_columns, int num_components, int not_equal) {
+  for (;;) {
+    uint8_t accum = not_equal ? 0 : 0xFF;
+    int k;
+    for (k = 0; k < num_components; ++k) {
+      uint8_t eq = (uint8_t)(0 - (!!left_columns[k][row] == !!right_columns[k][row]));
+      accum = not_equal ? (uint8_t)(accum | (uint8_t)~eq) : (uint8_t)(accum & eq);
+    }
+    result_column[row] = accum;
+
+    uint8_t delta = chain_column[row];
+    if (!delta) break;
+    row += delta;
+  }
+}
+
+/* Number of scalar components an equality operand occupies; 1 for scalars. */
+static int sl_exec_eq_num_components(sl_reg_alloc_kind_t kind) {
+  switch (kind) {
+    case slrak_vec2: case slrak_bvec2: case slrak_ivec2: return 2;
+    case slrak_vec3: case slrak_bvec3: case slrak_ivec3: return 3;
+    case slrak_vec4: case slrak_bvec4: case slrak_ivec4: return 4;
+    case slrak_mat2: return 4;
+    case slrak_mat3: return 9;
+    case slrak_mat4: return 16;
+    default: return 1;
+  }
 }
 
 void sl_exec_f_indir_load(uint8_t row, uint8_t *restrict chain_column, float *restrict result_column, const int64_t *restrict src_column, const float * restrict * restrict float_regs) {
@@ -2826,6 +2901,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
 
 static void sl_exec_load_effective_reg_index(struct sl_execution *exec, uint8_t row, struct sl_reg_alloc *dst_ra, const struct sl_reg_alloc *src_ra, const struct sl_reg_alloc *src_index_ra) {
   uint8_t * restrict chain_column = exec->exec_chain_reg_;
+  uint8_t start_row = row;  /* the per-component loops below reuse row; reset it before each component. */
 
   int column_size = 0; /* column size of 0 means "no column" (but instead selecting a scalar from a vec) */
   switch (src_ra->kind_) {
@@ -2888,6 +2964,7 @@ static void sl_exec_load_effective_reg_index(struct sl_execution *exec, uint8_t 
           int64_t *restrict result_column = INT_REG_PTR_NRV(dst_ra, k);
           const int64_t *restrict opd_column = INT_REG_PTR_NRV(src_index_ra, 0);
 
+          row = start_row;
 #define UNOP_SNIPPET_TYPE int64_t
 #define UNOP_SNIPPET_OPERATOR(opd) global_offset + src_ra->v_.regs_[ (opd) * (int64_t)column_size + k ];
 #include "sl_unop_snippet_inc.h"
@@ -2913,6 +2990,7 @@ static void sl_exec_load_effective_reg_index(struct sl_execution *exec, uint8_t 
           int64_t *restrict result_column = INT_REG_PTR_NRV(dst_ra, k);
           const int64_t *restrict opd_column = INT_REG_PTR_NRV(src_index_ra, 0);
 
+          row = start_row;
 #define UNOP_SNIPPET_TYPE int64_t
 #define UNOP_SNIPPET_OPERATOR(opd) src_ra->v_.regs_[ (opd) * (int64_t)column_size + k ];
 #include "sl_unop_snippet_inc.h"
@@ -2989,6 +3067,7 @@ static void sl_exec_load_effective_reg_index(struct sl_execution *exec, uint8_t 
         int64_t *restrict result_column = INT_REG_PTR_NRV(dst_ra, k);
         const int64_t *restrict opd_column = INT_REG_PTR_NRV(src_index_ra, 0);
 
+        row = start_row;
         for (;;) {
           uint64_t chain;
           uint8_t delta;
@@ -4428,53 +4507,115 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             break;
           }
 
-          case exop_eq: {
-            sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, eps[epi].v_.expr_->children_[0]);
-            sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, eps[epi].v_.expr_->children_[1]);
-
-            if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_float) {
-              sl_exec_f_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
-                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
-                           FLOAT_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
-                           FLOAT_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
-            }
-            else if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_int) {
-              sl_exec_i_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
-                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
-                           INT_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
-                           INT_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
-            }
-            else if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_bool) {
-              /* bool == bool; GLSL ES 1.00 permits equality on booleans. */
-              sl_exec_b_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
-                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
-                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
-                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
-            }
-            break;
-          }
+          case exop_eq:
           case exop_ne: {
-            sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, eps[epi].v_.expr_->children_[0]);
-            sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, eps[epi].v_.expr_->children_[1]);
+            /* GLSL ES 1.00 sections 5.9: == and != work on scalars, vectors and
+             * matrices and always yield a scalar bool. For vectors and matrices
+             * every component must match (==) or at least one must differ (!=),
+             * so fold all components rather than looking at component 0 only. */
+            struct sl_expr *left = eps[epi].v_.expr_->children_[0];
+            struct sl_expr *right = eps[epi].v_.expr_->children_[1];
+            int not_equal = (eps[epi].v_.expr_->op_ == exop_ne);
+            sl_reg_alloc_kind_t kind = EXPR_RVALUE(left)->kind_;
+            int num_components = sl_exec_eq_num_components(kind);
+            int k;
 
-            if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_float) {
-              sl_exec_f_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
-                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
-                           FLOAT_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
-                           FLOAT_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
-            }
-            else if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_int) {
-              sl_exec_i_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
-                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
-                           INT_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
-                           INT_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
-            }
-            else if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_bool) {
-              /* bool != bool; GLSL ES 1.00 permits inequality on booleans. */
-              sl_exec_b_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
-                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
-                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
-                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
+            sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, left);
+            sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, right);
+
+            switch (kind) {
+              case slrak_float:
+              case slrak_vec2:
+              case slrak_vec3:
+              case slrak_vec4:
+              case slrak_mat2:
+              case slrak_mat3:
+              case slrak_mat4: {
+                if (num_components == 1) {
+                  if (not_equal) {
+                    sl_exec_f_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                 BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                 FLOAT_REG_PTR(left, 0), FLOAT_REG_PTR(right, 0));
+                  }
+                  else {
+                    sl_exec_f_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                 BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                 FLOAT_REG_PTR(left, 0), FLOAT_REG_PTR(right, 0));
+                  }
+                }
+                else {
+                  const float *left_columns[16];
+                  const float *right_columns[16];
+                  for (k = 0; k < num_components; ++k) {
+                    left_columns[k] = FLOAT_REG_PTR(left, k);
+                    right_columns[k] = FLOAT_REG_PTR(right, k);
+                  }
+                  sl_exec_f_eq_all((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                   BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                   left_columns, right_columns, num_components, not_equal);
+                }
+                break;
+              }
+              case slrak_int:
+              case slrak_ivec2:
+              case slrak_ivec3:
+              case slrak_ivec4: {
+                if (num_components == 1) {
+                  if (not_equal) {
+                    sl_exec_i_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                 BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                 INT_REG_PTR(left, 0), INT_REG_PTR(right, 0));
+                  }
+                  else {
+                    sl_exec_i_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                 BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                 INT_REG_PTR(left, 0), INT_REG_PTR(right, 0));
+                  }
+                }
+                else {
+                  const int64_t *left_columns[16];
+                  const int64_t *right_columns[16];
+                  for (k = 0; k < num_components; ++k) {
+                    left_columns[k] = INT_REG_PTR(left, k);
+                    right_columns[k] = INT_REG_PTR(right, k);
+                  }
+                  sl_exec_i_eq_all((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                   BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                   left_columns, right_columns, num_components, not_equal);
+                }
+                break;
+              }
+              case slrak_bool:
+              case slrak_bvec2:
+              case slrak_bvec3:
+              case slrak_bvec4: {
+                if (num_components == 1) {
+                  if (not_equal) {
+                    sl_exec_b_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                 BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                 BOOL_REG_PTR(left, 0), BOOL_REG_PTR(right, 0));
+                  }
+                  else {
+                    sl_exec_b_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                 BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                 BOOL_REG_PTR(left, 0), BOOL_REG_PTR(right, 0));
+                  }
+                }
+                else {
+                  const uint8_t *left_columns[16];
+                  const uint8_t *right_columns[16];
+                  for (k = 0; k < num_components; ++k) {
+                    left_columns[k] = BOOL_REG_PTR(left, k);
+                    right_columns[k] = BOOL_REG_PTR(right, k);
+                  }
+                  sl_exec_b_eq_all((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                                   BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                   left_columns, right_columns, num_components, not_equal);
+                }
+                break;
+              }
+              default:
+                break;
             }
             break;
           }

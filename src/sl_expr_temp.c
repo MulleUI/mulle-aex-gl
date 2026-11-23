@@ -398,6 +398,15 @@ int sl_expr_temp_copy(struct sl_expr_temp *dst, const struct sl_expr_temp *src) 
       return -1;
     }
 
+    /* Each element is filled below through sl_expr_temp_copy(), which cleans
+     * its destination before writing it. The elements are fresh from malloc(),
+     * so clean them without reading garbage first: start them off as void
+     * temporaries, which is the state sl_expr_temp_init(elms + n, NULL) sets
+     * (kind_ sletk_void and a NULL elements_ pointer). Skipping this made a
+     * struct element clean up an arbitrary "elements_" pointer, which crashed
+     * the compiler on nested struct constants. */
+    memset(elms, 0, sizeof(struct sl_expr_temp) * src->v_.comp_.num_elements_);
+
     for (index = 0; index < src->v_.comp_.num_elements_; ++index) {
       r = sl_expr_temp_copy(elms + index, src->v_.comp_.elements_ + index);
       if (r) {
@@ -857,6 +866,14 @@ int sl_expr_temp_sub(struct sl_expr_temp *dst, const struct sl_expr_temp *left, 
   return 0;
 }
 
+/* GLSL ES 1.00 leaves integer division by zero undefined (section 5.9), and C
+ * raises SIGFPE both for that and for the most negative integer divided by -1.
+ * Constant folding yields 0 in both cases, just as the interpreter does in
+ * sl_exec_i_div(). */
+static int64_t sl_expr_temp_i_div(int64_t left, int64_t right) {
+  return ((right == 0) || ((right == -1) && (left == INT64_MIN))) ? 0 : left / right;
+}
+
 int sl_expr_temp_div(struct sl_expr_temp *dst, const struct sl_expr_temp *left, const struct sl_expr_temp *right) {
   struct sl_expr_temp tmp;
   if (left->kind_ == right->kind_) {
@@ -865,7 +882,7 @@ int sl_expr_temp_div(struct sl_expr_temp *dst, const struct sl_expr_temp *left, 
         sl_expr_temp_init_float(&tmp, left->v_.f_ / right->v_.f_);
         break;
       case sletk_int:
-        sl_expr_temp_init_int(&tmp, left->v_.i_ / right->v_.i_);
+        sl_expr_temp_init_int(&tmp, sl_expr_temp_i_div(left->v_.i_, right->v_.i_));
         break;
       case sletk_vec2:
         sl_expr_temp_init_vec2(&tmp, left->v_.v_[0] / right->v_.v_[0], 
@@ -883,19 +900,19 @@ int sl_expr_temp_div(struct sl_expr_temp *dst, const struct sl_expr_temp *left, 
                                      left->v_.v_[3] / right->v_.v_[3]);
         break;
       case sletk_ivec2:
-        sl_expr_temp_init_ivec2(&tmp, left->v_.iv_[0] / right->v_.iv_[0], 
-                                      left->v_.iv_[1] / right->v_.iv_[1]);
+        sl_expr_temp_init_ivec2(&tmp, sl_expr_temp_i_div(left->v_.iv_[0], right->v_.iv_[0]), 
+                                      sl_expr_temp_i_div(left->v_.iv_[1], right->v_.iv_[1]));
         break;
       case sletk_ivec3:
-        sl_expr_temp_init_ivec3(&tmp, left->v_.iv_[0] / right->v_.iv_[0], 
-                                      left->v_.iv_[1] / right->v_.iv_[1], 
-                                      left->v_.iv_[2] / right->v_.iv_[2]);
+        sl_expr_temp_init_ivec3(&tmp, sl_expr_temp_i_div(left->v_.iv_[0], right->v_.iv_[0]), 
+                                      sl_expr_temp_i_div(left->v_.iv_[1], right->v_.iv_[1]), 
+                                      sl_expr_temp_i_div(left->v_.iv_[2], right->v_.iv_[2]));
         break;
       case sletk_ivec4:
-        sl_expr_temp_init_ivec4(&tmp, left->v_.iv_[0] / right->v_.iv_[0], 
-                                      left->v_.iv_[1] / right->v_.iv_[1], 
-                                      left->v_.iv_[2] / right->v_.iv_[2], 
-                                      left->v_.iv_[3] / right->v_.iv_[3]);
+        sl_expr_temp_init_ivec4(&tmp, sl_expr_temp_i_div(left->v_.iv_[0], right->v_.iv_[0]), 
+                                      sl_expr_temp_i_div(left->v_.iv_[1], right->v_.iv_[1]), 
+                                      sl_expr_temp_i_div(left->v_.iv_[2], right->v_.iv_[2]), 
+                                      sl_expr_temp_i_div(left->v_.iv_[3], right->v_.iv_[3]));
         break;
       case sletk_mat2:
         sl_expr_temp_init_mat2(&tmp, left->v_.m_[0] / right->v_.m_[0], left->v_.m_[1] / right->v_.m_[1], 
@@ -955,19 +972,19 @@ int sl_expr_temp_div(struct sl_expr_temp *dst, const struct sl_expr_temp *left, 
   else if (left->kind_ == sletk_int) {
     switch (right->kind_) {
       case sletk_ivec2:
-        sl_expr_temp_init_ivec2(&tmp, left->v_.i_ / right->v_.iv_[0], 
-                                      left->v_.i_ / right->v_.iv_[1]);
+        sl_expr_temp_init_ivec2(&tmp, sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[0]), 
+                                      sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[1]));
         break;
       case sletk_ivec3:
-        sl_expr_temp_init_ivec3(&tmp, left->v_.i_ / right->v_.iv_[0], 
-                                      left->v_.i_ / right->v_.iv_[1], 
-                                      left->v_.i_ / right->v_.iv_[2]);
+        sl_expr_temp_init_ivec3(&tmp, sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[0]), 
+                                      sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[1]), 
+                                      sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[2]));
         break;
       case sletk_ivec4:
-        sl_expr_temp_init_ivec4(&tmp, left->v_.i_ / right->v_.iv_[0], 
-                                      left->v_.i_ / right->v_.iv_[1], 
-                                      left->v_.i_ / right->v_.iv_[2], 
-                                      left->v_.i_ / right->v_.iv_[3]);
+        sl_expr_temp_init_ivec4(&tmp, sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[0]), 
+                                      sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[1]), 
+                                      sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[2]), 
+                                      sl_expr_temp_i_div(left->v_.i_, right->v_.iv_[3]));
         break;
       default:
         return -1;
@@ -989,19 +1006,19 @@ int sl_expr_temp_div(struct sl_expr_temp *dst, const struct sl_expr_temp *left, 
                                  left->v_.v_[3] / right->v_.f_);
   }
   else if ((left->kind_ == sletk_ivec2) && (right->kind_ == sletk_int)) {
-    sl_expr_temp_init_ivec2(&tmp, left->v_.iv_[0] / right->v_.i_,
-                                  left->v_.iv_[1] / right->v_.i_);
+    sl_expr_temp_init_ivec2(&tmp, sl_expr_temp_i_div(left->v_.iv_[0], right->v_.i_),
+                                  sl_expr_temp_i_div(left->v_.iv_[1], right->v_.i_));
   }
   else if ((left->kind_ == sletk_ivec3) && (right->kind_ == sletk_int)) {
-    sl_expr_temp_init_ivec3(&tmp, left->v_.iv_[0] / right->v_.i_,
-                                  left->v_.iv_[1] / right->v_.i_,
-                                  left->v_.iv_[2] / right->v_.i_);
+    sl_expr_temp_init_ivec3(&tmp, sl_expr_temp_i_div(left->v_.iv_[0], right->v_.i_),
+                                  sl_expr_temp_i_div(left->v_.iv_[1], right->v_.i_),
+                                  sl_expr_temp_i_div(left->v_.iv_[2], right->v_.i_));
   }
   else if ((left->kind_ == sletk_ivec4) && (right->kind_ == sletk_int)) {
-    sl_expr_temp_init_ivec4(&tmp, left->v_.iv_[0] / right->v_.i_,
-                                  left->v_.iv_[1] / right->v_.i_,
-                                  left->v_.iv_[2] / right->v_.i_,
-                                  left->v_.iv_[3] / right->v_.i_);
+    sl_expr_temp_init_ivec4(&tmp, sl_expr_temp_i_div(left->v_.iv_[0], right->v_.i_),
+                                  sl_expr_temp_i_div(left->v_.iv_[1], right->v_.i_),
+                                  sl_expr_temp_i_div(left->v_.iv_[2], right->v_.i_),
+                                  sl_expr_temp_i_div(left->v_.iv_[3], right->v_.i_));
   }
   else if ((left->kind_ == sletk_mat2) && (right->kind_ == sletk_float)) {
     sl_expr_temp_init_mat2(&tmp, left->v_.m_[0] / right->v_.f_, left->v_.m_[1] / right->v_.f_,
@@ -1346,6 +1363,9 @@ int sl_expr_temp_eq(struct sl_expr_temp *dst, const struct sl_expr_temp *left, c
   
   if (left->kind_ != right->kind_) return -1;
   switch (left->kind_) {
+    case sletk_bool:
+      sl_expr_temp_init_bool(&tmp, left->v_.b_ == right->v_.b_);
+      break;
     case sletk_float:
       sl_expr_temp_init_bool(&tmp, left->v_.f_ == right->v_.f_);
       break;
@@ -1356,39 +1376,42 @@ int sl_expr_temp_eq(struct sl_expr_temp *dst, const struct sl_expr_temp *left, c
     case sletk_vec3:
     case sletk_vec4: {
       size_t num_comps = 2 + ((size_t)left->kind_) - (size_t)sletk_vec2;
+      int equal = 1;
       for (n = 0; n < num_comps; ++n) {
         if (left->v_.v_[n] != right->v_.v_[n]) {
-          sl_expr_temp_init_bool(&tmp, 0);
+          equal = 0;
           break;
         }
       }
-      sl_expr_temp_init_bool(&tmp, 1);
+      sl_expr_temp_init_bool(&tmp, equal);
       break;
     }
     case sletk_ivec2:
     case sletk_ivec3:
     case sletk_ivec4: {
       size_t num_comps = 2 + ((size_t)left->kind_) - (size_t)sletk_ivec2;
+      int equal = 1;
       for (n = 0; n < num_comps; ++n) {
         if (left->v_.iv_[n] != right->v_.iv_[n]) {
-          sl_expr_temp_init_bool(&tmp, 0);
+          equal = 0;
           break;
         }
       }
-      sl_expr_temp_init_bool(&tmp, 1);
+      sl_expr_temp_init_bool(&tmp, equal);
       break;
     }
     case sletk_bvec2:
     case sletk_bvec3:
     case sletk_bvec4: {
       size_t num_comps = 2 + ((size_t)left->kind_) - (size_t)sletk_bvec2;
+      int equal = 1;
       for (n = 0; n < num_comps; ++n) {
         if (left->v_.bv_[n] != right->v_.bv_[n]) {
-          sl_expr_temp_init_bool(&tmp, 0);
+          equal = 0;
           break;
         }
       }
-      sl_expr_temp_init_bool(&tmp, 1);
+      sl_expr_temp_init_bool(&tmp, equal);
       break;
     }
     case sletk_mat2:
@@ -1396,18 +1419,19 @@ int sl_expr_temp_eq(struct sl_expr_temp *dst, const struct sl_expr_temp *left, c
     case sletk_mat4: {
       size_t num_comps = 2 + ((size_t)left->kind_) - (size_t)sletk_mat2;
       num_comps *= num_comps;
+      int equal = 1;
       for (n = 0; n < num_comps; ++n) {
         if (left->v_.m_[n] != right->v_.m_[n]) {
-          sl_expr_temp_init_bool(&tmp, 0);
+          equal = 0;
           break;
         }
       }
-      sl_expr_temp_init_bool(&tmp, 1);
+      sl_expr_temp_init_bool(&tmp, equal);
       break;
     }
     case sletk_array:
     case sletk_struct: {
-      if (sl_type_unqualified(left->v_.comp_.struct_or_array_type_) != sl_type_unqualified(left->v_.comp_.struct_or_array_type_)) {
+      if (sl_type_unqualified(left->v_.comp_.struct_or_array_type_) != sl_type_unqualified(right->v_.comp_.struct_or_array_type_)) {
         sl_expr_temp_init_bool(&tmp, 0);
         break;
       }
@@ -1472,7 +1496,7 @@ int sl_expr_temp_logical_or(struct sl_expr_temp *dst, const struct sl_expr_temp 
   if (left->kind_ != right->kind_) return -1;
   if ((left->kind_ != sletk_bool) || (right->kind_ != sletk_bool)) return -1;
 
-  sl_expr_temp_init_bool(&tmp, left->v_.b_ && right->v_.b_);
+  sl_expr_temp_init_bool(&tmp, left->v_.b_ || right->v_.b_);
 
   if (sl_expr_temp_copy(dst, &tmp)) {
     sl_expr_temp_cleanup(&tmp);
