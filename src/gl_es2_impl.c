@@ -3223,6 +3223,20 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(FramebufferTex
     gl_es2_ctx_release(c);
     return;
   }
+  if (!c->framebuffer_) {
+    /* In boot-up state, no framebuffer bound, not even default fb 0 */
+    set_gl_err(GL_ES2_INVALID_OPERATION);
+    gl_es2_ctx_release(c);
+    return;
+  }
+  if (c->framebuffer_->no_.name_ == 0) {
+    /* The default framebuffer is bound; its attachments are fixed and cannot be
+     * set. Without this check a texture would be attached in place of the
+     * surface, leaving the default framebuffer without a color image. */
+    set_gl_err(GL_ES2_INVALID_OPERATION);
+    gl_es2_ctx_release(c);
+    return;
+  }
 
   if (!texture) {
     /* Detach operation */
