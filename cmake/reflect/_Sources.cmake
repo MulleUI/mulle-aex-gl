@@ -28,6 +28,7 @@ src/clipping_stage.c
 src/data_buffer.c
 src/debug_dump.c
 src/fragment_buffer.c
+src/gl_es2_caps.c
 src/gl_es2_context.c
 src/gl_es2_format.c
 src/gl_es2_impl.c

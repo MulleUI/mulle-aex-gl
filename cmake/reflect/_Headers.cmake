@@ -60,6 +60,7 @@ src/clipping_stage.h
 src/data_buffer.h
 src/debug_dump.h
 src/fragment_buffer.h
+src/gl_es2_caps.h
 src/gl_es2_context.h
 src/gl_es2_format.h
 src/gl_es2_impl.h

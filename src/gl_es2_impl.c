@@ -57,6 +57,11 @@
 #include "gl_es2_format.h"
 #endif
 
+#ifndef GL_ES2_CAPS_H_INCLUDED
+#define GL_ES2_CAPS_H_INCLUDED
+#include "gl_es2_caps.h"
+#endif
+
 #ifndef SL_DEFS_H_INCLUDED
 #define SL_DEFS_H_INCLUDED
 #include "sl_defs.h"
@@ -3545,22 +3550,17 @@ GL_ES2_DECL_SPEC gl_es2_int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetAttri
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(gl_es2_enum pname, gl_es2_boolean *data) {
   struct gl_es2_context *c = gl_es2_ctx();
-  switch (pname) {
-    case GL_ES2_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
-      *data = GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS ? GL_ES2_TRUE : GL_ES2_FALSE;
-      break;
+  const struct gl_es2_cap_row *cap = gl_es2_caps_for_pname(pname);
+  if (cap) {
+    /* A fixed capability: report "is this value nonzero" for each value. */
+    unsigned int n;
+    for (n = 0; n < cap->count_; ++n) {
+      data[n] = cap->values_[n] ? GL_ES2_TRUE : GL_ES2_FALSE;
+    }
+  }
+  else switch (pname) {
     case GL_ES2_ACTIVE_TEXTURE:
       *data = (GL_ES2_TEXTURE0 + c->current_active_texture_unit_) ? GL_ES2_TRUE : GL_ES2_FALSE;
-      break;
-    case GL_ES2_MAX_VERTEX_ATTRIBS:
-      *data = (!GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS) ? GL_ES2_FALSE : GL_ES2_TRUE;
-      break;
-    case GL_ES2_NUM_COMPRESSED_TEXTURE_FORMATS:
-      /* No compressed texture formats support */
-      *data = GL_ES2_FALSE;
-      break;
-    case GL_ES2_COMPRESSED_TEXTURE_FORMATS:
-      /* Array size, as per above, is 0; no compressed texture formats supported. */
       break;
     case GL_ES2_DEPTH_RANGE:
       data[0] = (c->near_plane_ == 0.f) ? GL_ES2_FALSE : GL_ES2_TRUE;
@@ -3580,14 +3580,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
       }
       break;
 
-    case GL_ES2_MAX_VIEWPORT_DIMS:
-      data[0] = (gl_es2_boolean)(GL_ES2_IMPL_MAX_VIEWPORT_DIMS ? GL_ES2_TRUE : GL_ES2_FALSE); break;
-      data[1] = (gl_es2_boolean)(GL_ES2_IMPL_MAX_VIEWPORT_DIMS ? GL_ES2_TRUE : GL_ES2_FALSE); break;
-      break;
-    case GL_ES2_MAX_TEXTURE_SIZE:
-    case GL_ES2_MAX_CUBE_MAP_TEXTURE_SIZE:
-      data[0] = (gl_es2_boolean)(GL_ES2_IMPL_MAX_VIEWPORT_DIMS ? GL_ES2_TRUE : GL_ES2_FALSE); break;
-      break;
     case GL_ES2_VIEWPORT:
       data[0] = (gl_es2_boolean)(c->vp_x_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
       data[1] = (gl_es2_boolean)(c->vp_y_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
@@ -3646,14 +3638,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
     case GL_ES2_POLYGON_OFFSET_UNITS:
       data[0] = (gl_es2_boolean)((c->polygon_offset_units_ == 0.f) ? GL_ES2_FALSE : GL_ES2_TRUE);
       break;
-    case GL_ES2_ALIASED_LINE_WIDTH_RANGE:
-      data[0] = (gl_es2_boolean)((GL_ES2_IMPL_MIN_LINE_WIDTH) ? GL_ES2_TRUE : GL_ES2_FALSE);
-      data[1] = (gl_es2_boolean)((GL_ES2_IMPL_MAX_LINE_WIDTH) ? GL_ES2_TRUE : GL_ES2_FALSE);
-      break;
-    case GL_ES2_ALIASED_POINT_SIZE_RANGE:
-      data[0] = (gl_es2_boolean)((GL_ES2_IMPL_MIN_POINT_SIZE) ? GL_ES2_TRUE : GL_ES2_FALSE);
-      data[1] = (gl_es2_boolean)((GL_ES2_IMPL_MAX_POINT_SIZE) ? GL_ES2_TRUE : GL_ES2_FALSE);
-      break;
     case GL_ES2_LINE_WIDTH:
       data[0] = (gl_es2_boolean)((c->line_width_) ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
@@ -3669,14 +3653,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
     case GL_ES2_CURRENT_PROGRAM:
       data[0] = (gl_es2_boolean)((c->current_program_ && c->current_program_->no_.name_) ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
-    case GL_ES2_IMPLEMENTATION_COLOR_READ_FORMAT:
-      /* We support more, but this is one of them */
-      data[0] = (gl_es2_boolean)(GL_ES2_RGBA ? GL_ES2_TRUE : GL_ES2_FALSE);
-      break;
-    case GL_ES2_IMPLEMENTATION_COLOR_READ_TYPE:
-      /* We support more, but this is one of them */
-      data[0] = (gl_es2_boolean)(GL_ES2_UNSIGNED_SHORT_5_5_5_1 ? GL_ES2_TRUE : GL_ES2_FALSE);
-      break;
     case GL_ES2_SAMPLE_COVERAGE_VALUE:
       data[0] = (gl_es2_boolean)(c->sample_coverage_value_ ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
@@ -3686,23 +3662,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
     case GL_ES2_SAMPLE_ALPHA_TO_COVERAGE:
       data[0] = (gl_es2_boolean)(c->is_sample_alpha_to_coverage_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
-    case GL_ES2_SAMPLE_BUFFERS:
-      /* not supported as of yet */
-      data[0] = (gl_es2_boolean)GL_ES2_FALSE;
-      break;
-    case GL_ES2_SAMPLES:
-      /* not supported as of yet */
-      data[0] = (gl_es2_boolean)GL_ES2_FALSE;
-      break;
-    case GL_ES2_NUM_SHADER_BINARY_FORMATS:
-      data[0] = (gl_es2_boolean)GL_ES2_FALSE;
-      break;
-    case GL_ES2_SHADER_BINARY_FORMATS:
-      break;
-    case GL_ES2_SHADER_COMPILER:
-      data[0] = (gl_es2_boolean)GL_ES2_TRUE;
-      break;
-
 
     default:
       set_gl_err(GL_ES2_INVALID_ENUM);
@@ -3769,22 +3728,17 @@ GL_ES2_DECL_SPEC gl_es2_enum GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetErro
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_es2_enum pname, gl_es2_float *data) {
   struct gl_es2_context *c = gl_es2_ctx();
-  switch (pname) {
-    case GL_ES2_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
-      *data = (float)GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS;
-      break;
+  const struct gl_es2_cap_row *cap = gl_es2_caps_for_pname(pname);
+  if (cap) {
+    /* A fixed capability, widened to float. */
+    unsigned int n;
+    for (n = 0; n < cap->count_; ++n) {
+      data[n] = (gl_es2_float)cap->values_[n];
+    }
+  }
+  else switch (pname) {
     case GL_ES2_ACTIVE_TEXTURE:
       *data = (gl_es2_float)(GL_ES2_TEXTURE0 + c->current_active_texture_unit_);
-      break;
-    case GL_ES2_MAX_VERTEX_ATTRIBS:
-      *data = (float)GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS;
-      break;
-    case GL_ES2_NUM_COMPRESSED_TEXTURE_FORMATS:
-      /* No compressed texture formats support */
-      *data = 0.f;
-      break;
-    case GL_ES2_COMPRESSED_TEXTURE_FORMATS:
-      /* Array size, as per above, is 0; no compressed texture formats supported; so data should not be set. */
       break;
     case GL_ES2_DEPTH_RANGE:
       data[0] = c->near_plane_;
@@ -3802,14 +3756,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
         case gl_es2_cull_face_back:           data[0] = (float)GL_ES2_BACK; break;
         case gl_es2_cull_face_front_and_back: data[0] = (float)GL_ES2_FRONT_AND_BACK; break;
       }
-      break;
-    case GL_ES2_MAX_VIEWPORT_DIMS:
-      data[0] = (float)GL_ES2_IMPL_MAX_VIEWPORT_DIMS;
-      data[1] = (float)GL_ES2_IMPL_MAX_VIEWPORT_DIMS;
-      break;
-    case GL_ES2_MAX_TEXTURE_SIZE:
-    case GL_ES2_MAX_CUBE_MAP_TEXTURE_SIZE:
-      data[0] = (float)GL_ES2_IMPL_MAX_VIEWPORT_DIMS;
       break;
     case GL_ES2_VIEWPORT:
       data[0] = (float)c->vp_x_;
@@ -3869,14 +3815,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
     case GL_ES2_POLYGON_OFFSET_UNITS:
       data[0] = c->polygon_offset_units_;
       break;
-    case GL_ES2_ALIASED_LINE_WIDTH_RANGE:
-      data[0] = (float)GL_ES2_IMPL_MIN_LINE_WIDTH;
-      data[1] = (float)GL_ES2_IMPL_MAX_LINE_WIDTH;
-      break;
-    case GL_ES2_ALIASED_POINT_SIZE_RANGE:
-      data[0] = (float)GL_ES2_IMPL_MIN_POINT_SIZE;
-      data[1] = (float)GL_ES2_IMPL_MAX_POINT_SIZE;
-      break;
     case GL_ES2_LINE_WIDTH:
       data[0] = (float)c->line_width_;
       break;
@@ -3892,14 +3830,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
     case GL_ES2_CURRENT_PROGRAM:
       data[0] = (float)(c->current_program_ ? c->current_program_->no_.name_ : 0);
       break;
-    case GL_ES2_IMPLEMENTATION_COLOR_READ_FORMAT:
-      /* We support more, but this is one of them */
-      data[0] = (float)GL_ES2_RGBA;
-      break;
-    case GL_ES2_IMPLEMENTATION_COLOR_READ_TYPE:
-      /* We support more, but this is one of them */
-      data[0] = (float)GL_ES2_UNSIGNED_SHORT_5_5_5_1;
-      break;
     case GL_ES2_SAMPLE_COVERAGE_VALUE:
       data[0] = c->sample_coverage_value_;
       break;
@@ -3908,22 +3838,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
       break;
     case GL_ES2_SAMPLE_ALPHA_TO_COVERAGE:
       data[0] = (float)(c->is_sample_alpha_to_coverage_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
-      break;
-    case GL_ES2_SAMPLE_BUFFERS:
-      /* not supported as of yet */
-      data[0] = 0.f;
-      break;
-    case GL_ES2_SAMPLES:
-      /* not supported as of yet */
-      data[0] = 0.f;
-      break;
-    case GL_ES2_NUM_SHADER_BINARY_FORMATS:
-      data[0] = 0.f;
-      break;
-    case GL_ES2_SHADER_BINARY_FORMATS:
-      break;
-    case GL_ES2_SHADER_COMPILER:
-      data[0] = (float)GL_ES2_TRUE;
       break;
 
     default:
@@ -4077,22 +3991,17 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFramebuffer
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(gl_es2_enum pname, gl_es2_int *data) {
   struct gl_es2_context *c = gl_es2_ctx();
-  switch (pname) {
-    case GL_ES2_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
-      *data = GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS;
-      break;
+  const struct gl_es2_cap_row *cap = gl_es2_caps_for_pname(pname);
+  if (cap) {
+    /* A fixed capability. */
+    unsigned int n;
+    for (n = 0; n < cap->count_; ++n) {
+      data[n] = cap->values_[n];
+    }
+  }
+  else switch (pname) {
     case GL_ES2_ACTIVE_TEXTURE:
       *data = (gl_es2_int)(GL_ES2_TEXTURE0 + c->current_active_texture_unit_);
-      break;
-    case GL_ES2_MAX_VERTEX_ATTRIBS:
-      *data = GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS;
-      break;
-    case GL_ES2_NUM_COMPRESSED_TEXTURE_FORMATS:
-      /* No compressed texture formats support */
-      *data = 0;
-      break;
-    case GL_ES2_COMPRESSED_TEXTURE_FORMATS:
-      /* Array size, as per above, is 0; no compressed texture formats supported. */
       break;
     case GL_ES2_DEPTH_RANGE:
       data[0] = (gl_es2_int)floorf(0.5f + c->near_plane_);
@@ -4110,14 +4019,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
         case gl_es2_cull_face_back:           data[0] = (gl_es2_int)GL_ES2_BACK; break;
         case gl_es2_cull_face_front_and_back: data[0] = (gl_es2_int)GL_ES2_FRONT_AND_BACK; break;
       }
-      break;
-    case GL_ES2_MAX_VIEWPORT_DIMS:
-      data[0] = (gl_es2_int)GL_ES2_IMPL_MAX_VIEWPORT_DIMS;
-      data[1] = (gl_es2_int)GL_ES2_IMPL_MAX_VIEWPORT_DIMS;
-      break;
-    case GL_ES2_MAX_TEXTURE_SIZE:
-    case GL_ES2_MAX_CUBE_MAP_TEXTURE_SIZE:
-      data[0] = (gl_es2_int)GL_ES2_IMPL_MAX_VIEWPORT_DIMS;
       break;
     case GL_ES2_VIEWPORT:
       data[0] = (gl_es2_int)c->vp_x_;
@@ -4177,14 +4078,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
     case GL_ES2_POLYGON_OFFSET_UNITS:
       data[0] = (gl_es2_int)c->polygon_offset_units_;
       break;
-    case GL_ES2_ALIASED_LINE_WIDTH_RANGE:
-      data[0] = (gl_es2_int)GL_ES2_IMPL_MIN_LINE_WIDTH;
-      data[1] = (gl_es2_int)GL_ES2_IMPL_MAX_LINE_WIDTH;
-      break;
-    case GL_ES2_ALIASED_POINT_SIZE_RANGE:
-      data[0] = (gl_es2_int)GL_ES2_IMPL_MIN_POINT_SIZE;
-      data[1] = (gl_es2_int)GL_ES2_IMPL_MAX_POINT_SIZE;
-      break;
     case GL_ES2_LINE_WIDTH:
       data[0] = (gl_es2_int)c->line_width_;
       break;
@@ -4208,14 +4101,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       data[0] = (gl_es2_int)(c->renderbuffer_ ? c->renderbuffer_->no_.name_ : 0);
       break;
 #endif
-    case GL_ES2_IMPLEMENTATION_COLOR_READ_FORMAT:
-      /* We support more, but this is one of them */
-      data[0] = (gl_es2_int)GL_ES2_RGBA;
-      break;
-    case GL_ES2_IMPLEMENTATION_COLOR_READ_TYPE:
-      /* We support more, but this is one of them */
-      data[0] = (gl_es2_int)GL_ES2_UNSIGNED_SHORT_5_5_5_1;
-      break;
     case GL_ES2_SAMPLE_COVERAGE_VALUE:
       data[0] = (gl_es2_int)c->sample_coverage_value_;
       break;
@@ -4224,22 +4109,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       break;
     case GL_ES2_SAMPLE_ALPHA_TO_COVERAGE:
       data[0] = (gl_es2_int)(c->is_sample_alpha_to_coverage_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
-      break;
-    case GL_ES2_SAMPLE_BUFFERS:
-      /* not supported as of yet */
-      data[0] = (gl_es2_int)0;
-      break;
-    case GL_ES2_SAMPLES:
-      /* not supported as of yet */
-      data[0] = (gl_es2_int)0;
-      break;
-    case GL_ES2_NUM_SHADER_BINARY_FORMATS:
-      data[0] = (gl_es2_int)0;
-      break;
-    case GL_ES2_SHADER_BINARY_FORMATS:
-      break;
-    case GL_ES2_SHADER_COMPILER:
-      data[0] = (gl_es2_int)GL_ES2_TRUE;
       break;
 
     default:
@@ -4697,28 +4566,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetShaderSourc
 }
 
 GL_ES2_DECL_SPEC const gl_es2_ubyte *GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetString)(gl_es2_enum name) {
-  const char *cs = NULL;
-  switch (name) {
-    case GL_ES2_VENDOR:
-      cs = "Kinglet B.V.";
-      break;
-    case GL_ES2_RENDERER:
-      cs = "Aex";
-      break;
-    case GL_ES2_VERSION:
-      cs = "OpenGL ES 2.0.0 Aex 0.01";
-      break;
-    case GL_ES2_SHADING_LANGUAGE_VERSION:
-      cs = "OpenGL ES GLSL ES 1.00 (Aex 0.01)";
-      break;
-    case GL_ES2_EXTENSIONS:
-      cs = "GL_OES_depth32";
-      break;
-    default:
-      cs = NULL;
-      break;
-  }
+  /* The version strings and the extension set live in the capability
+   * descriptor, so a host can read them without going through glGetString. */
+  const char *cs = gl_es2_caps_string(name);
   struct gl_es2_context *c = gl_es2_ctx();
+  if (!cs) {
+    /* An unknown name is GL_INVALID_ENUM, not a NULL with no error. */
+    set_gl_err(GL_ES2_INVALID_ENUM);
+  }
   gl_es2_log_GetString(c, name, (const gl_es2_ubyte *) cs);
   gl_es2_ctx_release(c);
 

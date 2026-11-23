@@ -80,15 +80,25 @@
 
 /* glGet(GL_MAX_TEXTURE_IMAGE_UNITS)
  * glGet(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS)
- */
+ * glGet(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS)
+ * There is one unit table, so the fragment, vertex and combined counts are the
+ * same number; vertex texture fetch is not implemented. */
 #define GL_ES2_IMPL_MAX_NUM_TEXTURE_UNITS 64
 
 /* glGet(GL_MAX_VERTEX_ATTRIBS) */
 #define GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS 1024
 
-/* glGet(GL_MAX_VIEWPORT_DIMS)
- * as per design document "Bits of precision needed to determine area of 2D triangle.docx" */
-#define GL_ES2_IMPL_MAX_VIEWPORT_DIMS (4194304-1)
+/* The largest width or height, in pixels, of a viewport, a texture, a cube-map
+ * face or a renderbuffer. One number for all four because they share the same
+ * 2D bitmap and the same 32-bit dimension arithmetic, as per the design
+ * document "Bits of precision needed to determine area of 2D triangle.docx".
+ * Reported as GL_MAX_VIEWPORT_DIMS, GL_MAX_TEXTURE_SIZE,
+ * GL_MAX_CUBE_MAP_TEXTURE_SIZE and GL_MAX_RENDERBUFFER_SIZE. */
+#define GL_ES2_IMPL_MAX_DIMENSION (4194304-1)
+#define GL_ES2_IMPL_MAX_VIEWPORT_DIMS         GL_ES2_IMPL_MAX_DIMENSION
+#define GL_ES2_IMPL_MAX_TEXTURE_SIZE          GL_ES2_IMPL_MAX_DIMENSION
+#define GL_ES2_IMPL_MAX_CUBE_MAP_TEXTURE_SIZE GL_ES2_IMPL_MAX_DIMENSION
+#define GL_ES2_IMPL_MAX_RENDERBUFFER_SIZE     GL_ES2_IMPL_MAX_DIMENSION
 
 /* glGet(GL_ALIASED_LINE_WIDTH_RANGE); can pick any line width you want, as long as it is 1 */
 #define GL_ES2_IMPL_MIN_LINE_WIDTH 1
@@ -97,6 +107,17 @@
 /* glGet(GL_ALIASED_POINT_SIZE_RANGE) */
 #define GL_ES2_IMPL_MIN_POINT_SIZE 0
 #define GL_ES2_IMPL_MAX_POINT_SIZE 1024
+
+/* glGet(GL_MAX_VERTEX_UNIFORM_VECTORS), glGet(GL_MAX_FRAGMENT_UNIFORM_VECTORS)
+ * and glGet(GL_MAX_VARYING_VECTORS). The shader backend bounds a shader by its
+ * total number of register rows (SL_EXEC_CHAIN_MAX_NUM_ROWS), not by a
+ * per-stage vector count, so there is no single real limit to report. The ES
+ * 2.0 minimums are reported instead: under-reporting only makes a consumer more
+ * conservative, while over-reporting would promise a shader the register file
+ * may not be able to hold. */
+#define GL_ES2_IMPL_MAX_VERTEX_UNIFORM_VECTORS   128
+#define GL_ES2_IMPL_MAX_FRAGMENT_UNIFORM_VECTORS 16
+#define GL_ES2_IMPL_MAX_VARYING_VECTORS          8
 
 #ifdef __cplusplus
 extern "C" {
