@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling (2026). */
+/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling; documented and exported the context lifetime API and added a guarded <stddef.h> include (2026). */
 
 #ifndef GL_ES2_CONTEXT_H
 #define GL_ES2_CONTEXT_H
@@ -21,6 +21,11 @@
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED
 #include <stdint.h>
+#endif
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
 #endif
 
 #ifndef REF_RANGE_ALLOCATOR_H_INCLUDED
@@ -518,15 +523,55 @@ struct gl_es2_context {
   unsigned is_sample_coverage_enabled_:1;
 };
 
-void gl_es2_ctx_init(struct gl_es2_context *c);
-void gl_es2_ctx_cleanup(struct gl_es2_context *c);
+/* ---------------------------------------------------------------------------
+ * Context lifetime API (advanced embedding)
+ *
+ * A struct gl_es2_context is the complete state of one GLES2 context: its
+ * default framebuffer, object tables, rasterizer and GL state. The "current"
+ * context is a thread local slot (see thread_context.h); when a thread has
+ * bound none, GL calls fall back to one process wide default context, which is
+ * what gl_es2_ctx() returns and what the plain GLES2 entry points use.
+ *
+ * These functions are the supported way to create and bind contexts of your
+ * own. They are exported from the library on every platform, including the
+ * Windows DLL. Initialization is split in two steps so that a failed
+ * allocation cannot leave a half-initialized context behind:
+ *
+ *   gl_es2_ctx_init( c)                     never fails, always safe to clean up
+ *   gl_es2_ctx_complete_initialization( c)  allocates; may fail
+ *   gl_es2_ctx_cleanup( c)                  always safe after gl_es2_ctx_init()
+ *
+ * Typical use:
+ *
+ *   struct gl_es2_context *c = calloc( 1, sizeof( *c));
+ *   gl_es2_ctx_init( c);
+ *   if( gl_es2_ctx_complete_initialization( c)) { ... }
+ *   tc_set_context( c);                          // bind for this thread
+ *   aex_gl_es2_context_init( 32, 0, 0, width, height);
+ *   ... GL calls ...
+ *   tc_set_context( NULL);                       // unbind
+ *   gl_es2_ctx_cleanup( c);
+ *   free( c);
+ *
+ * calloc() is used above because gl_es2_ctx_init() initializes the fields it
+ * knows about but does not zero the whole struct; memory that starts out zeroed
+ * is the safe starting point. gl_es2_ctx_cleanup() empties the context but does
+ * not free the struct itself, so the owner still frees it.
+ *
+ * The same context may be bound on more than one thread; each GL call takes the
+ * context's own lock, so calls on a shared context serialize. Do not call
+ * gl_es2_ctx_cleanup() while another thread may still be using the context.
+ * ------------------------------------------------------------------------- */
+
+GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c);
+GL_ES2_DECL_SPEC void gl_es2_ctx_cleanup(struct gl_es2_context *c);
 
 /* Completes initialization of a context, this requires allocating / pre-reserving
  * some names and buffers. Hence, this may fail. gl_es2_ctx_init() will always succeed
  * and leave things safe for gl_es2_ctx_cleanup() to always complete execution, and
  * gl_es2_ctx_complete_initialization() will complete the initialization so it can be
  * used (but if it fails, a gl_es2_ctx_cleanup() is still required.) */
-int gl_es2_ctx_complete_initialization(struct gl_es2_context *c);
+GL_ES2_DECL_SPEC int gl_es2_ctx_complete_initialization(struct gl_es2_context *c);
 
 /* Returns the global context. If one has not been initialized, initialize it and
  * return it. If the initialization fails (no memory), set the error to the context
@@ -536,16 +581,17 @@ int gl_es2_ctx_complete_initialization(struct gl_es2_context *c);
  * may block waiting to get this lock.
  * Caller must call gl_es2_ctx_release(c) where c is the returned context.
  */
-struct gl_es2_context *gl_es2_ctx(void);
+GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx(void);
 
 /* Like gl_es2_ctx() but the context is not locked. Useful for cases where we can
  * safely assume a caller or ancestor caller has already locked the context. */
-struct gl_es2_context *gl_es2_ctx_dont_lock(void);
+GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx_dont_lock(void);
 
 /* Release the gl_es2_context::lock_ lock (typically as acquired inside gl_es2_ctx()). */
-void gl_es2_ctx_release(struct gl_es2_context *c);
+GL_ES2_DECL_SPEC void gl_es2_ctx_release(struct gl_es2_context *c);
 
-void gl_es2_ctx_get_normalized_scissor_rect(struct gl_es2_context *c, uint32_t *left, uint32_t *top, uint32_t *right, uint32_t *bottom);
+GL_ES2_DECL_SPEC void gl_es2_ctx_get_normalized_scissor_rect(struct gl_es2_context *c, uint32_t *left, uint32_t *top, uint32_t *right, uint32_t *bottom);
+
 
 void gl_es2_framebuffer_attachment_init(struct gl_es2_framebuffer *fb, struct gl_es2_framebuffer_attachment *fa);
 void gl_es2_framebuffer_attachment_cleanup(struct gl_es2_framebuffer_attachment *fa);

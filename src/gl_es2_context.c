@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping (2026). */
+/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping; exported the context lifetime functions (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
@@ -556,7 +556,7 @@ void gl_es2_shader_cleanup(struct gl_es2_shader *shad) {
 }
 
 
-void gl_es2_ctx_init(struct gl_es2_context *c) {
+GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c) {
   thread_mutex_init(&c->lock_);
   c->backend_ = NULL; /* software rasterizer is the default; a GPU backend overrides this */
   c->is_egl_context_ = 0; /* EGL will override this if we're called from there */
@@ -749,7 +749,7 @@ void gl_es2_ctx_cleanup(struct gl_es2_context *c) {
   thread_mutex_cleanup(&c->lock_);
 }
 
-int gl_es2_ctx_complete_initialization(struct gl_es2_context *c) {
+GL_ES2_DECL_SPEC int gl_es2_ctx_complete_initialization(struct gl_es2_context *c) {
   if (attrib_alloc_fixed_num_attribs(&c->attribs_, GL_ES2_IMPL_MAX_NUM_VERTEX_ATTRIBS)) {
     c->current_error_ = GL_ES2_OUT_OF_MEMORY;
     return SL_ERR_NO_MEM;
@@ -771,7 +771,7 @@ int gl_es2_ctx_complete_initialization(struct gl_es2_context *c) {
   return r;
 }
 
-void gl_es2_ctx_get_normalized_scissor_rect(struct gl_es2_context *c, uint32_t *left, uint32_t *top, uint32_t *right, uint32_t *bottom) {
+GL_ES2_DECL_SPEC void gl_es2_ctx_get_normalized_scissor_rect(struct gl_es2_context *c, uint32_t *left, uint32_t *top, uint32_t *right, uint32_t *bottom) {
   /* Normalize scissor rect from "bottom-left positive-y is up" coordinate system to
    * "top-left positive-y is down" coordinate system that rasterizer expects.
    * Clamp to the actual screen while doing so. */
@@ -823,7 +823,7 @@ void gl_es2_ctx_get_normalized_scissor_rect(struct gl_es2_context *c, uint32_t *
   *bottom = screen_height - norm_scissor_bottom;
 }
 
-struct gl_es2_context *gl_es2_ctx(void) {
+GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx(void) {
   struct gl_es2_context *ctx = tc_get_context();
   if (ctx) {
     thread_mutex_enter(&ctx->lock_);
@@ -847,14 +847,14 @@ struct gl_es2_context *gl_es2_ctx(void) {
 
 /* This is like gl_es2_ctx() but does not acquire the lock (instead assumes
  * it is already held. */
-struct gl_es2_context *gl_es2_ctx_dont_lock(void) {
+GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx_dont_lock(void) {
   struct gl_es2_context *ctx = tc_get_context();
   ctx = ctx ? ctx : tc_get_default_context();
 
   return ctx;
 }
 
-void gl_es2_ctx_release(struct gl_es2_context *c) {
+GL_ES2_DECL_SPEC void gl_es2_ctx_release(struct gl_es2_context *c) {
   if (c) {
     thread_mutex_leave(&c->lock_);
   }

@@ -1,4 +1,4 @@
-/* Modified by Nat: reimplemented the Windows-only thread context with mulle-core TLS and once primitives for cross-platform builds (2026). */
+/* Modified by Nat: reimplemented the Windows-only thread context with mulle-core TLS and once primitives for cross-platform builds; exported the context functions for the DLL (2026). */
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -55,7 +55,7 @@ static void   tc_initialize_tls_keys( void)
 }
 
 
-struct gl_es2_context   *tc_get_default_context( void)
+GL_ES2_DECL_SPEC struct gl_es2_context   *tc_get_default_context( void)
 {
    mulle_thread_once( &g_default_context_initialization_,
                       tc_initialize_default_context);
@@ -63,7 +63,7 @@ struct gl_es2_context   *tc_get_default_context( void)
 }
 
 
-struct gl_es2_context   *tc_get_context( void)
+GL_ES2_DECL_SPEC struct gl_es2_context   *tc_get_context( void)
 {
    mulle_thread_once( &g_tls_keys_initialization_, tc_initialize_tls_keys);
    if( ! g_tls_keys_valid_)
@@ -72,7 +72,7 @@ struct gl_es2_context   *tc_get_context( void)
 }
 
 
-void   tc_set_context( struct gl_es2_context *pctx)
+GL_ES2_DECL_SPEC void   tc_set_context( struct gl_es2_context *pctx)
 {
    mulle_thread_once( &g_tls_keys_initialization_, tc_initialize_tls_keys);
    if( ! g_tls_keys_valid_)
@@ -81,7 +81,7 @@ void   tc_set_context( struct gl_es2_context *pctx)
 }
 
 
-int   tc_get_api( void)
+GL_ES2_DECL_SPEC int   tc_get_api( void)
 {
    mulle_thread_once( &g_tls_keys_initialization_, tc_initialize_tls_keys);
    if( ! g_tls_keys_valid_)
@@ -90,7 +90,7 @@ int   tc_get_api( void)
 }
 
 
-void   tc_set_api( int api)
+GL_ES2_DECL_SPEC void   tc_set_api( int api)
 {
    mulle_thread_once( &g_tls_keys_initialization_, tc_initialize_tls_keys);
    if( ! g_tls_keys_valid_)

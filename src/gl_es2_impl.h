@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added GL_ES2_FRAMEBUFFER_BINDING and GL_ES2_RENDERBUFFER_BINDING constants for GetIntegerv (2026). */
+/* Modified by Nat: added GL_ES2_FRAMEBUFFER_BINDING and GL_ES2_RENDERBUFFER_BINDING constants for GetIntegerv; moved the declaration specifier macros to gl_es2_impl_types.h (2026). */
 
 #ifndef GL_ES2_IMPL_H
 #define GL_ES2_IMPL_H
@@ -27,43 +27,9 @@
 extern "C" {
 #endif
 
-/* Declaration specifier.
- *
- * On Windows a DLL exports nothing unless each symbol is marked; on other
- * platforms the default visibility exports everything. This follows the same
- * static/dynamic rules as MULLE__CONTAINER_GLOBAL:
- *
- *   MULLE__AEX__GL_BUILD             building this library (static or DLL)
- *                                    -> dllexport (harmless for a static lib)
- *   MULLE__AEX__GL_INCLUDE_DYNAMIC   consuming the DLL
- *   (or the global MULLE_INCLUDE_DYNAMIC, unless _INCLUDE_STATIC)
- *                                    -> dllimport
- *   neither                          -> plain extern (static or direct-source
- *                                       build, e.g. the demo compiling
- *                                       ../src .c files into its executable;
- *                                       here a
- *                                       dllimport on a definition would be the
- *                                       bug, plain extern is not)
- */
-#if defined( _WIN32) || defined( __CYGWIN__)
-# if defined( MULLE__AEX__GL_BUILD)
-#  define GL_ES2_DECL_SPEC extern __declspec( dllexport)
-# else
-#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
-#   define GL_ES2_DECL_SPEC extern __declspec( dllimport)
-#  else
-#   define GL_ES2_DECL_SPEC extern
-#  endif
-# endif
-#else
-# define GL_ES2_DECL_SPEC
-#endif
-
-/* Declarator attribute */
-#define GL_ES2_DECLARATOR_ATTRIB
-
-/* Function identifier decoration */
-#define GL_ES2_FUNCTION_ID(id) aex_gl_es2_##id
+/* GL_ES2_DECL_SPEC, GL_ES2_DECLARATOR_ATTRIB and GL_ES2_FUNCTION_ID live in
+ * gl_es2_impl_types.h, so the context lifetime API in gl_es2_context.h and
+ * thread_context.h can be exported with the same specifier. */
 
 #define GL_ES2_FALSE 0
 #define GL_ES2_TRUE  1
