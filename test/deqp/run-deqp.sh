@@ -97,6 +97,11 @@ fi
 
 # dEQP exits 0 whether or not tests failed, so read the result file. Each
 # result is a #beginTestCaseResult line followed by one <Result> element.
+#
+# NotSupported is a legitimate outcome for an optional feature the shim's
+# fixed capability table deliberately does not advertise (dEQP still prints a
+# message with it, so it must not be conflated with a real failure). Only
+# StatusCode values other than Pass and NotSupported count as failures.
 set +e
 python3 - "${LOG}" <<'PYTHON'
 import re
@@ -112,12 +117,17 @@ with open(sys.argv[1], "r", errors="replace") as qpa:
             continue
         result = re.search(r'<Result StatusCode="(\w+)">([^<]*)', line)
         if result and current:
-            status[current] = result.group(2)
+            status[current] = (result.group(1), result.group(2))
 
-failed = sorted(name for name, result in status.items() if result != "Pass")
-print("== %d cases, %d failed" % (len(status), len(failed)))
+passed = sorted(name for name, r in status.items() if r[0] == "Pass")
+notsup = sorted(name for name, r in status.items() if r[0] == "NotSupported")
+failed = sorted(name for name, r in status.items() if r[0] not in ("Pass", "NotSupported"))
+print("== %d cases, %d pass, %d not-supported, %d failed"
+      % (len(status), len(passed), len(notsup), len(failed)))
+for name in notsup:
+    print("   N/A  %s: %s" % (name, status[name][1]))
 for name in failed:
-    print("   FAIL %s: %s" % (name, status[name]))
+    print("   FAIL %s: %s" % (name, status[name][1]))
 sys.exit(1 if failed else 0)
 PYTHON
 PARSED=$?
