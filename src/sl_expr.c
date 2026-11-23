@@ -622,7 +622,13 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
       if (!x->variable_) return SLXV_INVALID;
       if (!x->variable_->type_) return SLXV_INVALID;
       if (sl_type_qualifiers(x->variable_->type_) & SL_TYPE_QUALIFIER_CONST) {
-        return 0; /* ok but constant */
+        /* A declarative const is a constant expression, but a const-qualified function
+         * parameter is not (GLSL ES 1.00 4.3.3): its value is only known at call time.
+         * Treating the parameter as constant let "const float c = param;" through even
+         * though the initializer is not constant. */
+        if (!x->variable_->is_parameter_) {
+          return 0; /* ok but constant */
+        }
       }
       return SLXV_NOT_CONSTANT; /* ok */
     }
@@ -1313,6 +1319,11 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
       sl_expr_temp_init(&result_value, NULL);
       struct sl_expr_temp vec_value;
       sl_expr_temp_init(&vec_value, NULL);
+      if (sl_expr_eval(tb, x->children_[0], &vec_value)) {
+        sl_expr_temp_cleanup(&result_value);
+        sl_expr_temp_cleanup(&vec_value);
+        return -1;
+      }
       sl_expr_temp_kind_t scalar_kind = sletk_void;
       switch (vec_type->kind_) {
         case sltk_vec2:
@@ -1397,7 +1408,10 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
           }
 
           for (n = 0; n < x->num_components_; ++n) {
-            pf[n] = vec_value.v_.v_[x->swizzle_[n].parameter_index_];
+            /* param_index_ is the child the component comes from (always 0 for a
+             * component selection: it has exactly one child); component_index_ is
+             * the component within that child, e.g. .y selects index 1. */
+            pf[n] = vec_value.v_.v_[x->swizzle_[n].component_index_];
           }
           break;
         }
@@ -1412,7 +1426,7 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
           }
 
           for (n = 0; n < x->num_components_; ++n) {
-            pi[n] = vec_value.v_.iv_[x->swizzle_[n].parameter_index_];
+            pi[n] = vec_value.v_.iv_[x->swizzle_[n].component_index_];
           }
 
           break;
@@ -1428,7 +1442,7 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
           }
 
           for (n = 0; n < x->num_components_; ++n) {
-            pb[n] = vec_value.v_.bv_[x->swizzle_[n].parameter_index_];
+            pb[n] = vec_value.v_.bv_[x->swizzle_[n].component_index_];
           }
           break;
         }

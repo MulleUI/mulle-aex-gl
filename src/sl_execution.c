@@ -326,7 +326,10 @@ void sl_exec_i_ne(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict
 }
 
 void sl_exec_b_eq(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict result_column, const uint8_t *restrict left_column, const uint8_t *restrict right_column) {
-#define BINOP_SNIPPET_OPERATOR(left, right) 0 - (left == right)
+/* Booleans are not stored in a canonical form: literals and uniforms produce 0/1,
+ * while comparisons produce 0/0xFF (0 - (predicate)). Compare truthiness rather
+ * than raw bytes so that e.g. "(x == y) == true" is not spuriously false. */
+#define BINOP_SNIPPET_OPERATOR(left, right) 0 - (!!(left) == !!(right))
 #define BINOP_SNIPPET_TYPE uint8_t
 #include "sl_binop_snippet_inc.h"
 #undef BINOP_SNIPPET_OPERATOR
@@ -334,7 +337,7 @@ void sl_exec_b_eq(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict
 }
 
 void sl_exec_b_ne(uint8_t row, uint8_t *restrict chain_column, uint8_t *restrict result_column, const uint8_t *restrict left_column, const uint8_t *restrict right_column) {
-#define BINOP_SNIPPET_OPERATOR(left, right) 0 - (left != right)
+#define BINOP_SNIPPET_OPERATOR(left, right) 0 - (!!(left) != !!(right))
 #define BINOP_SNIPPET_TYPE uint8_t
 #include "sl_binop_snippet_inc.h"
 #undef BINOP_SNIPPET_OPERATOR
@@ -4016,10 +4019,23 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             break;
           }
           case exop_variable: {
-            /* The value is already in the appropriate registers; do the move anyway, as, though
-             * it will turn into a no-op, it reduces coupling. */
             assert((eps[epi].v_.expr_->offset_reg_.kind_ == slrak_void) && "variable sub-expression's lvalue should not be offset based");
-            sl_reg_move(exec, eps[epi].enter_chain_, &eps[epi].v_.expr_->variable_->reg_alloc_, NULL, &eps[epi].v_.expr_->base_regs_, NULL);
+            if ((sl_type_qualifiers(eps[epi].v_.expr_->variable_->type_) & SL_TYPE_QUALIFIER_CONST) &&
+                !eps[epi].v_.expr_->variable_->is_parameter_) {
+              /* A const-qualified variable is a compile-time constant. Its value lives in
+               * variable->value_ (set by glsl_es1_process_initializer()); no code ever
+               * assigns it at runtime, and only globals get a one-time initialization in
+               * sl_exec_initialize_globals(). So reading it has to load the constant, the
+               * same way a literal does, rather than move from an uninitialized register.
+               * Function parameters are excluded: a const parameter is not a constant
+               * expression and its value arrives in its registers at call time. */
+              sl_exec_init_literal(exec, eps[epi].enter_chain_, &eps[epi].v_.expr_->base_regs_, &eps[epi].v_.expr_->variable_->value_, 0);
+            }
+            else {
+              /* The value is already in the appropriate registers; do the move anyway, as, though
+               * it will turn into a no-op, it reduces coupling. */
+              sl_reg_move(exec, eps[epi].enter_chain_, &eps[epi].v_.expr_->variable_->reg_alloc_, NULL, &eps[epi].v_.expr_->base_regs_, NULL);
+            }
 
             uint32_t *continuation_ep = (uint32_t *)(((char *)exec->execution_points_) + eps[epi].continue_chain_ptr_);
             *continuation_ep = sl_exec_join_chains(exec, *continuation_ep, eps[epi].enter_chain_);
@@ -4428,6 +4444,13 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                            INT_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
                            INT_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
             }
+            else if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_bool) {
+              /* bool == bool; GLSL ES 1.00 permits equality on booleans. */
+              sl_exec_b_eq((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
+                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
+            }
             break;
           }
           case exop_ne: {
@@ -4445,6 +4468,13 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                            BOOL_REG_PTR(eps[epi].v_.expr_, 0),
                            INT_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
                            INT_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
+            }
+            else if (eps[epi].v_.expr_->children_[0]->base_regs_.kind_ == slrak_bool) {
+              /* bool != bool; GLSL ES 1.00 permits inequality on booleans. */
+              sl_exec_b_ne((uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_, 
+                           BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[0], 0),
+                           BOOL_REG_PTR(eps[epi].v_.expr_->children_[1], 0));
             }
             break;
           }
