@@ -277,6 +277,21 @@ static int   run_checks( void)
       EGL_CONTEXT_CLIENT_VERSION, 3,
       EGL_NONE
    };
+   /* deqp's surfaceless platform always sends this pair, with a zero mask when
+    * no special context is wanted. */
+   static const EGLint   deqp_attribs_[] =
+   {
+      EGL_CONTEXT_MAJOR_VERSION, 2,
+      EGL_CONTEXT_MINOR_VERSION, 0,
+      EGL_CONTEXT_FLAGS_KHR, 0,
+      EGL_NONE
+   };
+   static const EGLint   debug_attribs_[] =
+   {
+      EGL_CONTEXT_CLIENT_VERSION, 2,
+      EGL_CONTEXT_FLAGS_KHR, 0x00000001, /* EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR */
+      EGL_NONE
+   };
    static const EGLint   config_attribs_[] =
    {
       EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
@@ -314,6 +329,10 @@ static int   run_checks( void)
 
    /* --- display lifetime ------------------------------------------------ */
 
+   /* Before anything fails, eglGetError reports success. EGL_SUCCESS is 0x3000,
+    * not zero, and a zero-initialized thread block gets this wrong. */
+   check_error( EGL_SUCCESS, "a fresh thread state reports EGL_SUCCESS");
+
    dpy = eglGetDisplay( EGL_DEFAULT_DISPLAY);
    check( dpy == eglGetDisplay( EGL_DEFAULT_DISPLAY),
           "eglGetDisplay is stable across calls");
@@ -345,6 +364,13 @@ static int   run_checks( void)
    check_string( eglQueryString( dpy, EGL_CLIENT_APIS), "OpenGL_ES", "EGL_CLIENT_APIS");
    check_string( eglQueryString( EGL_NO_DISPLAY, EGL_CLIENT_APIS), "OpenGL_ES",
                 "client API list without a display");
+   /* The client half of EGL_KHR_get_all_proc_addresses. deqp asks here before
+    * it looks at the display string, so this is what keeps it from falling
+    * back to dlopen("libGLESv2.so"). */
+   check_string( eglQueryString( EGL_NO_DISPLAY, EGL_EXTENSIONS),
+                "EGL_EXT_client_extensions "
+                "EGL_KHR_client_get_all_proc_addresses",
+                "client extension list without a display");
    check( eglQueryString( EGL_NO_DISPLAY, EGL_VENDOR) == NULL,
           "a display-only string is refused without a display");
    check_error( EGL_BAD_PARAMETER, "display-only string without a display");
@@ -423,6 +449,15 @@ static int   run_checks( void)
    other_ctx = eglCreateContext( dpy, config, EGL_NO_CONTEXT, es3_attribs_);
    check( other_ctx == EGL_NO_CONTEXT, "an ES3 context is refused");
    check_error( EGL_BAD_MATCH, "unsupported context version");
+
+   other_ctx = eglCreateContext( dpy, config, EGL_NO_CONTEXT, debug_attribs_);
+   check( other_ctx == EGL_NO_CONTEXT, "a debug context is refused");
+   check_error( EGL_BAD_ATTRIBUTE, "unsupported context flag");
+
+   /* The attribute list deqp builds: major/minor plus a zero flags mask. */
+   other_ctx = eglCreateContext( dpy, config, EGL_NO_CONTEXT, deqp_attribs_);
+   check( other_ctx != EGL_NO_CONTEXT, "deqp's context attribute list is accepted");
+   check( eglDestroyContext( dpy, other_ctx), "the deqp-style context is destroyed");
 
    ctx = eglCreateContext( dpy, config, EGL_NO_CONTEXT, es2_attribs_);
    check( ctx != EGL_NO_CONTEXT, "an ES2 context is created");

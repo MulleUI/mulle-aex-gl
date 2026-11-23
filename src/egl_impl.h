@@ -142,6 +142,11 @@ typedef void (*__eglMustCastToProperFunctionPointerType)(void);
 #define EGL_CONTEXT_CLIENT_VERSION 0x3098
 #define EGL_CONTEXT_MAJOR_VERSION 0x3098
 #define EGL_CONTEXT_MINOR_VERSION 0x30FB
+/* EGL_CONTEXT_FLAGS_KHR is part of every deqp context attribute list, always
+ * with a zero value when no special context is wanted. Zero is the only value
+ * this shim can honour: it has no debug, robust-access or forward-compatible
+ * context. */
+#define EGL_CONTEXT_FLAGS_KHR 0x30FC
 
 /* Surface and renderable type bits */
 #define EGL_PBUFFER_BIT 0x0001

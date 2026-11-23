@@ -98,7 +98,9 @@ static struct aex_egl_config    g_aex_egl_config_  = { AEX_EGL_MAGIC_CONFIG, 1 }
 static mulle_thread_once_t      g_aex_egl_tls_initialization_ = MULLE_THREAD_ONCE_INIT;
 static mulle_thread_tss_t       g_aex_egl_tls_key_;
 static int                      g_aex_egl_tls_valid_;
-static struct aex_egl_thread_state g_aex_egl_fallback_state_;
+/* error_ starts at EGL_SUCCESS, not at zero: 0x3000 is the success code, and a
+ * caller that asks eglGetError before anything failed must not see 0. */
+static struct aex_egl_thread_state g_aex_egl_fallback_state_ = { 0, 0, 0, EGL_SUCCESS, 0 };
 
 typedef void (*aex_egl_proc_t)(void);
 
@@ -131,6 +133,7 @@ static struct aex_egl_thread_state   *aex_egl_thread_state( void)
       if( ! state)
          return( &g_aex_egl_fallback_state_);
       state->swap_interval_ = 1;
+      state->error_ = EGL_SUCCESS;
       mulle_thread_tss_set( g_aex_egl_tls_key_, state);
    }
    return( state);
@@ -148,6 +151,8 @@ static void   aex_egl_thread_state_release( void)
    if( ! g_aex_egl_tls_valid_)
    {
       memset( &g_aex_egl_fallback_state_, 0, sizeof( g_aex_egl_fallback_state_));
+      g_aex_egl_fallback_state_.swap_interval_ = 1;
+      g_aex_egl_fallback_state_.error_ = EGL_SUCCESS;
       return;
    }
    state = (struct aex_egl_thread_state *) mulle_thread_tss_get( g_aex_egl_tls_key_);
@@ -438,12 +443,20 @@ EGLAPI const char *EGLAPIENTRY eglQueryString( EGLDisplay dpy, EGLint name)
 {
    if( dpy == EGL_NO_DISPLAY)
    {
-      /* Without a display, only the client API list (and, from EGL 1.5,
-       * the client extension list) can be queried. */
+      /* Without a display, only the client API list (and, with
+       * EGL_EXT_client_extensions, the client extension list) can be queried.
+       *
+       * EGL_KHR_get_all_proc_addresses is defined twice: once as a display
+       * extension, and once as EGL_KHR_client_get_all_proc_addresses, for
+       * callers that ask before a display exists. Both names must be exposed
+       * when either is. deqp's surfaceless platform asks exactly here, so
+       * answering "no client extensions" would send it down the
+       * dlopen("libGLESv2.so") path that this shim exists to replace. */
       if( name == EGL_CLIENT_APIS)
          return( "OpenGL_ES");
       if( name == EGL_EXTENSIONS)
-         return( "");
+         return( "EGL_EXT_client_extensions "
+                 "EGL_KHR_client_get_all_proc_addresses");
       return( aex_egl_fail_string( EGL_BAD_PARAMETER));
    }
 
@@ -580,6 +593,15 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext( EGLDisplay dpy, EGLConfig config
             case EGL_CONTEXT_MINOR_VERSION:
                if( requested != 0)
                   return( aex_egl_fail_context( EGL_BAD_MATCH));
+               break;
+
+            /* deqp always sends EGL_CONTEXT_FLAGS_KHR; with no flags it asks
+             * for nothing this shim cannot provide. Debug, robust-access and
+             * forward-compatible contexts do not exist here, so a non-zero
+             * value is a real mismatch and is refused rather than ignored. */
+            case EGL_CONTEXT_FLAGS_KHR:
+               if( requested != 0)
+                  return( aex_egl_fail_context( EGL_BAD_ATTRIBUTE));
                break;
 
             default:
