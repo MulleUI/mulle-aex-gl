@@ -313,6 +313,63 @@ static int stencil_op_gl_to_paso(gl_es2_enum gl_op, primitive_assembly_stencil_o
   return 1;
 }
 
+static gl_es2_enum zbuf_func_to_gl(primitive_assembly_zbuf_func_t zbuf_func) {
+  switch (zbuf_func) {
+    case PAZF_NEVER:    return GL_ES2_NEVER;
+    case PAZF_LESS:     return GL_ES2_LESS;
+    case PAZF_EQUAL:    return GL_ES2_EQUAL;
+    case PAZF_LEQUAL:   return GL_ES2_LEQUAL;
+    case PAZF_GREATER:  return GL_ES2_GREATER;
+    case PAZF_NOTEQUAL: return GL_ES2_NOTEQUAL;
+    case PAZF_GEQUAL:   return GL_ES2_GEQUAL;
+    case PAZF_ALWAYS:   return GL_ES2_ALWAYS;
+  }
+  return 0;
+}
+
+static gl_es2_enum blend_eq_to_gl(blend_eq_t eq) {
+  switch (eq) {
+    case BEQ_FUNC_ADD:              return GL_ES2_FUNC_ADD;
+    case BEQ_FUNC_SUBTRACT:         return GL_ES2_FUNC_SUBTRACT;
+    case BEQ_FUNC_REVERSE_SUBTRACT: return GL_ES2_FUNC_REVERSE_SUBTRACT;
+  }
+  return 0;
+}
+
+static gl_es2_enum blend_func_to_gl(blend_func_t fn) {
+  switch (fn) {
+    case BF_ZERO:                      return GL_ES2_ZERO;
+    case BF_ONE:                       return GL_ES2_ONE;
+    case BF_SRC_COLOR:                 return GL_ES2_SRC_COLOR;
+    case BF_ONE_MINUS_SRC_COLOR:       return GL_ES2_ONE_MINUS_SRC_COLOR;
+    case BF_DST_COLOR:                 return GL_ES2_DST_COLOR;
+    case BF_ONE_MINUS_DST_COLOR:       return GL_ES2_ONE_MINUS_DST_COLOR;
+    case BF_SRC_ALPHA:                 return GL_ES2_SRC_ALPHA;
+    case BF_ONE_MINUS_SRC_ALPHA:       return GL_ES2_ONE_MINUS_SRC_ALPHA;
+    case BF_DST_ALPHA:                 return GL_ES2_DST_ALPHA;
+    case BF_ONE_MINUS_DST_ALPHA:       return GL_ES2_ONE_MINUS_DST_ALPHA;
+    case BF_CONSTANT_COLOR:            return GL_ES2_CONSTANT_COLOR;
+    case BF_ONE_MINUS_CONSTANT_COLOR:  return GL_ES2_ONE_MINUS_CONSTANT_COLOR;
+    case BF_CONSTANT_ALPHA:            return GL_ES2_CONSTANT_ALPHA;
+    case BF_ONE_MINUS_CONSTANT_ALPHA:  return GL_ES2_ONE_MINUS_CONSTANT_ALPHA;
+    case BF_SRC_ALPHA_SATURATE:        return GL_ES2_SRC_ALPHA_SATURATE;
+  }
+  return 0;
+}
+
+/* glGetIntegerv reports floating-point state as fixed point. GL_DEPTH_RANGE,
+ * GL_DEPTH_CLEAR_VALUE and GL_COLOR_CLEAR_VALUE are reported through the
+ * "expanded" mapping, [-1,1] -> INT_MIN..INT_MAX, while GL_LINE_WIDTH,
+ * GL_POLYGON_OFFSET_* and GL_SAMPLE_COVERAGE_VALUE are reported as the value
+ * rounded to the nearest integer. dEQP's GetIntegerVerifier checks both. */
+static gl_es2_int gl_float_to_expanded_int(float f) {
+  return (gl_es2_int)(f * 2147483647.0);
+}
+
+static gl_es2_int gl_float_to_rounded_int(float f) {
+  return (gl_es2_int)(f < 0.f ? ceilf(f - 0.5f) : floorf(f + 0.5f));
+}
+
 static int get_tex_target(gl_es2_enum target, struct gl_es2_texture *tex, struct sampler_2d **ps2d) {
   struct sampler_2d *s2d = NULL;
   switch (target) {
@@ -1460,6 +1517,16 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
   uint32_t clear_rect_width = clear_rect_right - clear_rect_left;
   uint32_t clear_rect_height = clear_rect_bottom - clear_rect_top;
 
+  /* The clear color is stored as float; the blitter writes 8-bit channels. */
+  uint32_t ured = (uint32_t)floorf(256.f * c->clear_color_red_);
+  uint32_t ugreen = (uint32_t)floorf(256.f * c->clear_color_grn_);
+  uint32_t ublue = (uint32_t)floorf(256.f * c->clear_color_blu_);
+  uint32_t ualpha = (uint32_t)floorf(256.f * c->clear_color_alpha_);
+  uint8_t clear_red = ((uint8_t)ured) - (uint8_t)(ured >> 8);
+  uint8_t clear_grn = ((uint8_t)ugreen) - (uint8_t)(ugreen >> 8);
+  uint8_t clear_blu = ((uint8_t)ublue) - (uint8_t)(ublue >> 8);
+  uint8_t clear_alpha = ((uint8_t)ualpha) - (uint8_t)(ualpha >> 8);
+
   /* A full-screen clear that covers every attachment still in use discards all
    * deferred GPU output, so there is nothing to read back first. Flushing here
    * would copy the whole framebuffer back just to overwrite it. */
@@ -1512,10 +1579,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
                                        c->green_mask_ ? 0xFF : 0x00,
                                        c->blue_mask_ ? 0xFF : 0x00,
                                        c->alpha_mask_ ? 0xFF : 0x00,
-                                       c->clear_color_red_,
-                                       c->clear_color_grn_,
-                                       c->clear_color_blu_,
-                                       c->clear_color_alpha_,
+                                       clear_red,
+                                       clear_grn,
+                                       clear_blu,
+                                       clear_alpha,
                                        clear_rect_left, clear_rect_top, 
                                        clear_rect_width, clear_rect_height);
             break;
@@ -1535,9 +1602,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
                                        c->red_mask_ ? 0xFF : 0x00, 
                                        c->green_mask_ ? 0xFF : 0x00,
                                        c->blue_mask_ ? 0xFF : 0x00,
-                                       c->clear_color_red_,
-                                       c->clear_color_grn_,
-                                       c->clear_color_blu_,
+                                       clear_red,
+                                       clear_grn,
+                                       clear_blu,
                                        clear_rect_left, clear_rect_top, 
                                        clear_rect_width, clear_rect_height);
             break;
@@ -1547,10 +1614,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
                                        c->green_mask_ ? 0xFF : 0x00,
                                        c->blue_mask_ ? 0xFF : 0x00,
                                        c->alpha_mask_ ? 0xFF : 0x00,
-                                       c->clear_color_red_,
-                                       c->clear_color_grn_,
-                                       c->clear_color_blu_,
-                                       c->clear_color_alpha_,
+                                       clear_red,
+                                       clear_grn,
+                                       clear_blu,
+                                       clear_alpha,
                                        clear_rect_left, clear_rect_top, 
                                        clear_rect_width, clear_rect_height);
             break;
@@ -1675,14 +1742,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ClearColor)(gl
   if (blue > 1.f) blue = 1.f;
   if (alpha < 0.f) alpha = 0.f;
   if (alpha > 1.f) alpha = 1.f;
-  uint32_t ured = (uint32_t)floorf(256.f * red);
-  uint32_t ugreen = (uint32_t)floorf(256.f * green);
-  uint32_t ublue = (uint32_t)floorf(256.f * blue);
-  uint32_t ualpha = (uint32_t)floorf(256.f * alpha);
-  c->clear_color_red_ = ((uint8_t)ured) - (uint8_t)(ured >> 8);
-  c->clear_color_grn_ = ((uint8_t)ugreen) - (uint8_t)(ugreen >> 8);
-  c->clear_color_blu_ = ((uint8_t)ublue) - (uint8_t)(ublue >> 8);
-  c->clear_color_alpha_ = ((uint8_t)ualpha) - (uint8_t)(ualpha >> 8);
+  c->clear_color_red_ = red;
+  c->clear_color_grn_ = green;
+  c->clear_color_blu_ = blue;
+  c->clear_color_alpha_ = alpha;
   gl_es2_ctx_release(c);
 }
 
@@ -3385,7 +3448,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetActiveAttri
     if (size) *size = (gl_es2_int)num_elements_in_array;
   }
   size_t len = strlen(ab->name_);
-  if (length) *length = (gl_es2_sizei)len;
+  /* GL reports the number of characters actually written, which the buffer
+   * size clamps. A bufsize of 0 or 1 therefore reports 0 (the name is only
+   * ever truncated to bufsize-1 characters plus a null terminator). */
+  size_t written = 0;
+  if (bufsize > 0) {
+    written = (len < (size_t)(bufsize - 1)) ? len : (size_t)(bufsize - 1);
+  }
+  if (length) *length = (gl_es2_sizei)written;
   if (name) {
     if (bufsize > len) {
       strcpy(name, ab->name_);
@@ -3462,7 +3532,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetActiveUnifo
       free(fullnamebuf);
     }
   }
-  if (length) *length = (gl_es2_sizei)name_length;
+  /* GL reports the number of characters actually written, which the buffer
+   * size clamps. A bufsize of 0 or 1 therefore reports 0. */
+  size_t written = 0;
+  if (bufsize > 0) {
+    written = (name_length < (size_t)(bufsize - 1)) ? name_length : (size_t)(bufsize - 1);
+  }
+  if (length) *length = (gl_es2_sizei)written;
   if (size) {
     if (!entry_in_final_array) {
       /* Leads an array, therefore gets the size */
@@ -3525,10 +3601,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetAttachedSha
     num_shaders++;
   }
   if (prog->fragment_shader_.shader_) {
-    if (num_shaders < maxCount) shaders[num_shaders] = (gl_es2_uint)prog->vertex_shader_.shader_->no_.name_;
+    if (num_shaders < maxCount) shaders[num_shaders] = (gl_es2_uint)prog->fragment_shader_.shader_->no_.name_;
     num_shaders++;
   }
-  if (count) *count = (gl_es2_sizei)num_shaders;
+  /* count is the number of names actually written, not the number attached. */
+  if (count) *count = (gl_es2_sizei)(num_shaders < maxCount ? num_shaders : maxCount);
   gl_es2_log_GetAttachedShaders(c, program, maxCount, count, shaders);
   gl_es2_ctx_release(c);
 }
@@ -3607,28 +3684,136 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
       break;
 
     case GL_ES2_VIEWPORT:
-      data[0] = (gl_es2_boolean)(c->vp_x_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
-      data[1] = (gl_es2_boolean)(c->vp_y_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
-      data[2] = (gl_es2_boolean)(c->vp_width_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
-      data[3] = (gl_es2_boolean)(c->vp_height_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
+      data[0] = (gl_es2_boolean)(c->vp_x_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[1] = (gl_es2_boolean)(c->vp_y_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[2] = (gl_es2_boolean)(c->vp_width_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[3] = (gl_es2_boolean)(c->vp_height_ ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
+    case GL_ES2_DEPTH_FUNC:
+      data[0] = (gl_es2_boolean)(zbuf_func_to_gl(c->zbuf_func_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_WRITEMASK:
+      data[0] = (gl_es2_boolean)(c->depth_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_CLEAR_VALUE:
+      data[0] = (gl_es2_boolean)(c->clear_depth_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_COLOR_WRITEMASK:
+      data[0] = (gl_es2_boolean)(c->red_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[1] = (gl_es2_boolean)(c->green_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[2] = (gl_es2_boolean)(c->blue_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[3] = (gl_es2_boolean)(c->alpha_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_COLOR_CLEAR_VALUE:
+      data[0] = (gl_es2_boolean)(c->clear_color_red_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[1] = (gl_es2_boolean)(c->clear_color_grn_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[2] = (gl_es2_boolean)(c->clear_color_blu_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[3] = (gl_es2_boolean)(c->clear_color_alpha_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SCISSOR_BOX:
+      data[0] = (gl_es2_boolean)(c->scissor_left_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[1] = (gl_es2_boolean)(c->scissor_bottom_counted_from_bottom_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[2] = (gl_es2_boolean)(c->scissor_width_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[3] = (gl_es2_boolean)(c->scissor_height_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_STENCIL_CLEAR_VALUE:
+      data[0] = (gl_es2_boolean)(c->clear_stencil_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_STENCIL_WRITEMASK:
+      data[0] = (gl_es2_boolean)(c->stencil_writemask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_STENCIL_BACK_WRITEMASK:
+      data[0] = (gl_es2_boolean)(c->stencil_back_writemask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_GENERATE_MIPMAP_HINT:
+      data[0] = (gl_es2_boolean)(c->generate_mipmap_hint_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND:
+      data[0] = (gl_es2_boolean)(c->is_blend_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_CULL_FACE:
+      data[0] = (gl_es2_boolean)(c->is_culling_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_TEST:
+      data[0] = (gl_es2_boolean)(c->is_depth_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DITHER:
+      data[0] = (gl_es2_boolean)(c->is_dither_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_POLYGON_OFFSET_FILL:
+      data[0] = (gl_es2_boolean)(c->is_polygon_offset_fill_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SAMPLE_COVERAGE:
+      data[0] = (gl_es2_boolean)(c->is_sample_coverage_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SCISSOR_TEST:
+      data[0] = (gl_es2_boolean)(c->is_scissor_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_STENCIL_TEST:
+      data[0] = (gl_es2_boolean)(c->is_stencil_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_EQUATION_RGB:
+      data[0] = (gl_es2_boolean)(blend_eq_to_gl(c->blend_rgb_eq_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_EQUATION_ALPHA:
+      data[0] = (gl_es2_boolean)(blend_eq_to_gl(c->blend_alpha_eq_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_SRC_RGB:
+      data[0] = (gl_es2_boolean)(blend_func_to_gl(c->blend_src_rgb_fn_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_SRC_ALPHA:
+      data[0] = (gl_es2_boolean)(blend_func_to_gl(c->blend_src_alpha_fn_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_DST_RGB:
+      data[0] = (gl_es2_boolean)(blend_func_to_gl(c->blend_dst_rgb_fn_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_DST_ALPHA:
+      data[0] = (gl_es2_boolean)(blend_func_to_gl(c->blend_dst_alpha_fn_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+#if ! defined( AEX_SHOW_ORIGINAL_BUG)
+    case GL_ES2_TEXTURE_BINDING_2D:
+      data[0] = (gl_es2_boolean)(c->active_texture_units_[c->current_active_texture_unit_].texture_2d_ &&
+                                 c->active_texture_units_[c->current_active_texture_unit_].texture_2d_->no_.name_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_TEXTURE_BINDING_CUBE_MAP:
+      data[0] = (gl_es2_boolean)(c->active_texture_units_[c->current_active_texture_unit_].texture_cube_map_ &&
+                                 c->active_texture_units_[c->current_active_texture_unit_].texture_cube_map_->no_.name_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_ARRAY_BUFFER_BINDING:
+      data[0] = (gl_es2_boolean)((c->array_buffer_ && c->array_buffer_->no_.name_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_ELEMENT_ARRAY_BUFFER_BINDING:
+      data[0] = (gl_es2_boolean)((c->element_array_buffer_ && c->element_array_buffer_->no_.name_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_FRAMEBUFFER_BINDING:
+      data[0] = (gl_es2_boolean)((c->framebuffer_ && c->framebuffer_->no_.name_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_RENDERBUFFER_BINDING:
+      data[0] = (gl_es2_boolean)((c->renderbuffer_ && c->renderbuffer_->no_.name_) ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+#endif
     case GL_ES2_STENCIL_FUNC:
       data[0] = (gl_es2_boolean)(stencil_func_pasf_to_gl(c->stencil_func_) ? GL_ES2_TRUE : GL_ES2_FALSE); break;
       break;
     case GL_ES2_STENCIL_VALUE_MASK:
-      data[0] = (gl_es2_boolean)(c->stencil_back_func_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
+      data[0] = (gl_es2_boolean)(c->stencil_func_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
       break;
     case GL_ES2_STENCIL_REF:
-      data[0] = (gl_es2_boolean)(c->stencil_back_func_ref_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
+      data[0] = (gl_es2_boolean)(c->stencil_func_ref_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
       break;
     case GL_ES2_STENCIL_BACK_FUNC:
-      data[0] = (gl_es2_boolean)(c->stencil_back_func_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
+      data[0] = (gl_es2_boolean)(stencil_func_pasf_to_gl(c->stencil_back_func_) ? GL_ES2_TRUE : GL_ES2_FALSE); break;
       break;
     case GL_ES2_STENCIL_BACK_VALUE_MASK:
       data[0] = (gl_es2_boolean)(c->stencil_back_func_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
       break;
     case GL_ES2_STENCIL_BACK_REF:
       data[0] = (gl_es2_boolean)(c->stencil_back_func_ref_ ? GL_ES2_TRUE : GL_ES2_FALSE); break;
+      break;
+    case GL_ES2_DEPTH_BITS:
+      data[0] = (gl_es2_boolean)(c->framebuffer_ &&
+                                 c->framebuffer_->depth_attachment_.kind_ == gl_es2_faot_renderbuffer &&
+                                 c->framebuffer_->depth_attachment_.v_.rb_->format_ != gl_es2_renderbuffer_format_none ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
     case GL_ES2_STENCIL_BITS:
       if (c->framebuffer_ &&
@@ -3789,23 +3974,139 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
       data[2] = (float)c->vp_width_;
       data[3] = (float)c->vp_height_;
       break;
+    case GL_ES2_DEPTH_FUNC:
+      data[0] = (float)zbuf_func_to_gl(c->zbuf_func_);
+      break;
+    case GL_ES2_DEPTH_WRITEMASK:
+      data[0] = (float)(c->depth_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_CLEAR_VALUE:
+      data[0] = c->clear_depth_;
+      break;
+    case GL_ES2_COLOR_WRITEMASK:
+      data[0] = (float)(c->red_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[1] = (float)(c->green_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[2] = (float)(c->blue_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[3] = (float)(c->alpha_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_COLOR_CLEAR_VALUE:
+      data[0] = c->clear_color_red_;
+      data[1] = c->clear_color_grn_;
+      data[2] = c->clear_color_blu_;
+      data[3] = c->clear_color_alpha_;
+      break;
+    case GL_ES2_SCISSOR_BOX:
+      data[0] = (float)c->scissor_left_;
+      data[1] = (float)c->scissor_bottom_counted_from_bottom_;
+      data[2] = (float)c->scissor_width_;
+      data[3] = (float)c->scissor_height_;
+      break;
+    case GL_ES2_STENCIL_CLEAR_VALUE:
+      data[0] = (float)c->clear_stencil_;
+      break;
+    case GL_ES2_STENCIL_WRITEMASK:
+      data[0] = (float)c->stencil_writemask_;
+      break;
+    case GL_ES2_STENCIL_BACK_WRITEMASK:
+      data[0] = (float)c->stencil_back_writemask_;
+      break;
+    case GL_ES2_GENERATE_MIPMAP_HINT:
+      data[0] = (float)c->generate_mipmap_hint_;
+      break;
+    case GL_ES2_BLEND:
+      data[0] = (float)(c->is_blend_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_CULL_FACE:
+      data[0] = (float)(c->is_culling_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_TEST:
+      data[0] = (float)(c->is_depth_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DITHER:
+      data[0] = (float)(c->is_dither_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_POLYGON_OFFSET_FILL:
+      data[0] = (float)(c->is_polygon_offset_fill_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SAMPLE_COVERAGE:
+      data[0] = (float)(c->is_sample_coverage_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SCISSOR_TEST:
+      data[0] = (float)(c->is_scissor_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_STENCIL_TEST:
+      data[0] = (float)(c->is_stencil_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_EQUATION_RGB:
+      data[0] = (float)blend_eq_to_gl(c->blend_rgb_eq_);
+      break;
+    case GL_ES2_BLEND_EQUATION_ALPHA:
+      data[0] = (float)blend_eq_to_gl(c->blend_alpha_eq_);
+      break;
+    case GL_ES2_BLEND_SRC_RGB:
+      data[0] = (float)blend_func_to_gl(c->blend_src_rgb_fn_);
+      break;
+    case GL_ES2_BLEND_SRC_ALPHA:
+      data[0] = (float)blend_func_to_gl(c->blend_src_alpha_fn_);
+      break;
+    case GL_ES2_BLEND_DST_RGB:
+      data[0] = (float)blend_func_to_gl(c->blend_dst_rgb_fn_);
+      break;
+    case GL_ES2_BLEND_DST_ALPHA:
+      data[0] = (float)blend_func_to_gl(c->blend_dst_alpha_fn_);
+      break;
+#if ! defined( AEX_SHOW_ORIGINAL_BUG)
+    case GL_ES2_TEXTURE_BINDING_2D:
+      data[0] = (float)(c->active_texture_units_[c->current_active_texture_unit_].texture_2d_ ?
+                        c->active_texture_units_[c->current_active_texture_unit_].texture_2d_->no_.name_ : 0);
+      break;
+    case GL_ES2_TEXTURE_BINDING_CUBE_MAP:
+      data[0] = (float)(c->active_texture_units_[c->current_active_texture_unit_].texture_cube_map_ ?
+                        c->active_texture_units_[c->current_active_texture_unit_].texture_cube_map_->no_.name_ : 0);
+      break;
+    case GL_ES2_ARRAY_BUFFER_BINDING:
+      data[0] = (float)(c->array_buffer_ ? c->array_buffer_->no_.name_ : 0);
+      break;
+    case GL_ES2_ELEMENT_ARRAY_BUFFER_BINDING:
+      data[0] = (float)(c->element_array_buffer_ ? c->element_array_buffer_->no_.name_ : 0);
+      break;
+    case GL_ES2_FRAMEBUFFER_BINDING:
+      data[0] = (float)(c->framebuffer_ ? c->framebuffer_->no_.name_ : 0);
+      break;
+    case GL_ES2_RENDERBUFFER_BINDING:
+      data[0] = (float)(c->renderbuffer_ ? c->renderbuffer_->no_.name_ : 0);
+      break;
+#endif
     case GL_ES2_STENCIL_FUNC:
       data[0] = (float)stencil_func_pasf_to_gl(c->stencil_func_);
       break;
     case GL_ES2_STENCIL_VALUE_MASK:
-      data[0] = (float)c->stencil_back_func_mask_;
+      data[0] = (float)c->stencil_func_mask_;
       break;
     case GL_ES2_STENCIL_REF:
-      data[0] = (float)c->stencil_back_func_ref_;
+      data[0] = (float)c->stencil_func_ref_;
       break;
     case GL_ES2_STENCIL_BACK_FUNC:
-      data[0] = (float)c->stencil_back_func_;
+      data[0] = (float)stencil_func_pasf_to_gl(c->stencil_back_func_);
       break;
     case GL_ES2_STENCIL_BACK_VALUE_MASK:
       data[0] = (float)c->stencil_back_func_mask_;
       break;
     case GL_ES2_STENCIL_BACK_REF:
       data[0] = (float)c->stencil_back_func_ref_;
+      break;
+    case GL_ES2_DEPTH_BITS:
+      if (c->framebuffer_ &&
+          c->framebuffer_->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
+        switch (c->framebuffer_->depth_attachment_.v_.rb_->format_) {
+          case gl_es2_renderbuffer_format_depth16: data[0] = 16.f; break;
+          case gl_es2_renderbuffer_format_depth32: data[0] = 32.f; break;
+          default:                                 data[0] = 0.f;  break;
+        }
+      }
+      else {
+        data[0] = 0.f;
+      }
       break;
     case GL_ES2_STENCIL_BITS:
       if (c->framebuffer_ && 
@@ -4030,8 +4331,142 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       *data = (gl_es2_int)(GL_ES2_TEXTURE0 + c->current_active_texture_unit_);
       break;
     case GL_ES2_DEPTH_RANGE:
-      data[0] = (gl_es2_int)floorf(0.5f + c->near_plane_);
-      data[1] = (gl_es2_int)floorf(0.5f + c->far_plane_);
+      data[0] = gl_float_to_expanded_int(c->near_plane_);
+      data[1] = gl_float_to_expanded_int(c->far_plane_);
+      break;
+    case GL_ES2_DEPTH_FUNC:
+      data[0] = (gl_es2_int)zbuf_func_to_gl(c->zbuf_func_);
+      break;
+    case GL_ES2_DEPTH_WRITEMASK:
+      data[0] = (gl_es2_int)(c->depth_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_CLEAR_VALUE:
+      data[0] = gl_float_to_expanded_int(c->clear_depth_);
+      break;
+    case GL_ES2_COLOR_WRITEMASK:
+      data[0] = (gl_es2_int)(c->red_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[1] = (gl_es2_int)(c->green_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[2] = (gl_es2_int)(c->blue_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      data[3] = (gl_es2_int)(c->alpha_mask_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_COLOR_CLEAR_VALUE:
+      data[0] = gl_float_to_expanded_int(c->clear_color_red_);
+      data[1] = gl_float_to_expanded_int(c->clear_color_grn_);
+      data[2] = gl_float_to_expanded_int(c->clear_color_blu_);
+      data[3] = gl_float_to_expanded_int(c->clear_color_alpha_);
+      break;
+    case GL_ES2_SCISSOR_BOX:
+      data[0] = (gl_es2_int)c->scissor_left_;
+      data[1] = (gl_es2_int)c->scissor_bottom_counted_from_bottom_;
+      data[2] = (gl_es2_int)c->scissor_width_;
+      data[3] = (gl_es2_int)c->scissor_height_;
+      break;
+    case GL_ES2_STENCIL_CLEAR_VALUE:
+      data[0] = (gl_es2_int)c->clear_stencil_;
+      break;
+    case GL_ES2_STENCIL_WRITEMASK:
+      data[0] = (gl_es2_int)c->stencil_writemask_;
+      break;
+    case GL_ES2_STENCIL_BACK_WRITEMASK:
+      data[0] = (gl_es2_int)c->stencil_back_writemask_;
+      break;
+    case GL_ES2_DEPTH_BITS:
+      if (c->framebuffer_ &&
+          c->framebuffer_->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
+        switch (c->framebuffer_->depth_attachment_.v_.rb_->format_) {
+          case gl_es2_renderbuffer_format_depth16: data[0] = 16; break;
+          case gl_es2_renderbuffer_format_depth32: data[0] = 32; break;
+          default:                                 data[0] = 0;  break;
+        }
+      }
+      else {
+        data[0] = 0;
+      }
+      break;
+    case GL_ES2_GENERATE_MIPMAP_HINT:
+      data[0] = (gl_es2_int)c->generate_mipmap_hint_;
+      break;
+    case GL_ES2_BLEND:
+      data[0] = (gl_es2_int)(c->is_blend_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_CULL_FACE:
+      data[0] = (gl_es2_int)(c->is_culling_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DEPTH_TEST:
+      data[0] = (gl_es2_int)(c->is_depth_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_DITHER:
+      data[0] = (gl_es2_int)(c->is_dither_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_POLYGON_OFFSET_FILL:
+      data[0] = (gl_es2_int)(c->is_polygon_offset_fill_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SAMPLE_COVERAGE:
+      data[0] = (gl_es2_int)(c->is_sample_coverage_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_SCISSOR_TEST:
+      data[0] = (gl_es2_int)(c->is_scissor_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_STENCIL_TEST:
+      data[0] = (gl_es2_int)(c->is_stencil_test_enabled_ ? GL_ES2_TRUE : GL_ES2_FALSE);
+      break;
+    case GL_ES2_BLEND_EQUATION_RGB:
+      data[0] = (gl_es2_int)blend_eq_to_gl(c->blend_rgb_eq_);
+      break;
+    case GL_ES2_BLEND_EQUATION_ALPHA:
+      data[0] = (gl_es2_int)blend_eq_to_gl(c->blend_alpha_eq_);
+      break;
+    case GL_ES2_BLEND_SRC_RGB:
+      data[0] = (gl_es2_int)blend_func_to_gl(c->blend_src_rgb_fn_);
+      break;
+    case GL_ES2_BLEND_SRC_ALPHA:
+      data[0] = (gl_es2_int)blend_func_to_gl(c->blend_src_alpha_fn_);
+      break;
+    case GL_ES2_BLEND_DST_RGB:
+      data[0] = (gl_es2_int)blend_func_to_gl(c->blend_dst_rgb_fn_);
+      break;
+    case GL_ES2_BLEND_DST_ALPHA:
+      data[0] = (gl_es2_int)blend_func_to_gl(c->blend_dst_alpha_fn_);
+      break;
+#if ! defined( AEX_SHOW_ORIGINAL_BUG)
+    case GL_ES2_TEXTURE_BINDING_2D:
+      data[0] = (gl_es2_int)(c->active_texture_units_[c->current_active_texture_unit_].texture_2d_ ?
+                             c->active_texture_units_[c->current_active_texture_unit_].texture_2d_->no_.name_ : 0);
+      break;
+    case GL_ES2_TEXTURE_BINDING_CUBE_MAP:
+      data[0] = (gl_es2_int)(c->active_texture_units_[c->current_active_texture_unit_].texture_cube_map_ ?
+                             c->active_texture_units_[c->current_active_texture_unit_].texture_cube_map_->no_.name_ : 0);
+      break;
+    case GL_ES2_ARRAY_BUFFER_BINDING:
+      data[0] = (gl_es2_int)(c->array_buffer_ ? c->array_buffer_->no_.name_ : 0);
+      break;
+    case GL_ES2_ELEMENT_ARRAY_BUFFER_BINDING:
+      data[0] = (gl_es2_int)(c->element_array_buffer_ ? c->element_array_buffer_->no_.name_ : 0);
+      break;
+    case GL_ES2_FRAMEBUFFER_BINDING:
+      data[0] = (gl_es2_int)(c->framebuffer_ ? c->framebuffer_->no_.name_ : 0);
+      break;
+    case GL_ES2_RENDERBUFFER_BINDING:
+      data[0] = (gl_es2_int)(c->renderbuffer_ ? c->renderbuffer_->no_.name_ : 0);
+      break;
+#endif
+    case GL_ES2_STENCIL_FUNC:
+      data[0] = stencil_func_pasf_to_gl(c->stencil_func_);
+      break;
+    case GL_ES2_STENCIL_VALUE_MASK: 
+      data[0] = (gl_es2_int)c->stencil_func_mask_;
+      break;
+    case GL_ES2_STENCIL_REF: 
+      data[0] = (gl_es2_int)c->stencil_func_ref_;
+      break;
+    case GL_ES2_STENCIL_BACK_FUNC: 
+      data[0] = (gl_es2_int)stencil_func_pasf_to_gl(c->stencil_back_func_);
+      break;
+    case GL_ES2_STENCIL_BACK_VALUE_MASK: 
+      data[0] = (gl_es2_int)c->stencil_back_func_mask_;
+      break;
+    case GL_ES2_STENCIL_BACK_REF: 
+      data[0] = (gl_es2_int)c->stencil_back_func_ref_;
       break;
     case GL_ES2_FRONT_FACE:
       switch (c->front_face_) {
@@ -4051,24 +4486,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       data[1] = (gl_es2_int)c->vp_y_;
       data[2] = (gl_es2_int)c->vp_width_;
       data[3] = (gl_es2_int)c->vp_height_;
-      break;
-    case GL_ES2_STENCIL_FUNC:
-      data[0] = stencil_func_pasf_to_gl(c->stencil_func_);
-      break;
-    case GL_ES2_STENCIL_VALUE_MASK: 
-      data[0] = (gl_es2_int)c->stencil_back_func_mask_;
-      break;
-    case GL_ES2_STENCIL_REF: 
-      data[0] = (gl_es2_int)c->stencil_back_func_ref_;
-      break;
-    case GL_ES2_STENCIL_BACK_FUNC: 
-      data[0] = (gl_es2_int)c->stencil_back_func_;
-      break;
-    case GL_ES2_STENCIL_BACK_VALUE_MASK: 
-      data[0] = (gl_es2_int)c->stencil_back_func_mask_;
-      break;
-    case GL_ES2_STENCIL_BACK_REF: 
-      data[0] = (gl_es2_int)c->stencil_back_func_ref_;
       break;
     case GL_ES2_STENCIL_BITS:
       if (c->framebuffer_ && 
@@ -4099,13 +4516,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       data[0] = (gl_es2_int)stencil_op_paso_to_gl(c->stencil_back_zfail_);
       break;
     case GL_ES2_POLYGON_OFFSET_FACTOR:
-      data[0] = (gl_es2_int)c->polygon_offset_factor_;
+      data[0] = gl_float_to_rounded_int(c->polygon_offset_factor_);
       break;
     case GL_ES2_POLYGON_OFFSET_UNITS:
-      data[0] = (gl_es2_int)c->polygon_offset_units_;
+      data[0] = gl_float_to_rounded_int(c->polygon_offset_units_);
       break;
     case GL_ES2_LINE_WIDTH:
-      data[0] = (gl_es2_int)c->line_width_;
+      data[0] = gl_float_to_rounded_int(c->line_width_);
       break;
     case GL_ES2_PACK_ALIGNMENT:
       data[0] = (gl_es2_int)c->pack_alignment_;
@@ -4119,16 +4536,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
     case GL_ES2_CURRENT_PROGRAM:
       data[0] = (gl_es2_int)(c->current_program_ ? c->current_program_->no_.name_ : 0);
       break;
-#if ! defined( AEX_SHOW_ORIGINAL_BUG)
-    case GL_ES2_FRAMEBUFFER_BINDING:
-      data[0] = (gl_es2_int)(c->framebuffer_ ? c->framebuffer_->no_.name_ : 0);
-      break;
-    case GL_ES2_RENDERBUFFER_BINDING:
-      data[0] = (gl_es2_int)(c->renderbuffer_ ? c->renderbuffer_->no_.name_ : 0);
-      break;
-#endif
     case GL_ES2_SAMPLE_COVERAGE_VALUE:
-      data[0] = (gl_es2_int)c->sample_coverage_value_;
+      data[0] = gl_float_to_rounded_int(c->sample_coverage_value_);
       break;
     case GL_ES2_SAMPLE_COVERAGE_INVERT:
       data[0] = (gl_es2_int)(c->sample_coverage_invert_ ? GL_ES2_TRUE : GL_ES2_FALSE);
@@ -4312,24 +4721,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
       gl_es2_ctx_release(c);
       return;
     case GL_ES2_RENDERBUFFER_INTERNAL_FORMAT:
-      switch (rb->format_) {
-        case gl_es2_renderbuffer_format_none:
-          *params = GL_ES2_RGBA4;
-          break;
-          /* "An implementation may vary its allocation of internal component resolution based on any glRenderbufferStorage parameter" */
-        case gl_es2_renderbuffer_format_rgba32:
-          *params = (gl_es2_int)GL_ES2_RGBA8;
-          break;
-        case gl_es2_renderbuffer_format_depth16:
-          *params = (gl_es2_int)GL_ES2_DEPTH_COMPONENT16;
-          break;
-        case gl_es2_renderbuffer_format_depth32:
-          *params = (gl_es2_int)GL_ES2_DEPTH_COMPONENT32; /* note: not in OpenGL ES 2.0 ; but it's what we use internally. */
-          break;
-        case gl_es2_renderbuffer_format_stencil16:
-          *params = (gl_es2_int)GL_ES2_STENCIL_INDEX16;
-          break;
-      }
+      *params = (gl_es2_int)rb->internal_format_;
+      break;
     case GL_ES2_RENDERBUFFER_RED_SIZE: {
       switch (rb->format_) {
         case gl_es2_renderbuffer_format_none:
@@ -4489,7 +4882,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetShaderiv)(g
       }
       break;
     case GL_ES2_SHADER_SOURCE_LENGTH:
-      *params = (gl_es2_int)shad->shader_.source_length_;
+      /* The spec counts the null terminator, but a shader with no source at
+       * all reports 0. The stored length excludes the null terminator. */
+      *params = shad->shader_.source_length_
+                  ? (gl_es2_int)(shad->shader_.source_length_ + 1)
+                  : 0;
       break;
   }
   gl_es2_log_GetShaderiv(c, shader, pname, params);
@@ -5096,7 +5493,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetVertexAttri
       *params = (float)(ab->size_);
       break;
     case GL_ES2_VERTEX_ATTRIB_ARRAY_STRIDE:
-      *params = (float)(ab->stride_);
+      *params = (float)(ab->api_stride_);
       break;
     case GL_ES2_VERTEX_ATTRIB_ARRAY_TYPE:
       switch (ab->data_type_) {
@@ -5182,7 +5579,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetVertexAttri
       *params = (gl_es2_int)(ab->size_);
       break;
     case GL_ES2_VERTEX_ATTRIB_ARRAY_STRIDE:
-      *params = (gl_es2_int)(ab->stride_);
+      *params = (gl_es2_int)(ab->api_stride_);
       break;
     case GL_ES2_VERTEX_ATTRIB_ARRAY_TYPE:
       switch (ab->data_type_) {
@@ -5272,6 +5669,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Hint)(gl_es2_e
           gl_es2_ctx_release(c);
           return;
       }
+      c->generate_mipmap_hint_ = mode;
       break;
     default:
       set_gl_err(GL_ES2_INVALID_ENUM);
@@ -5821,6 +6219,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(RenderbufferSt
       gl_es2_ctx_release(c);
       return;
   }
+  c->renderbuffer_->internal_format_ = internalformat;
   gl_es2_ctx_release(c);
 }
 
@@ -8636,6 +9035,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(VertexAttribPo
   attr->data_type_ = new_type;
   attr->normalize_ = normalized ? 1 : 0;
   attr->stride_ = new_stride;
+  attr->api_stride_ = (size_t)stride;
   attr->ptr_ = (void *)pointer;
   gl_es2_ctx_release(c);
 }

@@ -228,6 +228,13 @@ struct gl_es2_renderbuffer {
 
   enum gl_es2_renderbuffer_format format_;
 
+  /* The internal format the application asked for in glRenderbufferStorage(),
+   * which glGetRenderbufferParameteriv() reports back. The storage format_
+   * above is the fixed internal representation it is backed by, and the two can
+   * differ (e.g. GL_RGBA4 is stored as RGBA8). Defaults to GL_RGBA4, the
+   * initial value required by the GLES2 spec. */
+  gl_es2_enum internal_format_;
+
   struct gl_es2_framebuffer_attachment *first_framebuffer_attached_to_;
 
   int width_, height_;
@@ -480,11 +487,13 @@ struct gl_es2_context {
   /* glColorMask(r,g,b,a) - glGet(GL_COLOR_WRITEMASK) */
   unsigned red_mask_:1, green_mask_:1, blue_mask_:1, alpha_mask_:1;
 
-  /* glClearColor(r,g,b,a) - glGet(GL_COLOR_CLEAR_VALUE) */
-  uint8_t clear_color_red_;
-  uint8_t clear_color_grn_;
-  uint8_t clear_color_blu_;
-  uint8_t clear_color_alpha_;
+  /* glClearColor(r,g,b,a) - glGet(GL_COLOR_CLEAR_VALUE). Stored as the clamped
+   * float the application supplied; the 8-bit value the blitter wants is
+   * derived at glClear() time. */
+  float clear_color_red_;
+  float clear_color_grn_;
+  float clear_color_blu_;
+  float clear_color_alpha_;
 
   /* glClearDepth(depth) - glGet(GL_DEPTH_CLEAR_VALUE) */
   float clear_depth_;
@@ -529,6 +538,9 @@ struct gl_es2_context {
 
   /* glPixelStorei(GL_UNPACK_PREMULTIPLY_ALPHA_WEBGL) */
   unsigned unpack_premultiply_alpha_:1;
+
+  /* glHint(GL_GENERATE_MIPMAP_HINT) - glGet(GL_GENERATE_MIPMAP_HINT) */
+  gl_es2_enum generate_mipmap_hint_;
 
   /* Is stencil testing and writing enabled? glEnable/glDisable(GL_STENCIL_TEST) */
   unsigned is_stencil_test_enabled_:1;

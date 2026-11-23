@@ -60,6 +60,7 @@ static int attrib_set_attrib_init(struct attrib *attr, char *name) {
   attr->enabled_ = 0;
   attr->ptr_ = NULL;
   attr->stride_ = sizeof(float);
+  attr->api_stride_ = 0;
   attr->generic_values_[0] = attr->generic_values_[1] = attr->generic_values_[2] = 0.f;
   attr->generic_values_[3] = 1.f;
   attr->name_ = NULL;

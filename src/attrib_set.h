@@ -96,6 +96,11 @@ struct attrib {
    * OpenGL API, use sizeof(float)*size_ to pack tightly.) */
   size_t stride_;
 
+  /* The stride exactly as it was passed to glVertexAttribPointer(), before a
+   * 0 is expanded to the tightly packed element size for stride_. GL reports
+   * this value back from glGetVertexAttrib(GL_VERTEX_ATTRIB_ARRAY_STRIDE). */
+  size_t api_stride_;
+
   /* Generic values for the attribute, used when accessing elements outside
    * the size_ constraint, or when the attribute is not enabled */
   float generic_values_[4];

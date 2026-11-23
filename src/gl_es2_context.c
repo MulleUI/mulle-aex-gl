@@ -385,6 +385,7 @@ void gl_es2_framebuffer_cleanup(struct gl_es2_framebuffer *fb) {
 void gl_es2_renderbuffer_init(struct gl_es2_renderbuffer *rb) {
   rb->first_framebuffer_attached_to_ = NULL;
   rb->format_ = gl_es2_renderbuffer_format_none;
+  rb->internal_format_ = GL_ES2_RGBA4;
   rb->width_ = 0;
   rb->height_ = 0;
   rb->bitmap_ = NULL;
@@ -688,6 +689,7 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c) {
   c->pack_alignment_ = 4;
   c->unpack_alignment_ = 4;
   c->unpack_premultiply_alpha_ = 0;
+  c->generate_mipmap_hint_ = GL_ES2_DONT_CARE;
 
   c->is_stencil_test_enabled_ = 0;
   c->is_polygon_offset_fill_enabled_ = 0;
