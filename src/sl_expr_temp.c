@@ -413,6 +413,7 @@ int sl_expr_temp_copy(struct sl_expr_temp *dst, const struct sl_expr_temp *src) 
     }
 
     sl_expr_temp_cleanup(dst);
+    dst->kind_ = src->kind_;
     dst->v_.comp_.num_elements_ = src->v_.comp_.num_elements_;
     dst->v_.comp_.struct_or_array_type_ = src->v_.comp_.struct_or_array_type_;
     dst->v_.comp_.elements_ = elms;

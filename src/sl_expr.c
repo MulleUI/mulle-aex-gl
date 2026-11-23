@@ -1620,7 +1620,11 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
       /* Fish out the builtin functions and call those, return -1 for everything else. */
       if (x->function_ && x->function_->builtin_eval_fn_) {
         x->function_->builtin_eval_fn_(tb, x, r);
-        return 0;
+        /* builtin_eval_fn has no error return. When one of its parameters fails to fold it
+         * bails out early and leaves the result as the caller initialized it (void), so
+         * treating "void" as failure keeps a half-evaluated constant from being accepted
+         * as a valid one. */
+        return r->kind_ == sletk_void ? -1 : 0;
       }
       else {
         return -1;
@@ -1731,6 +1735,33 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
         /* Did not complete yet (this was not a struct/array but is a scalar/vector/matrix) */
         for (n = 0; n < x->num_components_; ++n) {
           const struct sl_component_selection *cs = x->swizzle_ + n;
+          if (cs->parameter_index_ == -1) {
+            /* This component is a constant, not taken from a parameter: component_index_ 0
+             * means zero/false, 1 means one/true. Matrix constructors rely on this for the
+             * off-diagonal elements (e.g. "mat2(1.0)"), which sl_exec_execute() initializes
+             * the same way. */
+            int constant = cs->component_index_ ? 1 : 0;
+            switch (cs->conversion_) {
+              case slcc_float_to_float:
+                f[n] = (float) constant;
+                break;
+              case slcc_float_to_int:
+              case slcc_int_to_int:
+              case slcc_bool_to_int:
+                i[n] = constant;
+                break;
+              case slcc_float_to_bool:
+              case slcc_int_to_bool:
+              case slcc_bool_to_bool:
+                b[n] = constant;
+                break;
+              default:
+                failed = 1;
+                break;
+            }
+            if (failed) break;
+            continue;
+          }
           switch (cs->conversion_) {
             case slcc_float_to_float:
               switch (children[cs->parameter_index_].kind_) {
@@ -1878,12 +1909,12 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
               case slcc_bool_to_bool:
                 switch (children[cs->parameter_index_].kind_) {
                   case sletk_bool:
-                    i[n] = children[cs->parameter_index_].v_.b_;
+                    b[n] = children[cs->parameter_index_].v_.b_;
                     break;
                   case sletk_bvec2:
                   case sletk_bvec3:
                   case sletk_bvec4:
-                    i[n] = children[cs->parameter_index_].v_.bv_[cs->component_index_];
+                    b[n] = children[cs->parameter_index_].v_.bv_[cs->component_index_];
                     break;
                   default:
                     /* conversion mismatches type found */
