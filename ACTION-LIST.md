@@ -410,8 +410,13 @@ library. The fuzzer (§1) is the transferable part.
   and sharing the same EGL requirement.
 
 piglit and deqp are **postponed, not dropped**. Both are wanted, and both are
-gated on the EGL/GLES2 shim (~4–8 days, priced in `ANALYSIS-APITRACE-SUPPORT.md`).
-When that shim exists they become their own project, run against aex-gl — see §7.
+gated on the EGL/GLES2 shim (priced at ~4–8 days in
+`ANALYSIS-APITRACE-SUPPORT.md`). That shim now exists: the narrow, opt-in
+`AEX_EGL` shim in `src/egl_impl.{c,h}` (surfaceless + pbuffer, one config, a
+complete `eglGetProcAddress` table) is covered by `test/100-egl`. What remains is
+packaging as `libEGL`/`libGLESv2`, then the harness and its skip list — see
+`ANALYSIS-EGL-SHIM.md`. When that exists the suites become their own project, run
+against aex-gl — see §7.
 Neither is a borrowing from virglrenderer's test code, which is the reason
 neither belongs in the plan proper.
 
@@ -441,7 +446,10 @@ neither belongs in the plan proper.
 11. **A3** winsys reading → **D1** presentation (L0).
 12. ~~**C8** public context API + a multi-context test~~ **done** (`test/97-multi-context`); **D3** pin the dependency.
 13. **D4** golden-image parity harness.
-14. **piglit / deqp** — postponed until the EGL/GLES2 shim exists (§4, §7).
+14. **piglit / deqp** — the gate is built: the narrow `AEX_EGL` shim is
+    implemented and tested (`src/egl_impl.{c,h}`, `test/100-egl`,
+    `ANALYSIS-EGL-SHIM.md`). What remains is `libEGL`/`libGLESv2` packaging and
+    the harness + skip list (§4).
 
 ---
 
