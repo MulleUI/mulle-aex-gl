@@ -71,12 +71,33 @@ LD_LIBRARY_PATH="${LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
       --deqp-surface-type=pbuffer \
       --deqp-surface-width=256 \
       --deqp-surface-height=256 \
-      --deqp-log-filename="${LOG}"
+      --deqp-log-filename="${LOG}" >"${LOG}.out" 2>&1
 STATUS=$?
 set -e
 
+# dEQP exits 1 when test cases failed, even though it ran to completion, so a
+# plain non-zero status does not mean it crashed. A crash (segfault, SIGFPE,
+# ...) kills deqp with a signal, which the shell reports as 128+signal, and
+# truncates the result file so it has no trailing #endSession marker. Flag a
+# run as incomplete only for those cases; otherwise the pass counts below are
+# meaningful.
+CRASH=0
+if [ "${STATUS}" -ge 128 ]; then
+   CRASH=1
+fi
+if ! grep -q '#endSession' "${LOG}" 2>/dev/null; then
+   CRASH=1
+fi
+
+if [ "${CRASH}" -ne 0 ]; then
+   echo "== deqp-gles2 did not finish (exit ${STATUS}, no #endSession): run is INCOMPLETE"
+   echo "   the last case in the log is where it died"
+   tail -3 "${LOG}.out"
+fi
+
 # dEQP exits 0 whether or not tests failed, so read the result file. Each
 # result is a #beginTestCaseResult line followed by one <Result> element.
+set +e
 python3 - "${LOG}" <<'PYTHON'
 import re
 import sys
@@ -99,5 +120,10 @@ for name in failed:
     print("   FAIL %s: %s" % (name, status[name]))
 sys.exit(1 if failed else 0)
 PYTHON
+PARSED=$?
+set -e
 
-exit $?
+if [ "${CRASH}" -ne 0 ]; then
+   exit 1
+fi
+exit ${PARSED}
