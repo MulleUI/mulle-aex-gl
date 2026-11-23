@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added struct-constructor execution and removed unused helpers and locals (2026). */
+/* Modified by Nat: added struct-constructor execution and removed unused helpers and locals; released the previous register slab when a re-link allocates a new one (2026). */
 
 #ifndef STDIO_H_INCLUDED
 #define STDIO_H_INCLUDED
@@ -3086,6 +3086,7 @@ void sl_exec_init(struct sl_execution *exec) {
   exec->num_execution_frames_ = exec->num_execution_frames_allocated_ = 0;
   exec->execution_frames_ = NULL;
   exec->exec_chain_reg_ = NULL;
+  exec->slab_ = NULL;
   exec->num_float_regs_ = 0;
   exec->float_regs_ = NULL;
   exec->num_int_regs_ = 0;
@@ -3100,6 +3101,7 @@ void sl_exec_init(struct sl_execution *exec) {
 
 void sl_exec_cleanup(struct sl_execution *exec) {
   if (exec->dump_text_) free(exec->dump_text_);
+  if (exec->slab_) free(exec->slab_);
   if (exec->execution_points_) free(exec->execution_points_);
   if (exec->execution_frames_) free(exec->execution_frames_);
   if (exec->exec_chain_reg_) free(exec->exec_chain_reg_);
@@ -3221,6 +3223,11 @@ int sl_exec_allocate_registers_by_slab(struct sl_execution *exec, size_t max_num
     free(slab);
     return -1;
   }
+
+  /* A re-link allocates a fresh slab and chain table; release the previous ones
+   * so repeated glLinkProgram calls do not accumulate abandoned register banks. */
+  free(exec->slab_);
+  free(exec->exec_chain_reg_);
 
   char *pslab = slab;
 

@@ -4143,7 +4143,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetProgramiv)(
       return;
     }
     case GL_ES2_VALIDATE_STATUS: {
-      /* XXX: IMPLEMENT THIS */
+      *params = prog->program_.gl_validate_status_ ? GL_ES2_TRUE : GL_ES2_FALSE;
       gl_es2_log_GetProgramiv(c, program, pname, params);
       gl_es2_ctx_release(c);
       return;
@@ -5419,6 +5419,14 @@ GL_ES2_DECL_SPEC gl_es2_boolean GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(IsTe
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(LineWidth)(gl_es2_float width) {
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_LineWidth(c, width);
+  /* GLES2 2.19.3: INVALID_VALUE if width is less than or equal to 0. Only width
+   * 1 is guaranteed to be supported; the rasterizer draws 1-pixel lines and the
+   * stored value is reported back by glGetFloatv(GL_LINE_WIDTH). */
+  if (!(width > 0.f)) {
+    set_gl_err(GL_ES2_INVALID_VALUE);
+    gl_es2_ctx_release(c);
+    return;
+  }
   c->line_width_ = width;
   gl_es2_ctx_release(c);
 }
@@ -5847,8 +5855,15 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Scissor)(gl_es
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ShaderBinary)(gl_es2_sizei count, const gl_es2_uint *shaders, gl_es2_enum binaryformat, const void *binary, gl_es2_sizei length) {
   struct gl_es2_context *c = gl_es2_ctx(); /* we lock because set_gl_err won't */
   gl_es2_log_ShaderBinary(c, count, shaders, binaryformat, binary, length);
-  /* No shader binary support */
-  set_gl_err(GL_ES2_INVALID_OPERATION);
+  /* This implementation supports no shader binary formats. GLES2 2.10.1 says an
+   * implementation with no binary formats generates INVALID_OPERATION, which is
+   * what we report; a negative count or length is INVALID_VALUE. */
+  if ((count < 0) || (length < 0)) {
+    set_gl_err(GL_ES2_INVALID_VALUE);
+  }
+  else {
+    set_gl_err(GL_ES2_INVALID_OPERATION);
+  }
   gl_es2_ctx_release(c);
 }
 
@@ -8372,9 +8387,26 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(UseProgram)(gl
 }
 
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ValidateProgram)(gl_es2_uint program) {
-  /* XXX: Don't forget GL_ES2_VALIDATE_STATUS on glGetProgramiv() */
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_ValidateProgram(c, program);
+
+  uintptr_t prog_name = (uintptr_t)program;
+  struct gl_es2_program *prog = NULL;
+  prog = (struct gl_es2_program *)not_find(&c->program_not_, prog_name);
+  if (!prog) {
+    set_gl_err(GL_ES2_INVALID_VALUE);
+    gl_es2_ctx_release(c);
+    return;
+  }
+
+  /* A program validates when it has a linked executable. glLinkProgram already
+   * rejects programs without compiled shaders and with incompatible varyings, so
+   * a successful link is the condition. Validation leaves the link diagnostics in
+   * place when they exist; a program that was never linked gets a message. */
+  prog->program_.gl_validate_status_ = prog->program_.gl_last_link_status_ ? 1 : 0;
+  if (!prog->program_.gl_validate_status_ && !prog->program_.log_.gl_info_log_size_) {
+    dx_error(&prog->program_.log_.dx_, "Program has not been successfully linked\n");
+  }
   gl_es2_ctx_release(c);
 }
 

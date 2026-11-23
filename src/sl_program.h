@@ -13,10 +13,15 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added linked vertex/fragment/debug shader fields to struct sl_program (2026). */
+/* Modified by Nat: added linked vertex/fragment/debug shader fields to struct sl_program and a guarded <stddef.h> include for size_t (2026). */
 
 #ifndef SL_PROGRAM_H
 #define SL_PROGRAM_H
+
+#ifndef STDDEF_H_INCLUDED
+#define STDDEF_H_INCLUDED
+#include <stddef.h>
+#endif
 
 #ifndef PRIMITIVE_ASSEMBLY_H_INCLUDED
 #define PRIMITIVE_ASSEMBLY_H_INCLUDED
@@ -86,6 +91,10 @@ struct sl_program {
   struct sl_uniform_table uniforms_;
 
   unsigned gl_last_link_status_:1;
+
+  /* glGetProgramiv(GL_VALIDATE_STATUS). Set by glValidateProgram and reset to
+   * FALSE by glLinkProgram, like GL_LINK_STATUS. */
+  unsigned gl_validate_status_:1;
 
   struct sl_info_log log_;
 

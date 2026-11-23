@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: recorded linked shaders at link time and used them for uniform loading so detach/relink keeps valid references (2026). */
+/* Modified by Nat: recorded linked shaders at link time and used them for uniform loading so detach/relink keeps valid references; completed the circular program ring when a second program attaches the same shader (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
@@ -83,6 +83,7 @@ void sl_program_init(struct sl_program *prog) {
   attrib_routing_init(&prog->ar_);
   sl_uniform_table_init(&prog->uniforms_);
   prog->gl_last_link_status_ = 0;
+  prog->gl_validate_status_ = 0;
 }
 
 void sl_program_cleanup(struct sl_program *prog) {
@@ -106,8 +107,13 @@ void sl_program_attach_shader(struct sl_program *prog, struct sl_shader *sh) {
   if (sh->type_ == SLST_VERTEX_SHADER) {
     if (prog->vertex_shader_) sl_program_detach_shader(prog, prog->vertex_shader_);
     if (sh->programs_) {
+      /* Insert before the head, keeping the ring intact. Without updating the
+       * neighbours the second program using a shader is invisible to the ring,
+       * and detaching either program writes into a stale or freed program. */
       prog->next_program_using_vertex_shader_ = sh->programs_;
       prog->prev_program_using_vertex_shader_ = sh->programs_->prev_program_using_vertex_shader_;
+      sh->programs_->prev_program_using_vertex_shader_->next_program_using_vertex_shader_ = prog;
+      sh->programs_->prev_program_using_vertex_shader_ = prog;
     }
     else {
       sh->programs_ = prog;
@@ -120,6 +126,8 @@ void sl_program_attach_shader(struct sl_program *prog, struct sl_shader *sh) {
     if (sh->programs_) {
       prog->next_program_using_fragment_shader_ = sh->programs_;
       prog->prev_program_using_fragment_shader_ = sh->programs_->prev_program_using_fragment_shader_;
+      sh->programs_->prev_program_using_fragment_shader_->next_program_using_fragment_shader_ = prog;
+      sh->programs_->prev_program_using_fragment_shader_ = prog;
     }
     else {
       sh->programs_ = prog;
@@ -132,6 +140,8 @@ void sl_program_attach_shader(struct sl_program *prog, struct sl_shader *sh) {
     if (sh->programs_) {
       prog->next_program_using_debug_shader_ = sh->programs_;
       prog->prev_program_using_debug_shader_ = sh->programs_->prev_program_using_debug_shader_;
+      sh->programs_->prev_program_using_debug_shader_->next_program_using_debug_shader_ = prog;
+      sh->programs_->prev_program_using_debug_shader_ = prog;
     }
     else {
       sh->programs_ = prog;
@@ -219,6 +229,7 @@ int sl_program_link(struct sl_program *prog) {
   int r;
 
   prog->gl_last_link_status_ = 0;
+  prog->gl_validate_status_ = 0;
 
   if (!prog) return SL_ERR_INVALID_ARG;
   int fail_invalid_arg = 0;
