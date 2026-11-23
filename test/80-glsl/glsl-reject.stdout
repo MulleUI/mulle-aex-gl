@@ -36,10 +36,11 @@ void-variable: OK
 struct-redefinition: OK
 precision-missing-fragment: OK
 array-constructor: OK
+array-of-arrays: OK
 recursion: OK
 missing-return: OK
 missing-return-if: OK
 array-out-of-bounds: OK
 ternary-type-mismatch: OK
 macro-unmatched-paren: OK
-44/44 shaders rejected, 0 gaps
+45/45 shaders rejected, 0 gaps

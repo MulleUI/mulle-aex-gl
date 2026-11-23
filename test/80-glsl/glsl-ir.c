@@ -284,6 +284,74 @@ static struct ir_case   ir_cases[] =
       "vec3(1.000000, 2.000000, 0.000000)\n"
       "vec3(3.000000, 4.000000, 0.000000)\n"
       "vec3(0.000000, 0.000000, 1.000000)\n"
+   },
+   /* A global array without an initializer is still zero-initialized through
+    * the literal path. The array reg_alloc keeps a single element descriptor
+    * (head_) whose registers are the flattened base of the whole array, so the
+    * initializer has to descend into that descriptor; reading register indices
+    * from the array reg_alloc itself used to walk a union that held a pointer
+    * and segfault. */
+   {
+      "global-array-default-init",
+      "float arr[4];\n"
+      "void main(void)\n"
+      "{\n"
+      "   dump( arr[ 0]);\n"
+      "   dump( arr[ 1]);\n"
+      "   dump( arr[ 2]);\n"
+      "   dump( arr[ 3]);\n"
+      "}\n",
+      "0.000000\n"
+      "0.000000\n"
+      "0.000000\n"
+      "0.000000\n"
+   },
+   {
+      "global-array-write-read",
+      "float arr[4];\n"
+      "void main(void)\n"
+      "{\n"
+      "   arr[ 0] = 1.0;\n"
+      "   arr[ 1] = 2.0;\n"
+      "   arr[ 2] = 3.0;\n"
+      "   arr[ 3] = 4.0;\n"
+      "   dump( arr[ 0] + arr[ 1] + arr[ 2] + arr[ 3]);\n"
+      "}\n",
+      "10.000000\n"
+   },
+   /* Array of vectors: the element stride is the element cardinality, not 1. */
+   {
+      "global-vec-array-default-init",
+      "vec2 v[2];\n"
+      "void main(void)\n"
+      "{\n"
+      "   v[ 0] = vec2( 1.0, 2.0);\n"
+      "   v[ 1] = vec2( 3.0, 4.0);\n"
+      "   dump( v[ 1]);\n"
+      "}\n",
+      "vec2(3.000000, 4.000000)\n"
+   },
+   /* 'in' array parameters are copied on call, so mutating one argument does
+    * not change the other even when the same array is passed for both
+    * (GLSL ES 1.00 6.1 / dEQP function.array_arguments.copy_global_in_on_call). */
+   {
+      "array-in-args-copy-on-call",
+      "float arr[4];\n"
+      "float func (in float a[4], in float b[4])\n"
+      "{\n"
+      "   a[ 0] = 2.123;\n"
+      "   a[ 2] = -4.123;\n"
+      "   return a[ 0] == b[ 0] ? 1.0 : -1.0;\n"
+      "}\n"
+      "void main(void)\n"
+      "{\n"
+      "   arr[ 0] = 0.0;\n"
+      "   arr[ 1] = 1.0;\n"
+      "   arr[ 2] = 2.0;\n"
+      "   arr[ 3] = -4.0;\n"
+      "   dump( func( arr, arr));\n"
+      "}\n",
+      "-1.000000\n"
    }
 };
 

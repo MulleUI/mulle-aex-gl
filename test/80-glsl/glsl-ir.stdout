@@ -22,4 +22,8 @@ bool-vector-equality: OK
 matrix-equality: OK
 vec2-from-vec4: OK
 mat2-to-mat3-identity: OK
-24/24 IR tests passed, 0 gaps
+global-array-default-init: OK
+global-array-write-read: OK
+global-vec-array-default-init: OK
+array-in-args-copy-on-call: OK
+28/28 IR tests passed, 0 gaps

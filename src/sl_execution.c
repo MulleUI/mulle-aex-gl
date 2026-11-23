@@ -963,8 +963,13 @@ static void sl_exec_init_literal(struct sl_execution *exec, uint8_t row, struct 
         return ;
       }
       int array_start = offset * (int)dst->v_.array_.num_elements_;
+      /* dst->v_.array_.head_ describes a single element; all elements share a
+       * contiguous register range that begins at the element's registers, with
+       * the element index added as the offset. Descending into the array
+       * reg_alloc itself would read register indices out of a union member
+       * that holds the element descriptor instead. */
       for (n = 0; n < dst->v_.array_.num_elements_; ++n) {
-        sl_exec_init_literal(exec, row, dst, src->v_.comp_.elements_ + n, array_start + n);
+        sl_exec_init_literal(exec, row, dst->v_.array_.head_, src->v_.comp_.elements_ + n, array_start + n);
       }
       break;
     }

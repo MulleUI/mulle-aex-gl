@@ -498,6 +498,20 @@ static struct reject_case   reject_cases[] =
       "   gl_Position = vec4( a[ 0], a[ 1], 0.0, 1.0);\n"
       "}\n"
    },
+   /* Arrays of arrays are not part of GLSL ES 1.00 (4.3.4). */
+   {
+      "array-of-arrays",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      1,
+      { "syntax error", "expected", NULL },
+      "float m[ 2][ 3];\n"
+      "void main(void)\n"
+      "{\n"
+      "   m[ 0][ 0] = 1.0;\n"
+      "   gl_Position = vec4( m[ 0][ 0]);\n"
+      "}\n"
+   },
    {
       "recursion",
       GL_ES2_VERTEX_SHADER,
