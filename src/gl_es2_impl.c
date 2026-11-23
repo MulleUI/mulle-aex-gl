@@ -52,6 +52,11 @@
 #include "aex_draw_params.h"
 #endif
 
+#ifndef GL_ES2_FORMAT_H_INCLUDED
+#define GL_ES2_FORMAT_H_INCLUDED
+#include "gl_es2_format.h"
+#endif
+
 #ifndef SL_DEFS_H_INCLUDED
 #define SL_DEFS_H_INCLUDED
 #include "sl_defs.h"
@@ -1833,17 +1838,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
       gl_es2_ctx_release(c);
       return;
     }
-    switch (src->mipmaps_[src_level].components_) {
-      case s2d_alpha:           src_format = blit_format_alpha; break;
-      case s2d_luminance:       src_format = blit_format_alpha; break;
-      case s2d_luminance_alpha: src_format = blit_format_luminance_alpha; break;
-      case s2d_rgb:             src_format = blit_format_rgb; break;
-      case s2d_rgba:            src_format = blit_format_rgba; break;
-      default:
-        set_gl_err(GL_ES2_INVALID_OPERATION);
-        gl_es2_ctx_release(c);
-        return;
-    }
+    src_format = gl_es2_format_blit_for_components(src->mipmaps_[src_level].components_);
   }
   else {
     set_gl_err(GL_ES2_INVALID_OPERATION);
@@ -1851,34 +1846,15 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
     return;
   }
   int r;
-  enum s2d_tex_components s2d_format;
-  enum blitter_format dst_format;
-  switch (internalformat) {
-    case GL_ES2_ALPHA:
-      s2d_format = s2d_alpha;
-      dst_format = blit_format_alpha;
-      break;
-    case GL_ES2_LUMINANCE:
-      s2d_format = s2d_luminance;
-      dst_format = blit_format_luminance;
-      break;
-    case GL_ES2_LUMINANCE_ALPHA:
-      s2d_format = s2d_luminance_alpha;
-      dst_format = blit_format_luminance_alpha;
-      break;
-    case GL_ES2_RGB:
-      s2d_format = s2d_rgb;
-      dst_format = blit_format_rgb;
-      break;
-    case GL_ES2_RGBA:
-      s2d_format = s2d_rgba;
-      dst_format = blit_format_rgba;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
+  const struct gl_es2_format_row *format_row;
+  format_row = gl_es2_format_for_internalformat(internalformat);
+  if (!format_row) {
+    set_gl_err(GL_ES2_INVALID_ENUM);
+    gl_es2_ctx_release(c);
+    return;
   }
+  enum s2d_tex_components s2d_format = format_row->components_;
+  enum blitter_format dst_format = format_row->blit_format_;
 
   if ((width < 0) || (height < 0)) {
     set_gl_err(GL_ES2_INVALID_VALUE);
@@ -2056,17 +2032,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexSubImag
       gl_es2_ctx_release(c);
       return;
     }
-    switch (src->mipmaps_[src_level].components_) {
-      case s2d_alpha:           src_format = blit_format_alpha; break;
-      case s2d_luminance:       src_format = blit_format_alpha; break;
-      case s2d_luminance_alpha: src_format = blit_format_luminance_alpha; break;
-      case s2d_rgb:             src_format = blit_format_rgb; break;
-      case s2d_rgba:            src_format = blit_format_rgba; break;
-      default:
-        set_gl_err(GL_ES2_INVALID_OPERATION);
-        gl_es2_ctx_release(c);
-        return;
-    }
+    src_format = gl_es2_format_blit_for_components(src->mipmaps_[src_level].components_);
   }
   else {
     set_gl_err(GL_ES2_INVALID_OPERATION);
@@ -2074,28 +2040,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexSubImag
     return;
   }
 
-  enum blitter_format dst_format;
-  switch (s2d->mipmaps_[level].components_) {
-    case s2d_alpha:
-      dst_format = blit_format_alpha;
-      break;
-    case s2d_luminance:
-      dst_format = blit_format_luminance;
-      break;
-    case s2d_luminance_alpha:
-      dst_format = blit_format_luminance_alpha;
-      break;
-    case s2d_rgb:
-      dst_format = blit_format_rgb;
-      break;
-    case s2d_rgba:
-      dst_format = blit_format_rgba;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
-  }
+  enum blitter_format dst_format = gl_es2_format_blit_for_components(s2d->mipmaps_[level].components_);
 
   if ((xoffset < 0) || (yoffset < 0)) {
     set_gl_err(GL_ES2_INVALID_VALUE);
@@ -5729,22 +5674,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
     return;
   }
 
-  if ((type == GL_ES2_UNSIGNED_SHORT_5_6_5) && (format != GL_ES2_RGB)) {
-    set_gl_err(GL_ES2_INVALID_OPERATION);
-    gl_es2_log_ReadPixels(c, x, y, width, height, format, type, pixels);
-    gl_es2_ctx_release(c);
-    return;
-  }
-
-  if (((type == GL_ES2_UNSIGNED_SHORT_4_4_4_4) ||
-       (type == GL_ES2_UNSIGNED_SHORT_5_5_5_1)) &&
-      (format != GL_ES2_RGBA)) {
-    set_gl_err(GL_ES2_INVALID_OPERATION);
-    gl_es2_log_ReadPixels(c, x, y, width, height, format, type, pixels);
-    gl_es2_ctx_release(c);
-    return;
-  }
-
   if ((format == GL_ES2_DEPTH_COMPONENT) &&
       !((type == GL_ES2_UNSIGNED_SHORT) || (type == GL_ES2_UNSIGNED_INT))) {
     set_gl_err(GL_ES2_INVALID_OPERATION);
@@ -5796,21 +5725,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
         }
         /* XXX: Implementing GL_OES_depth_texture would define an additional component type here...
          *      ... for now we just accept the component we find. */
-        switch (s2d->mipmaps_[c->framebuffer_->depth_attachment_.level_].components_) {
-          case s2d_alpha:
-          case s2d_luminance:
-            num_src_bytes = 1;
-            break;
-          case s2d_luminance_alpha:
-            num_src_bytes = 2;
-            break;
-          case s2d_rgb:
-            num_src_bytes = 3;
-            break;
-          case s2d_rgba:
-            num_src_bytes = 4;
-            break;
-        }
+        num_src_bytes = (int) gl_es2_format_bytes_for_components(s2d->mipmaps_[c->framebuffer_->depth_attachment_.level_].components_);
         break;
       }
     }
@@ -5879,43 +5794,25 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
     gl_es2_ctx_release(c);
     return;
   }
-  size_t bytes_per_pixel = 0;
-  enum blitter_format blit_dst_format = blit_format_rgba;
-  switch (type) {
-    case GL_ES2_UNSIGNED_BYTE:
-      switch (format) {
-        case GL_ES2_ALPHA:
-          bytes_per_pixel = 1;
-          blit_dst_format = blit_format_alpha;
-          break;
-        case GL_ES2_RGB:
-          bytes_per_pixel = 3;
-          blit_dst_format = blit_format_rgb;
-          break;
-        case GL_ES2_RGBA:
-          bytes_per_pixel = 4;
-          blit_dst_format = blit_format_rgba;
-          break;
-      }
-      break;
-    case GL_ES2_UNSIGNED_SHORT_5_6_5:
-      bytes_per_pixel = 2;
-      blit_dst_format = blit_format_565;
-      break;
-    case GL_ES2_UNSIGNED_SHORT_4_4_4_4:
-      bytes_per_pixel = 2;
-      blit_dst_format = blit_format_4444;
-      break;
-    case GL_ES2_UNSIGNED_SHORT_5_5_5_1:
-      bytes_per_pixel = 2;
-      blit_dst_format = blit_format_5551;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_log_ReadPixels(c, x, y, width, height, format, type, pixels);
-      gl_es2_ctx_release(c);
-      return;
+  gl_es2_enum readback_err;
+  readback_err = gl_es2_format_readback_error(format, type);
+  if (readback_err != GL_ES2_NO_ERROR) {
+    set_gl_err(readback_err);
+    gl_es2_log_ReadPixels(c, x, y, width, height, format, type, pixels);
+    gl_es2_ctx_release(c);
+    return;
   }
+
+  const struct gl_es2_transfer_row *transfer_row;
+  transfer_row = gl_es2_format_for_transfer(format, type);
+  if (!transfer_row) {
+    set_gl_err(GL_ES2_INVALID_ENUM);
+    gl_es2_log_ReadPixels(c, x, y, width, height, format, type, pixels);
+    gl_es2_ctx_release(c);
+    return;
+  }
+  size_t bytes_per_pixel = transfer_row->bytes_per_pixel_;
+  enum blitter_format blit_dst_format = transfer_row->blit_format_;
 
   size_t bytes_per_row = bytes_per_pixel * (size_t)width;
   size_t dst_stride = (bytes_per_row + (size_t)c->pack_alignment_ - 1) & ~(((size_t)c->pack_alignment_) - 1);
@@ -6013,32 +5910,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(RenderbufferSt
     return;
   }
 
-  enum gl_es2_renderbuffer_format actual_format;
-
-  switch (internalformat) {
-    case GL_ES2_RGBA8:
-    case GL_ES2_RGBA4:
-    case GL_ES2_RGB565:
-    case GL_ES2_RGBA5_A1:
-      /* You can have any format you want, as long as it is RGBA32 */
-      actual_format = gl_es2_renderbuffer_format_rgba32;
-      break;
-    case GL_ES2_DEPTH_COMPONENT16:
-      actual_format = gl_es2_renderbuffer_format_depth16;
-      break;
-    case GL_ES2_DEPTH24_STENCIL8: /* XXX: THIS IS NOT PROPER! Buffer should include *BOTH* depth and stencil, not just stencil */
-    case GL_ES2_DEPTH_COMPONENT24:
-    case GL_ES2_DEPTH_COMPONENT32:
-      actual_format = gl_es2_renderbuffer_format_depth32;
-      break;
-    case GL_ES2_STENCIL_INDEX8:
-      actual_format = gl_es2_renderbuffer_format_stencil16;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
+  const struct gl_es2_renderbuffer_format_row *renderbuffer_row;
+  renderbuffer_row = gl_es2_format_for_renderbuffer(internalformat);
+  if (!renderbuffer_row) {
+    set_gl_err(GL_ES2_INVALID_ENUM);
+    gl_es2_ctx_release(c);
+    return;
   }
+  enum gl_es2_renderbuffer_format actual_format = renderbuffer_row->format_;
   int r;
   r = gl_es2_renderbuffer_storage(c->renderbuffer_, actual_format, width, height);
   switch (r) {
@@ -6339,16 +6218,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     }
   }
 
-  if ((type == GL_ES2_UNSIGNED_SHORT_5_6_5) && (format != GL_ES2_RGB)) {
-    set_gl_err(GL_ES2_INVALID_OPERATION);
-    gl_es2_ctx_release(c);
-    return;
-  }
-
-  if (((type == GL_ES2_UNSIGNED_SHORT_4_4_4_4) ||
-       (type == GL_ES2_UNSIGNED_SHORT_5_5_5_1)) &&
-      (format != GL_ES2_RGBA)) {
-    set_gl_err(GL_ES2_INVALID_OPERATION);
+  gl_es2_enum transfer_err;
+  transfer_err = gl_es2_format_transfer_error(format, type);
+  if (transfer_err != GL_ES2_NO_ERROR) {
+    set_gl_err(transfer_err);
     gl_es2_ctx_release(c);
     return;
   }
@@ -6383,90 +6256,26 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     return;
   }
 
-  enum s2d_tex_components internal_components;
-  enum blitter_format internal_blit_format;
-  switch (internalformat) {
-    case GL_ES2_ALPHA:
-      internal_components = s2d_alpha;
-      internal_blit_format = blit_format_alpha;
-      break;
-    case GL_ES2_LUMINANCE:
-      internal_components = s2d_luminance;
-      internal_blit_format = blit_format_luminance;
-      break;
-    case GL_ES2_LUMINANCE_ALPHA:
-      internal_components = s2d_luminance_alpha;
-      internal_blit_format = blit_format_luminance_alpha;
-      break;
-    case GL_ES2_RGB:
-    case GL_ES2_RGB8:
-#if ! defined( AEX_SHOW_ORIGINAL_BUG)
-      internal_components = s2d_rgba;
-      internal_blit_format = blit_format_rgba;
-#else
-      internal_components = s2d_rgb;
-      internal_blit_format = blit_format_rgb;
-#endif
-      break;
-    case GL_ES2_RGBA:
-    case GL_ES2_RGBA8:
-      internal_components = s2d_rgba;
-      internal_blit_format = blit_format_rgba;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
+  const struct gl_es2_format_row *internal_format_row;
+  internal_format_row = gl_es2_format_for_internalformat(internalformat);
+  if (!internal_format_row) {
+    set_gl_err(GL_ES2_INVALID_ENUM);
+    gl_es2_ctx_release(c);
+    return;
   }
+  enum s2d_tex_components internal_components = internal_format_row->components_;
+  enum blitter_format internal_blit_format = internal_format_row->blit_format_;
 
-  enum blitter_format src_blit_format;
-  size_t src_bytes_per_pixel;
-  switch (type) {
-    case GL_ES2_UNSIGNED_BYTE:
-      switch (format) {
-        case GL_ES2_ALPHA:
-          src_bytes_per_pixel = 1;
-          src_blit_format = blit_format_alpha;
-          break;
-        case GL_ES2_LUMINANCE:
-          src_bytes_per_pixel = 1;
-          src_blit_format = blit_format_luminance;
-          break;
-        case GL_ES2_LUMINANCE_ALPHA:
-          src_bytes_per_pixel = 2;
-          src_blit_format = blit_format_luminance_alpha;
-          break;
-        case GL_ES2_RGB:
-          src_bytes_per_pixel = 3;
-          src_blit_format = blit_format_rgb;
-          break;
-        case GL_ES2_RGBA:
-          src_bytes_per_pixel = 4;
-          src_blit_format = blit_format_rgba;
-          break;
-        default:
-          set_gl_err(GL_ES2_INVALID_ENUM);
-          gl_es2_ctx_release(c);
-          return;
-      }
-      break;
-    case GL_ES2_UNSIGNED_SHORT_5_6_5:
-      src_bytes_per_pixel = 2;
-      src_blit_format = blit_format_565;
-      break;
-    case GL_ES2_UNSIGNED_SHORT_4_4_4_4:
-      src_bytes_per_pixel = 2;
-      src_blit_format = blit_format_4444;
-      break;
-    case GL_ES2_UNSIGNED_SHORT_5_5_5_1:
-      src_bytes_per_pixel = 2;
-      src_blit_format = blit_format_5551;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
+  const struct gl_es2_transfer_row *transfer_row;
+  transfer_row = gl_es2_format_for_transfer(format, type);
+  if (!transfer_row) {
+    /* gl_es2_format_transfer_error() already rejected illegal pairs */
+    set_gl_err(GL_ES2_INVALID_ENUM);
+    gl_es2_ctx_release(c);
+    return;
   }
+  enum blitter_format src_blit_format = transfer_row->blit_format_;
+  size_t src_bytes_per_pixel = transfer_row->bytes_per_pixel_;
 
   r = sampler_2d_set_storage(s2d, level, internal_components, width, height);
   if (r == SL_ERR_INVALID_ARG) {
@@ -7091,100 +6900,26 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexSubImage2D)
     return;
   }
 
-  switch (format) {
-    case GL_ES2_ALPHA:
-    case GL_ES2_LUMINANCE:
-    case GL_ES2_LUMINANCE_ALPHA:
-    case GL_ES2_RGB:
-    case GL_ES2_RGBA:
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
-  }
-
-  if ((type == GL_ES2_UNSIGNED_SHORT_5_6_5) && (format != GL_ES2_RGB)) {
-    set_gl_err(GL_ES2_INVALID_OPERATION);
+  gl_es2_enum transfer_err;
+  transfer_err = gl_es2_format_transfer_error(format, type);
+  if (transfer_err != GL_ES2_NO_ERROR) {
+    set_gl_err(transfer_err);
     gl_es2_ctx_release(c);
     return;
   }
 
-  if (((type == GL_ES2_UNSIGNED_SHORT_4_4_4_4) ||
-       (type == GL_ES2_UNSIGNED_SHORT_5_5_5_1)) &&
-      (format != GL_ES2_RGBA)) {
-    set_gl_err(GL_ES2_INVALID_OPERATION);
+  const struct gl_es2_transfer_row *transfer_row;
+  transfer_row = gl_es2_format_for_transfer(format, type);
+  if (!transfer_row) {
+    /* gl_es2_format_transfer_error() already rejected illegal pairs */
+    set_gl_err(GL_ES2_INVALID_ENUM);
     gl_es2_ctx_release(c);
     return;
   }
+  enum blitter_format src_blit_format = transfer_row->blit_format_;
+  size_t src_bytes_per_pixel = transfer_row->bytes_per_pixel_;
 
-  enum blitter_format src_blit_format;
-  size_t src_bytes_per_pixel;
-  switch (type) {
-    case GL_ES2_UNSIGNED_BYTE:
-      switch (format) {
-        case GL_ES2_ALPHA:
-          src_bytes_per_pixel = 1;
-          src_blit_format = blit_format_alpha;
-          break;
-        case GL_ES2_LUMINANCE:
-          src_bytes_per_pixel = 1;
-          src_blit_format = blit_format_luminance;
-          break;
-        case GL_ES2_LUMINANCE_ALPHA:
-          src_bytes_per_pixel = 2;
-          src_blit_format = blit_format_luminance_alpha;
-          break;
-        case GL_ES2_RGB:
-          src_bytes_per_pixel = 3;
-          src_blit_format = blit_format_rgb;
-          break;
-        case GL_ES2_RGBA:
-          src_bytes_per_pixel = 4;
-          src_blit_format = blit_format_rgba;
-          break;
-        default:
-          set_gl_err(GL_ES2_INVALID_ENUM);
-          gl_es2_ctx_release(c);
-          return;
-      }
-      break;
-    case GL_ES2_UNSIGNED_SHORT_5_6_5:
-      src_bytes_per_pixel = 2;
-      src_blit_format = blit_format_565;
-      break;
-    case GL_ES2_UNSIGNED_SHORT_4_4_4_4:
-      src_bytes_per_pixel = 2;
-      src_blit_format = blit_format_4444;
-      break;
-    case GL_ES2_UNSIGNED_SHORT_5_5_5_1:
-      src_bytes_per_pixel = 2;
-      src_blit_format = blit_format_5551;
-      break;
-    default:
-      set_gl_err(GL_ES2_INVALID_ENUM);
-      gl_es2_ctx_release(c);
-      return;
-  }
-
-  enum blitter_format texture_blit_format = blit_format_rgba;
-  switch (s2d->mipmaps_[level].components_) {
-    case s2d_alpha:
-      texture_blit_format = blit_format_alpha;
-      break;
-    case s2d_luminance:
-      texture_blit_format = blit_format_luminance;
-      break;
-    case s2d_luminance_alpha:
-      texture_blit_format = blit_format_luminance_alpha;
-      break;
-    case s2d_rgb:
-      texture_blit_format = blit_format_rgb;
-      break;
-    case s2d_rgba:
-      texture_blit_format = blit_format_rgba;
-      break;
-  }
+  enum blitter_format texture_blit_format = gl_es2_format_blit_for_components(s2d->mipmaps_[level].components_);
 
   size_t src_stride = (src_bytes_per_pixel * width + c->unpack_alignment_ - 1) & ~(size_t)(c->unpack_alignment_ - 1);
   /* Invert the stride so it goes down the bitmap, and not up */

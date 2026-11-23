@@ -61,6 +61,7 @@ src/data_buffer.h
 src/debug_dump.h
 src/fragment_buffer.h
 src/gl_es2_context.h
+src/gl_es2_format.h
 src/gl_es2_impl.h
 src/gl_es2_impl_types.h
 src/gl_es2_log.h
