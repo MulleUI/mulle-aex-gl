@@ -814,35 +814,29 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   p->fs_mod_ = vk_make_module(b, fs_words, fs_n);
   if (!p->vs_mod_ || !p->fs_mod_) goto done;
 
-  /* Descriptor set layout: binding 0 = uniform block (if any), then one combined
-   * image sampler per sampler location. We build it once on the backend (dsl_),
-   * not per pipeline, since the binding model is fixed. */
+  /* Descriptor set layout: binding 0 = uniform block, bindings 1..16 = combined
+   * image samplers. The binding model is fixed (set 0, binding 0 = uniform
+   * block, binding 1 + location = sampler), so the layout is built once on the
+   * backend. All 16 sampler bindings are declared even when the first program
+   * uses fewer: a program compiled later may use a sampler at a location the
+   * first program did not, and a descriptor set written against a layout
+   * without that binding would leave the sampler unbound. */
   if (!b->dsl_) {
     uint32_t nb = 0;
-    size_t num_locations = 0;
+    uint32_t loc;
     bindings[nb].binding = 0;
     bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[nb].descriptorCount = 1;
     bindings[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     bindings[nb].pImmutableSamplers = NULL;
     nb++;
-    if (params->uniforms_ && !sl_uniform_table_num_locations(params->uniforms_, &num_locations)) {
-      size_t loc;
-      for (loc = 0; loc < num_locations && nb < 17; loc++) {
-        void *slab = NULL;
-        sl_reg_alloc_kind_t kind = slrak_void;
-        size_t name_length = 0;
-        char namebuf[256];
-        if (sl_uniform_get_location_info(params->uniforms_, loc, &slab, &kind,
-                                         &name_length, namebuf, NULL, NULL)) continue;
-        if (kind != slrak_sampler2D && kind != slrak_samplerCube) continue;
-        bindings[nb].binding = 1 + (uint32_t) loc;
-        bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        bindings[nb].descriptorCount = 1;
-        bindings[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;
-        bindings[nb].pImmutableSamplers = NULL;
-        nb++;
-      }
+    for (loc = 0; loc < 16; loc++) {
+      bindings[nb].binding = 1 + loc;
+      bindings[nb].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      bindings[nb].descriptorCount = 1;
+      bindings[nb].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;
+      bindings[nb].pImmutableSamplers = NULL;
+      nb++;
     }
     memset(&dslci, 0, sizeof(dslci));
     dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -1038,6 +1032,7 @@ static int vk_upload_buffer(struct aex_vulkan_backend *b, VkBufferUsageFlags usa
   VkMemoryRequirements mr;
   VkMemoryAllocateInfo mai;
   void *mapped = NULL;
+  *pmem = VK_NULL_HANDLE;
   memset(&bci, 0, sizeof(bci));
   bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
   bci.size = bytes;
@@ -1050,13 +1045,19 @@ static int vk_upload_buffer(struct aex_vulkan_backend *b, VkBufferUsageFlags usa
   mai.allocationSize = mr.size;
   if (vk_find_memory_type(b->physical_, mr.memoryTypeBits,
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                          &mai.memoryTypeIndex)) return -1;
-  if (vkAllocateMemory(b->device_, &mai, NULL, pmem) != VK_SUCCESS) return -1;
-  if (vkBindBufferMemory(b->device_, *pbuf, *pmem, 0) != VK_SUCCESS) return -1;
-  if (vkMapMemory(b->device_, *pmem, 0, bytes, 0, &mapped) != VK_SUCCESS) return -1;
+                          &mai.memoryTypeIndex)) goto fail;
+  if (vkAllocateMemory(b->device_, &mai, NULL, pmem) != VK_SUCCESS) goto fail;
+  if (vkBindBufferMemory(b->device_, *pbuf, *pmem, 0) != VK_SUCCESS) goto fail;
+  if (vkMapMemory(b->device_, *pmem, 0, bytes, 0, &mapped) != VK_SUCCESS) goto fail;
   memcpy(mapped, data, bytes);
   vkUnmapMemory(b->device_, *pmem);
   return 0;
+fail:
+  if (*pmem) vkFreeMemory(b->device_, *pmem, NULL);
+  *pmem = VK_NULL_HANDLE;
+  vkDestroyBuffer(b->device_, *pbuf, NULL);
+  *pbuf = VK_NULL_HANDLE;
+  return -1;
 }
 
 /* Ensure a persistent host-visible buffer has at least `needed` bytes and keep
