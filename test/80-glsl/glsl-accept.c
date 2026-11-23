@@ -112,7 +112,10 @@ static struct accept_case   accept_cases[] =
       "}\n"
       "float spin(void)\n"
       "{\n"
-      "   while( 1)\n"
+      /* GLSL ES 1.00 requires a boolean condition (see dEQP's
+       * shaders.conditionals.int_*_condition cases); what this case checks is
+       * that a loop is not treated as falling through. */
+      "   while( true)\n"
       "      return 1.0;\n"
       "}\n"
       "void main(void)\n"

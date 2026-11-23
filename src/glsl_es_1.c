@@ -1685,6 +1685,33 @@ static int   parse_constant_expression( struct glsl_es1_stack *p,
 }
 
 
+static int   validate_condition( struct glsl_es1_stack *p,
+                                struct sl_expr *condition)
+{
+   struct sl_type      *type;
+   int                  validation;
+
+   if( ! condition)
+      return( 0);
+
+   validation = sl_expr_validate( p->cc_->dx_, p->cc_->tb_, condition);
+   if( validation & SLXV_INVALID)
+      return( _GLSL_ES1_SYNTAX_ERROR);
+
+   /* The condition of if/while/do/for must be a scalar boolean expression
+    * (GLSL ES 1.00 5.5, 6.3, 6.4). Integers, floats and samplers are not
+    * implicitly converted. */
+   type = sl_type_unqualified( sl_expr_type( p->cc_->tb_, condition));
+   if( ! type || (type->kind_ != sltk_bool))
+   {
+      dx_error_loc( p->cc_->dx_, &condition->op_loc_,
+                    "Error: condition must be a boolean expression");
+      return( _GLSL_ES1_SYNTAX_ERROR);
+   }
+   return( 0);
+}
+
+
 static int   parse_condition( struct glsl_es1_stack *p,
                              struct condition_value *out)
 {
@@ -1708,6 +1735,13 @@ static int   parse_condition( struct glsl_es1_stack *p,
       if( ! name_tk || (name_tk->tok_ != PPTK_IDENT))
       {
          parser_syntax_error( p);
+         return( _GLSL_ES1_SYNTAX_ERROR);
+      }
+      if( ! sl_type_unqualified( type) ||
+          (sl_type_unqualified( type)->kind_ != sltk_bool))
+      {
+         dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                       "Error: condition must be a boolean expression");
          return( _GLSL_ES1_SYNTAX_ERROR);
       }
       ++p->pos_;
@@ -1751,7 +1785,16 @@ static int   parse_condition( struct glsl_es1_stack *p,
       return( 0);
    }
 
-   return( parse_expression( p, &out->condition_));
+   r = parse_expression( p, &out->condition_);
+   if( r)
+      return( r);
+   r = validate_condition( p, out->condition_);
+   if( r)
+   {
+      sl_expr_free( out->condition_);
+      out->condition_ = NULL;
+   }
+   return( r);
 }
 
 
@@ -2064,6 +2107,12 @@ static int   parse_selection_statement( struct glsl_es1_stack *p,
    r = parse_expression( p, &condition);
    if( r)
       return( r);
+   r = validate_condition( p, condition);
+   if( r)
+   {
+      sl_expr_free( condition);
+      return( r);
+   }
    r = expect_token( p, PPTK_PAR_CLOSE);
    if( r)
    {
@@ -2596,7 +2645,7 @@ static int   stmt_may_fall_through( struct sl_stmt *s)
                  stmt_may_fall_through( s->false_branch_));
 
       /* Loops may be infinite. Claiming they fall through would reject valid
-       * shaders such as "while (1) return x;", so stay conservative. */
+       * shaders such as "while (true) return x;", so stay conservative. */
       case slsk_while:
       case slsk_for:
       case slsk_do:

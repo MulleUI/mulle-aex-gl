@@ -53,6 +53,10 @@ not accidentally undone.
 - Non-void functions that can fall through are rejected (`missing-return`).
   The analysis is conservative around loops, so it may miss some paths but
   does not reject valid infinite loops.
+- `if`/`while`/`do`/`for` conditions must be a scalar `bool`. Integer, float
+  and sampler conditions are rejected, as GLSL ES 1.00 requires and as dEQP
+  checks in `shaders.conditionals.invalid_if.*` (a condition-clause declaration
+  must also be `bool`).
 - Fragment float/vector/matrix variable declarations without a precision
   qualifier are rejected unless a default float precision was declared first
   (`precision-missing-fragment`). The check currently covers variable
