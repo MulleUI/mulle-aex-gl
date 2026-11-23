@@ -66,6 +66,25 @@ is a cache — so delete `libEGL.so*` from `dependency/<config>/lib` if you need
 the default state to be clean. See `ANALYSIS-EGL-SHIM.md` for what the shim does
 and does not implement.
 
+## Running dEQP-GLES2 against the shim
+
+`test/deqp/` builds Khronos's `deqp-gles2` from VK-GL-CTS and runs it against
+the opt-in `libEGL.so`:
+
+``` sh
+cd test
+mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
+
+test/deqp/build-deqp.sh
+test/deqp/run-deqp.sh 'dEQP-GLES2.functional.buffer.*'
+```
+
+`run-deqp.sh` exits non-zero when a case fails and lists the failures. The
+build needs three patches to VK-GL-CTS to drop its Vulkan/SPIR-V half; they are
+in `test/deqp/vk-gl-cts-gles2-only.patch`. The current results, the flags that
+are not optional, and the library bugs the suite found are in
+`test/deqp/README.md`.
+
 
 ## Memory checking with valgrind
 

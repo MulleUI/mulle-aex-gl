@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+#
+# Run deqp-gles2 against the opt-in EGL shim (libEGL.so built by
+# -DAEX_EGL=ON).
+#
+#   test/deqp/run-deqp.sh                      # dEQP-GLES2.info.*, a fast smoke
+#   test/deqp/run-deqp.sh 'dEQP-GLES2.functional.buffer.*'
+#   test/deqp/run-deqp.sh 'dEQP-GLES2.info.*,dEQP-GLES2.functional.buffer.*'
+#
+# Environment:
+#   DEQP_SRC     VK-GL-CTS checkout (default ${TMPDIR:-/tmp}/vk-gl-cts-gles2)
+#   DEQP_BUILD   build directory (default ${DEQP_SRC}/build-surfaceless)
+#   DEQP_LOG     result file (default ${DEQP_SRC}/deqp-gles2.qpa)
+#   AEXGL_LIBDIR directory holding libEGL.so (default
+#                <repo>/test/dependency/Debug/lib)
+#   CONFIG       dependency configuration name (Debug)
+#
+# The three constants below are what a surfaceless shim needs and are not
+# negotiable by the suite:
+#
+#   --deqp-gl-config-name=rgba8888d32s16ms0
+#        The shim has one config: RGBA8, 32-bit depth, 16-bit stencil. dEQP
+#        accepts it through eglChooseConfig (32 >= 24, 16 >= 8) but then
+#        post-filters the candidates with exact equality, so the default
+#        rgba8888d24s8ms0 request would be rejected. The name parser accepts
+#        d32 and s16.
+#   --deqp-surface-width/height=256
+#        Without these dEQP asks for a pbuffer of size -1x-1 (its
+#        DONT_CARE), which is not a legal pbuffer size.
+#   --deqp-surface-type=pbuffer
+#        The shim has no window or pixmap surfaces.
+#
+# The working directory matters: deqp-gles2 loads its shader and data files
+# relative to the module directory it was built in.
+#
+set -eu
+
+ROOT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd)"
+SRC="${DEQP_SRC:-${TMPDIR:-/tmp}/vk-gl-cts-gles2}"
+BUILD="${DEQP_BUILD:-${SRC}/build-surfaceless}"
+MODULE="${BUILD}/modules/gles2"
+BINARY="${MODULE}/deqp-gles2"
+LIBDIR="${AEXGL_LIBDIR:-${ROOT}/test/dependency/${CONFIG:-Debug}/lib}"
+LOG="${DEQP_LOG:-${SRC}/deqp-gles2.qpa}"
+
+CASE="${1:-dEQP-GLES2.info.*}"
+
+if [ ! -x "${BINARY}" ]; then
+   echo "== deqp-gles2 not built yet, building it"
+   "${ROOT}/test/deqp/build-deqp.sh"
+fi
+
+if [ ! -f "${LIBDIR}/libEGL.so" ]; then
+   echo "error: ${LIBDIR}/libEGL.so is missing" >&2
+   echo "       build the shim first:" >&2
+   echo "       cd test && mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft" >&2
+   exit 2
+fi
+
+cd "${MODULE}"
+
+echo "== running ${CASE}"
+echo "   libEGL from ${LIBDIR}"
+echo "   results in ${LOG}"
+
+set +e
+LD_LIBRARY_PATH="${LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
+   ./deqp-gles2 \
+      --deqp-case="${CASE}" \
+      --deqp-gl-config-name=rgba8888d32s16ms0 \
+      --deqp-surface-type=pbuffer \
+      --deqp-surface-width=256 \
+      --deqp-surface-height=256 \
+      --deqp-log-filename="${LOG}"
+STATUS=$?
+set -e
+
+# dEQP exits 0 whether or not tests failed, so read the result file. Each
+# result is a #beginTestCaseResult line followed by one <Result> element.
+python3 - "${LOG}" <<'PYTHON'
+import re
+import sys
+
+status = {}
+current = None
+with open(sys.argv[1], "r", errors="replace") as qpa:
+    for line in qpa:
+        marker = re.match(r"#beginTestCaseResult (\S+)", line)
+        if marker:
+            current = marker.group(1)
+            continue
+        result = re.search(r'<Result StatusCode="(\w+)">([^<]*)', line)
+        if result and current:
+            status[current] = result.group(2)
+
+failed = sorted(name for name, result in status.items() if result != "Pass")
+print("== %d cases, %d failed" % (len(status), len(failed)))
+for name in failed:
+    print("   FAIL %s: %s" % (name, status[name]))
+sys.exit(1 if failed else 0)
+PYTHON
+
+exit $?

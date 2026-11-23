@@ -413,8 +413,9 @@ piglit and deqp are **postponed, not dropped**. Both are wanted, and both are
 gated on the EGL/GLES2 shim (priced at ~4–8 days in
 `ANALYSIS-APITRACE-SUPPORT.md`). That shim now exists: the narrow, opt-in
 `AEX_EGL` shim in `src/egl_impl.{c,h}` (surfaceless + pbuffer, one config, a
-complete `eglGetProcAddress` table) is covered by `test/100-egl`. What remains is
-packaging as `libEGL`/`libGLESv2`, then the harness and its skip list — see
+complete `eglGetProcAddress` table) is covered by `test/100-egl`. dEQP-GLES2
+now builds and runs against it (`test/deqp`); piglit still needs `EGL/` headers
+and an `egl.pc`, then its own harness and skip list — see
 `ANALYSIS-EGL-SHIM.md`. When that exists the suites become their own project, run
 against aex-gl — see §7.
 Neither is a borrowing from virglrenderer's test code, which is the reason
@@ -446,10 +447,15 @@ neither belongs in the plan proper.
 11. **A3** winsys reading → **D1** presentation (L0).
 12. ~~**C8** public context API + a multi-context test~~ **done** (`test/97-multi-context`); **D3** pin the dependency.
 13. **D4** golden-image parity harness.
-14. **piglit / deqp** — the gate is built: the narrow `AEX_EGL` shim is
-    implemented and tested (`src/egl_impl.{c,h}`, `test/100-egl`,
-    `ANALYSIS-EGL-SHIM.md`). What remains is `libEGL`/`libGLESv2` packaging and
-    the harness + skip list (§4).
+14. **piglit / deqp** — deqp runs. The narrow `AEX_EGL` shim is implemented
+    and tested (`src/egl_impl.{c,h}`, `test/100-egl`), packaged as an opt-in
+    `libEGL.so`, and `test/deqp` builds VK-GL-CTS's `deqp-gles2` and runs it
+    against the shim: `dEQP-GLES2.info.*` 6/6, `functional.buffer.*` 49/49,
+    `functional.shaders.constants.*` 47/81. The failures are library bugs
+    (`const`-qualified variables evaluate to zero, `bool == bool` is false,
+    minimum aliased point size is 0), not EGL bugs — see
+    `ANALYSIS-EGL-SHIM.md`. Still open: piglit packaging (`EGL/` headers,
+    `egl.pc`), the piglit harness, and those library bugs.
 
 ---
 

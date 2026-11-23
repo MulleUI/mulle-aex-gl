@@ -90,44 +90,75 @@ These refusals are the same choice as the fixed capability table in
 `src/gl_es2_caps.c`: the implementation advertises what it actually does, and
 the test asserts the absences.
 
-## What is left before piglit/deqp run
+## dEQP-GLES2 runs (harness in `test/deqp`)
 
-1. **Packaging: the shared object exists, the dev files do not.** `AEX_EGL`
-   now builds and installs `libEGL.so.1.4.0` with SONAME `libEGL.so.1` and the
-   `libEGL.so` symlink (see `CMakeLists.txt`). A smoke test that only
-   `dlopen("libEGL.so")`s it — the way dEQP does — resolves
-   `eglGetDisplay`, reports `EGL 1.4`, advertises both extensions, picks the
-   config, creates a pbuffer context, resolves `glClear`/`glReadPixels` through
-   `eglGetProcAddress`, and reads back the cleared colour. Still missing for
-   piglit's build:
+The shared object and the harness are both there. `-DAEX_EGL=ON` builds and
+installs `libEGL.so.1.4.0` (SONAME `libEGL.so.1`, plus the `libEGL.so`
+symlink); `test/deqp/build-deqp.sh` builds `deqp-gles2` from VK-GL-CTS with
+`vk-gl-cts-gles2-only.patch`, and `test/deqp/run-deqp.sh` runs a case pattern
+against the shim. See `test/deqp/README.md` for the invocation and the current
+result table.
 
-   - `include/EGL/egl.h` (this header) and a minimal `include/EGL/eglext.h`;
-   - an `egl.pc`, because piglit does `pkg_check_modules(EGL REQUIRED egl)`.
+What dEQP needed from the shim beyond the first draft, all found by running it:
 
-   No `libGLESv2` is needed. dEQP
-   (`framework/platform/lnx/X11/tcuLnxX11EglDisplayFactory.cpp`) dlopens
-   `libEGL.so` and, seeing `EGL_KHR_get_all_proc_addresses`, resolves the whole
-   ES2 core set (exactly these 142 names, from `glwInitES20.inl`) through
-   `eglGetProcAddress`; only without the extension does it open `libGLESv2.so`.
-   piglit prefers `dlsym("libGLESv2.so.2")` and falls back to
-   `eglGetProcAddress` (`piglit-dispatch-init.c`), so it works either way.
-   Shipping a `libGLESv2` with no `gl*` symbols would not help; exporting `gl*`
-   aliases is an optimization, not a requirement.
+- `eglGetError` reported `0` for a fresh thread. `EGL_SUCCESS` is `0x3000`, so
+  dEQP treated the first successful call as a failure. The thread state now
+  starts at `EGL_SUCCESS`.
+- `EGL_CONTEXT_FLAGS_KHR` (with value `0`) is in every dEQP context attribute
+  list. It was refused as an unknown attribute. Zero flags are accepted;
+  debug/robust/forward-compatible masks are still refused, because the shim
+  cannot provide them.
+- `eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS)` answered `""`.
+  `EGL_KHR_get_all_proc_addresses` has two names: the display extension and
+  `EGL_KHR_client_get_all_proc_addresses`. dEQP asks the **client** one before
+  it looks at the display string, so an empty answer sent it down the
+  `dlopen("libGLESv2.so")` path. The client string now carries
+  `EGL_EXT_client_extensions EGL_KHR_client_get_all_proc_addresses`.
 
-   dEQP's surfaceless platform uses plain `eglGetDisplay(NULL)` (no platform
-   extensions), which this shim answers. It then post-filters the chosen
-   configs with **exact** equality on depth/stencil/samples
-   (`tcuSurfacelessPlatform.cpp`), so the default `rgba8888d24s8ms0` request
-   matches at the EGL level (32/16 is "at least") but is rejected by that
-   filter. Run dEQP with `--deqp-renderconfig=rgba8888d32s16ms0` — the parser
-   accepts `d32` and `s16` — rather than teaching the shim a config that lies
-   about its buffers.
-2. **The harness.** Fetch/build piglit, point it at the shim, run a subset,
-   collect the first missing query. That is the iterative part, not the EGL
-   part.
-3. **The skip list.** Compressed textures, NPOT, float textures, instancing and
-   window configs fail by design. The list must name them and point at the
-   capability table, so it never becomes a place to hide a real bug.
+dEQP's surfaceless platform uses plain `eglGetDisplay(NULL)` (no platform
+extensions), which this shim answers. It then post-filters the chosen configs
+with **exact** equality on depth/stencil/samples
+(`tcuSurfacelessPlatform.cpp`), so the default `rgba8888d24s8ms0` request
+matches at the EGL level (32/16 is "at least") but is rejected by that filter.
+Run dEQP with `--deqp-gl-config-name=rgba8888d32s16ms0` — the parser accepts
+`d32` and `s16` — rather than teaching the shim a config that lies about its
+buffers. It also needs `--deqp-surface-width/height=256`, because its
+`DONT_CARE` surface size is `-1x-1`, and a negative pbuffer side is refused.
 
-An honest first run is a day or two of abort → patch → rerun after (1) exists.
-The shim itself is done and covered by `test/100-egl`.
+### What the first runs say about the library
+
+The EGL layer holds: `dEQP-GLES2.info.*` is 6/6 and
+`dEQP-GLES2.functional.buffer.*` is 49/49. `functional.shaders.constants.*` is
+47/81, and the failures are driver bugs, reproduced outside dEQP with a
+throw-away probe:
+
+1. **`const`-qualified variables evaluate to zero.** `const float c = 0.5;
+   v = c;` renders `0.0`, while `float c = 0.5; v = c;` renders `0.5` and
+   literal folding of `10.0 / 20.0` is correct. That is the `const_float_*`
+   class, including the `scope_shawdowing` and `from_vec[234]` cases.
+2. **`bool == bool` is false.** `bool b = true; bool r = (b == true);` leaves
+   `r` false, while `int == int`, `float == float` and `float <= float` work,
+   and a `uniform bool` reaches `vec4(bool)` correctly. That is `bool_0_*` /
+   `bool_1_*`.
+3. `shaders.builtin_variable.*` compare `gl_Max*` against `glGetIntegerv`
+   inside the shader and fail on the same const/bool paths.
+   `shaders.builtin_variable.pointcoord` additionally stops with
+   `Invalid GL_ALIASED_POINT_SIZE_RANGE`, because the capability table reports
+   a minimum point size of `0`; dEQP rejects a range whose low end is not
+   positive.
+
+None of these belongs in a skip list. A skip list is for what the fixed
+capability table rules out by design — compressed textures, NPOT, float
+textures, instancing, window surfaces — and it has to point at the capability
+table so it cannot become a place to hide a real bug. These are real bugs in
+the library, and they are what the shader/limits work should address next.
+
+## What is left
+
+1. **piglit packaging.** It needs `include/EGL/egl.h` (this header) and a
+   minimal `include/EGL/eglext.h`, plus an `egl.pc`, because it does
+   `pkg_check_modules(EGL REQUIRED egl)` and links `-lEGL`.
+2. **The piglit harness and its skip list.** Same shape as `test/deqp`, and
+   the first run will cost a day or two of abort → patch → rerun.
+3. **The library bugs above.** They gate any meaningful pass rate in
+   `functional.shaders.*`, and they are independent of EGL.
