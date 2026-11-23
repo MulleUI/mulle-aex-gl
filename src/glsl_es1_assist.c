@@ -494,12 +494,19 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
         ((t->kind_ == sltk_mat2 || t->kind_ == sltk_mat3 || t->kind_ == sltk_mat4)) &&
         ((t_first_param->kind_ == sltk_mat2 || t_first_param->kind_ == sltk_mat3 || t_first_param->kind_ == sltk_mat4)) ) {
       /* Matrix constructor from 1 matrix; this is a special case.. */
-      /* Any components not explicitly set are set to the identity matrix. */
-      for (col = 0; col < 4; ++col) {
-        for (row = 0; row < 4; ++row) {
-          swizzle[col * 4 + row].conversion_ = slcc_float_to_float;
-          swizzle[col * 4 + row].parameter_index_ = -1;
-          swizzle[col * 4 + row].component_index_ = col == row ? 1 : 0;
+      /* Any components not explicitly set are set to the identity matrix: the
+       * general initialization above already made every entry the constant 0,
+       * so only the target's diagonal has to become the constant 1. The
+       * diagonal's flattened index uses the *target's* column count (mat3
+       * component (2,2) is index 8), not a fixed mat4 stride; the mat4 stride
+       * put the mat3 (2,2) entry at index 10, leaving index 8 at 0 and
+       * breaking mat2->mat3. */
+      {
+        int target_cols = (t->kind_ == sltk_mat2) ? 2 : ((t->kind_ == sltk_mat3) ? 3 : 4);
+        for (col = 0; col < target_cols; ++col) {
+          swizzle[col * target_cols + col].conversion_ = slcc_float_to_float;
+          swizzle[col * target_cols + col].parameter_index_ = -1;
+          swizzle[col * target_cols + col].component_index_ = 1;
         }
       }
       switch (t->kind_) {
@@ -703,6 +710,20 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
         assert(current_component == num_target_components);
 
         // DONE
+      }
+      else if ((fs->num_parameters_ == 1) && (num_src_components > num_target_components)) {
+        /* GLSL ES 1.00 section 5.4.2: when the *sole* argument is a vector (or
+         * matrix) with more components than the target, the constructor takes
+         * the leading components and discards the rest (e.g. ivec2(vec4) or
+         * bool(bvec2)). Extra *arguments* beyond the target size, however,
+         * remain an error -- only a single oversized argument truncates. */
+        struct sl_type *pt = sl_type_unqualified(sl_expr_type(tb, fs->parameters_[0].expr_));
+        sl_component_conversion_t conv = glsl_es1_sl_type_component_conversion(pt, t);
+        for (n = 0; n < num_target_components; ++n) {
+          swizzle[n].conversion_ = conv;
+          swizzle[n].parameter_index_ = 0;
+          swizzle[n].component_index_ = n;
+        }
       }
       else {
         dx_error_loc(dx, &fs->loc_, "Constructor \"%s\" expects %d components, got %d", t->name_, num_target_components, num_src_components);
