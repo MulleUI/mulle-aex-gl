@@ -2651,6 +2651,12 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
   }
   stencil_func_ref_masked = stencil_func_ref & stencil_func_mask;
 
+  /* The stencil comparison is ( ref & mask ) OP ( stencil & mask ), with the
+   * reference value on the left, not the other way around (OpenGL ES 2.0
+   * v2.0.25 4.1.5: GL_LESS passes if ref < stencil, GL_GREATER if ref >
+   * stencil). The depth test below uses the opposite operand order - there the
+   * incoming fragment's depth is compared against the stored one - so do not
+   * "unify" the two. */
   if (enable_stencil_test) {
     /* Perform stencil function and store result in FB_IDX_TEMP_BYTE_0, note that the stencil
      * function result is combined with the rasterizer-generated mask, consequently, we need not
@@ -2676,7 +2682,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
           uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
-          uint8_t r = mask & (uint8_t)-(int8_t)((stencil_value & stencil_func_mask) < stencil_func_ref_masked);
+          uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked < (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
         }
         break;
@@ -2684,7 +2690,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
           uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
-          uint8_t r = mask & (uint8_t)-(int8_t)((stencil_value & stencil_func_mask) > stencil_func_ref_masked);
+          uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked > (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
         }
         break;
@@ -2692,7 +2698,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
           uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
-          uint8_t r = mask & (uint8_t)-(int8_t)((stencil_value & stencil_func_mask) <= stencil_func_ref_masked);
+          uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked <= (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
         }
         break;
@@ -2700,7 +2706,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
           uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
-          uint8_t r = mask & (uint8_t)-(int8_t)((stencil_value & stencil_func_mask) >= stencil_func_ref_masked);
+          uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked >= (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
         }
         break;
