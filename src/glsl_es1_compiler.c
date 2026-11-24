@@ -245,8 +245,11 @@ static struct pp_input_file *glsl_es1_compiler_push_input_file_mem_snippet(struc
 
 enum glsl_es1_compiler_result glsl_es1_compile_builtin_prologue(struct glsl_es1_compiler *cc, const char *glsl_input_text) {
   enum glsl_es1_compiler_result cr;
+  unsigned was_parsing_builtin = cc->parsing_builtin_;
   (void) glsl_es1_compiler_push_input_file_mem_snippet(cc, "(builtins)", glsl_input_text, strlen(glsl_input_text));
+  cc->parsing_builtin_ = 1;
   cr = glsl_es1_compile(cc);
+  cc->parsing_builtin_ = was_parsing_builtin;
   if (cr != GLSL_ES1_R_OLD_INCLUDE) {
     dx_error(cc->dx_, "Failed parsing builtin: %s\n", glsl_input_text);
     return cr;

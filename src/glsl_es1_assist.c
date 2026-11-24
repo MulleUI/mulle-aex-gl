@@ -832,8 +832,21 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
   }
 }
 
+/* The "gl_" name prefix is reserved for the language of OpenGL ES shaders:
+ * "Identifiers starting with 'gl_' are reserved ... and may not be declared in
+ * a shader as either a variable or function" (ES 1.00 3.7). The built-in
+ * prologue declares exactly such names, so it compiles with parsing_builtin_
+ * set and is exempt; anything the application writes is not. */
+static void glsl_es1_check_reserved_name(struct glsl_es1_compiler *cc, const char *name, const struct situs *loc) {
+  if (cc->parsing_builtin_) return;
+  if (name && !strncmp(name, "gl_", 3)) {
+    dx_error_loc(cc->dx_, loc, "Error: \"%s\" uses the reserved \"gl_\" prefix", name);
+  }
+}
+
 int glsl_es1_declare_variable(struct glsl_es1_compiler *cc, const char *name, const struct situs *loc, struct sl_type *typ, struct sl_variable **ppvar) {
   struct sym *s = NULL;
+  glsl_es1_check_reserved_name(cc, name, loc);
   if (typ && (sl_type_unqualified(typ)->kind_ == sltk_void)) {
     dx_error_loc(cc->dx_, loc, "variable \"%s\" cannot have type void", name);
     /* Continue and declare it, so subsequent uses resolve and do not cascade. */
@@ -1031,6 +1044,7 @@ static int glsl_es1_start_function_definition(struct glsl_es1_compiler *cc, stru
   size_t n;
   for (n = 0; n < f->num_parameters_; ++n) {
     struct sl_parameter *param = f->parameters_ + n;
+    glsl_es1_check_reserved_name(cc, param->name_, &param->location_);
     struct sl_variable *var = sl_frame_alloc_variable(&f->frame_, param->name_, &param->location_, param->type_);
     if (!var) {
       dx_no_memory(cc->dx_);
@@ -1065,6 +1079,8 @@ static int glsl_es1_start_function_definition(struct glsl_es1_compiler *cc, stru
 int glsl_es1_process_function_prototype(struct glsl_es1_compiler *cc, struct sl_function **pf, int is_definition) {
   struct sl_function *f = *pf;
   if (!f) return -1;
+
+  glsl_es1_check_reserved_name(cc, f->name_, &f->location_);
 
   /* Find matching function */
   struct sl_function *existing_fn = NULL;

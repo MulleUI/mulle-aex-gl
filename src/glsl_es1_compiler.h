@@ -86,6 +86,12 @@ struct glsl_es1_compiler {
   unsigned shader_is_vertex_:1;
   unsigned shader_is_fragment_:1;
 
+  /* Set while the built-in prologue (gl_Position, gl_FragColor, ...) is being
+   * compiled. The "gl_" name prefix is reserved for the language of OpenGL ES
+   * shaders (ES 1.00 3.7), but the built-ins themselves are declared through
+   * the same parser, so the check has to be suppressed for them. */
+  unsigned parsing_builtin_:1;
+
   /* Fragment shaders have no default float precision until a precision
    * statement for a floating-point type is seen. */
   unsigned fragment_default_float_precision_:1;
