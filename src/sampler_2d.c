@@ -1017,7 +1017,14 @@ struct sampler_2d *split_execution_chains_to_cubemap_sampler_tex_chains(struct s
      * sc/ma is 2 * flat_s - 1, so this differentiates the same quantity the
      * lookup would, only with the projection kept outside the finite
      * difference where it belongs. */
-    if (lod_column) {
+    /* Only a complete face has a level zero to take the size from, and only a
+     * complete face's level is ever looked at (texture_2D_lookup_impl() samples
+     * cube_lod_column only under is_complete_); an incomplete cube map is
+     * sampled as the incomplete texture, (0,0,0,1), whatever face the
+     * direction lands on. dEQP's texture.completeness.cube.missing_level_1_pos_y
+     * leaves one face's level 1 unspecified, which makes the whole cube map
+     * incomplete and used to segfault here on that face's absent level 0. */
+    if (lod_column && s2d->is_complete_) {
       int face_ndx = (int) (s2d - (struct sampler_2d *) cubemap_sampler_column[row]);
       int ma_ndx, s_ndx, t_ndx;
       uint32_t block = row & ~3u;
