@@ -3049,6 +3049,26 @@ static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_r
       r = r ? r : sl_expr_alloc_register_main_pass(tb, ract, x->children_[n]);
     }
 
+    if ((x->op_ == exop_constructor) && can_lvalue) {
+      /* A constructor component that comes out of an indirect child (a matrix column
+       * behind a subscript: "vec4(m[i])") cannot be aliased: the child's base registers
+       * hold the *numbers* of the registers holding its components, and which registers
+       * those are is only known at run time. Give the constructor its own registers
+       * instead and let the revisit copy the values in with sl_reg_move_c2c, which
+       * follows the indirection. A component selection keeps the child's indirection
+       * (see below) rather than aliasing register numbers as values. Whether a child is
+       * indirect is only known once the children have been allocated, hence this check
+       * sits after the loop above. */
+      for (n = 0; n < x->num_components_; ++n) {
+        struct sl_component_selection *cs = x->swizzle_ + n;
+        if ((cs->parameter_index_ >= 0) &&
+            x->children_[cs->parameter_index_]->base_regs_.is_indirect_) {
+          can_lvalue = 0;
+          break;
+        }
+      }
+    }
+
     if (can_lvalue) {
       struct sl_component_selection *first_cs = x->swizzle_;
       struct sl_expr *first_expr = x->children_[first_cs->parameter_index_];
