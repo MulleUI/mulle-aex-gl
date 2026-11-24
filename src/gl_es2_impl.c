@@ -3286,7 +3286,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(FramebufferRen
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(FramebufferTexture2D)(gl_es2_enum target, gl_es2_enum attachment, gl_es2_enum textarget, gl_es2_uint texture, gl_es2_int level) {
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_FramebufferTexture2D(c, target, attachment, textarget, texture, level);
-  if (level < 0) {
+  /* The shim supports GL_OES_fbo_render_mipmap: an attachment remembers the
+   * level it was made at, and drawing, clearing and copying address that level.
+   * The level itself must be a mipmap level that could be specified for a
+   * texture image - 0 through log2(GL_MAX_TEXTURE_SIZE) - and may be one that
+   * has no image yet, in which case the attachment is simply incomplete (ES 2.0
+   * v2.0.25 4.4.4 glFramebufferTexture2D, GL_OES_fbo_render_mipmap). */
+  if ((level < 0) || (level > GL_ES2_IMPL_MAX_TEXTURE_LEVEL)) {
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;

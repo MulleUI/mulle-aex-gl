@@ -38,7 +38,7 @@ static const struct gl_es2_cap_string_row gl_es2_cap_string_rows_[] = {
   { GL_ES2_RENDERER,                 "Aex" },
   { GL_ES2_VERSION,                  "OpenGL ES 2.0.0 Aex 0.01" },
   { GL_ES2_SHADING_LANGUAGE_VERSION, "OpenGL ES GLSL ES 1.00 (Aex 0.01)" },
-  { GL_ES2_EXTENSIONS,               "GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_rgb8_rgba8 GL_OES_standard_derivatives" },
+  { GL_ES2_EXTENSIONS,               "GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_fbo_render_mipmap GL_OES_rgb8_rgba8 GL_OES_standard_derivatives" },
   { 0, NULL }
 };
 
@@ -49,6 +49,9 @@ static const struct gl_es2_cap_string_row gl_es2_cap_string_rows_[] = {
  *   GL_OES_depth24              GL_DEPTH_COMPONENT24 renderbuffers
  *   GL_OES_depth32              GL_DEPTH_COMPONENT32 renderbuffers
  *   GL_OES_element_index_uint   GL_UNSIGNED_INT element indices
+ *   GL_OES_fbo_render_mipmap    glFramebufferTexture2D() accepts a non-zero
+ *                               level, and drawing, clearing and copying
+ *                               address the attached level
  *   GL_OES_rgb8_rgba8           GL_RGB8 / GL_RGBA8 renderbuffers, and the
  *                               matching unsized GL_RGB / GL_RGBA textures as
  *                               render targets
@@ -64,7 +67,7 @@ static const struct gl_es2_cap_string_row gl_es2_cap_string_rows_[] = {
  * This string is the single source of truth; gl_es2_caps_has_extension() scans
  * it. Keep the two in step, which the capability test checks. */
 static const char gl_es2_cap_extensions_[] =
-  "GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_rgb8_rgba8 GL_OES_standard_derivatives";
+  "GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_fbo_render_mipmap GL_OES_rgb8_rgba8 GL_OES_standard_derivatives";
 
 /* The fixed numeric capabilities. Anything that depends on context state (the
  * viewport, bindings, depth and stencil state) is not here; it stays in the
