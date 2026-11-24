@@ -20,27 +20,29 @@
 
 #include "gl_es2_format.h"
 
-/* Texture storage formats.
+/* Texture storage formats. These are exactly the internalformats OpenGL ES 2.0
+ * makes legal for a texture: the five unsized ones. The sized GL_RGB8 and
+ * GL_RGBA8 are renderbuffer formats (GL_OES_rgb8_rgba8, see the renderbuffer
+ * table below) and are only legal as texture internalformats with
+ * GL_OES_required_internalformat, which is not advertised -- so they are not
+ * here and glTexImage2D rejects them.
  *
- * RGB and RGB8 are stored as RGBA. That is what the upload path already did
- * before this table existed; the copy path disagreed and stored RGB as RGB.
- * Keeping the wider storage for both means a texture that is uploaded once and
- * copied once has the same layout, and the blitter never has to convert between
- * two RGB-ish layouts for the same texture. AEX_SHOW_ORIGINAL_BUG restores the
- * narrow 3-byte storage for comparison. */
+ * RGB is stored as RGBA. That is what the upload path already did before this
+ * table existed; the copy path disagreed and stored RGB as RGB. Keeping the
+ * wider storage for both means a texture that is uploaded once and copied once
+ * has the same layout, and the blitter never has to convert between two RGB-ish
+ * layouts for the same texture. AEX_SHOW_ORIGINAL_BUG restores the narrow
+ * 3-byte storage for comparison. */
 static const struct gl_es2_format_row gl_es2_texture_format_rows_[] = {
   { GL_ES2_ALPHA,          s2d_alpha,          blit_format_alpha,          1 },
   { GL_ES2_LUMINANCE,      s2d_luminance,      blit_format_luminance,      1 },
   { GL_ES2_LUMINANCE_ALPHA, s2d_luminance_alpha, blit_format_luminance_alpha, 2 },
 #if defined( AEX_SHOW_ORIGINAL_BUG)
   { GL_ES2_RGB,            s2d_rgb,            blit_format_rgb,            3 },
-  { GL_ES2_RGB8,           s2d_rgb,            blit_format_rgb,            3 },
 #else
   { GL_ES2_RGB,            s2d_rgba,           blit_format_rgba,           4 },
-  { GL_ES2_RGB8,           s2d_rgba,           blit_format_rgba,           4 },
 #endif
   { GL_ES2_RGBA,           s2d_rgba,           blit_format_rgba,           4 },
-  { GL_ES2_RGBA8,          s2d_rgba,           blit_format_rgba,           4 },
   { 0, 0, 0, 0 }
 };
 
@@ -64,18 +66,23 @@ static const struct gl_es2_transfer_row gl_es2_transfer_format_rows_[] = {
 
 /* Renderbuffer formats. Several internalformats share one storage format; the
  * RGBA-ish ones all land on RGBA32 because the software renderbuffer only has
- * an RGBA32 color layout.
+ * an RGBA32 color layout. GL_RGB8 and GL_RGBA8 are listed because
+ * GL_OES_rgb8_rgba8 is advertised (see gl_es2_caps.c); both take the RGBA32
+ * layout, so an RGB8 renderbuffer stores an alpha channel the format does not
+ * define -- it is undefined what a read of it returns.
  *
  * GL_DEPTH24_STENCIL8 maps to the depth-only buffer: the depth half is stored,
  * the stencil half is absent. Combining them would need a new storage format
  * (8 bytes per pixel) plus matching reads and writes in the blitter and the
- * rasterizer, which is a separate feature. Until then the framebuffer
- * completeness check in gl_es2_context.c refuses to attach a depth-stencil
- * renderbuffer to the stencil point (it only accepts GL_STENCIL_INDEX8 there),
- * so an application gets GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT instead of a
- * silently stencil-less framebuffer. The row stays so texture-format lookups
- * still succeed; see ACTION-LIST.md C9. */
+ * rasterizer, which is a separate feature. The row stays so that
+ * glRenderbufferStorage() accepts the name and glGetRenderbufferParameteriv()
+ * reports it back, but such a renderbuffer is never renderable: the
+ * completeness check in gl_es2_context.c refuses it at every attachment point
+ * (GL_OES_packed_depth_stencil is not advertised), so an application gets
+ * GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT instead of a silently stencil-less
+ * framebuffer. See ACTION-LIST.md C9. */
 static const struct gl_es2_renderbuffer_format_row gl_es2_renderbuffer_format_rows_[] = {
+  { GL_ES2_RGB8,            gl_es2_renderbuffer_format_rgba32 },
   { GL_ES2_RGBA8,           gl_es2_renderbuffer_format_rgba32 },
   { GL_ES2_RGBA4,           gl_es2_renderbuffer_format_rgba32 },
   { GL_ES2_RGB565,          gl_es2_renderbuffer_format_rgba32 },

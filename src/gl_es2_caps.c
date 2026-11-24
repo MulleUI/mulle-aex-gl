@@ -38,7 +38,7 @@ static const struct gl_es2_cap_string_row gl_es2_cap_string_rows_[] = {
   { GL_ES2_RENDERER,                 "Aex" },
   { GL_ES2_VERSION,                  "OpenGL ES 2.0.0 Aex 0.01" },
   { GL_ES2_SHADING_LANGUAGE_VERSION, "OpenGL ES GLSL ES 1.00 (Aex 0.01)" },
-  { GL_ES2_EXTENSIONS,               "GL_OES_depth32 GL_OES_element_index_uint GL_OES_standard_derivatives" },
+  { GL_ES2_EXTENSIONS,               "GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_rgb8_rgba8 GL_OES_standard_derivatives" },
   { 0, NULL }
 };
 
@@ -46,20 +46,25 @@ static const struct gl_es2_cap_string_row gl_es2_cap_string_rows_[] = {
  * glGetString(GL_EXTENSIONS) returns. Only extensions that are implemented end
  * to end are listed:
  *
+ *   GL_OES_depth24              GL_DEPTH_COMPONENT24 renderbuffers
  *   GL_OES_depth32              GL_DEPTH_COMPONENT32 renderbuffers
  *   GL_OES_element_index_uint   GL_UNSIGNED_INT element indices
+ *   GL_OES_rgb8_rgba8           GL_RGB8 / GL_RGBA8 renderbuffers, and the
+ *                               matching unsized GL_RGB / GL_RGBA textures as
+ *                               render targets
  *   GL_OES_standard_derivatives dFdx / dFdy / fwidth in fragment shaders
  *
- * Near misses, deliberately not listed: GL_OES_rgb8_rgba8 needs both RGB8 and
- * RGBA8 renderbuffers and only RGBA8 is stored; GL_OES_depth_texture is not
- * implemented (see the note at glTexImage2D); GL_OES_packed_depth_stencil and
- * GL_OES_texture_float / half_float are absent; GL_OES_texture_npot is not
- * needed because NPOT textures are core (with the ES 2.0 restrictions).
+ * Near misses, deliberately not listed: GL_OES_depth_texture is not implemented
+ * (see the note at glTexImage2D); GL_OES_packed_depth_stencil is absent because
+ * a renderbuffer has a single plane, so GL_DEPTH24_STENCIL8 can only hold its
+ * depth half (see the note in gl_es2_format.c); GL_OES_texture_float /
+ * half_float are absent; GL_OES_texture_npot is not needed because NPOT
+ * textures are core (with the ES 2.0 restrictions).
  *
  * This string is the single source of truth; gl_es2_caps_has_extension() scans
  * it. Keep the two in step, which the capability test checks. */
 static const char gl_es2_cap_extensions_[] =
-  "GL_OES_depth32 GL_OES_element_index_uint GL_OES_standard_derivatives";
+  "GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_rgb8_rgba8 GL_OES_standard_derivatives";
 
 /* The fixed numeric capabilities. Anything that depends on context state (the
  * viewport, bindings, depth and stencil state) is not here; it stays in the

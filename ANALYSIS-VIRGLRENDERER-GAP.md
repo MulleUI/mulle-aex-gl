@@ -254,7 +254,7 @@ chase · **LEAD** = we have it and they do not.
 | Cross-context sharing | yes | no | GAP (matters for multi-scene MulleUI) |
 | Public context create/bind | yes | private headers only | GAP (small) |
 | Fences / async completion | sync-file fences, ctx0 callback, per-context fences, poll fd, mergeable flag | `glFinish`/`glFlush` reach `sync_`; Vulkan submits with a `VkFence` and waits at reuse points | **GAP narrowed** — no sync-file/poll-fd/mergeable fencing, but the dead hook and per-flush serialization are fixed (C1) |
-| Capability negotiation | capsets + `virgl_caps_v1/v2` (32+32 boolean bits) + limits + per-context `SET_TWEAKS` | one fixed descriptor in `src/gl_es2_caps.{c,h}`: vendor `"Kinglet B.V."`, renderer `"Aex"`, version `"OpenGL ES 2.0.0 Aex 0.01"`, extensions `"GL_OES_depth32 GL_OES_element_index_uint GL_OES_standard_derivatives"`, and every fixed numeric limit; `GetString`/`GetIntegerv`/`GetFloatv`/`GetBooleanv` answer from it and a host can read it directly | **GAP narrowed** — queryable and self-consistent, but still a fixed set with no per-context `SET_TWEAKS` and no capset/blob negotiation (by design, C2) |
+| Capability negotiation | capsets + `virgl_caps_v1/v2` (32+32 boolean bits) + limits + per-context `SET_TWEAKS` | one fixed descriptor in `src/gl_es2_caps.{c,h}`: vendor `"Kinglet B.V."`, renderer `"Aex"`, version `"OpenGL ES 2.0.0 Aex 0.01"`, extensions `"GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_rgb8_rgba8 GL_OES_standard_derivatives"`, and every fixed numeric limit; `GetString`/`GetIntegerv`/`GetFloatv`/`GetBooleanv` answer from it and a host can read it directly | **GAP narrowed** — queryable and self-consistent, but still a fixed set with no per-context `SET_TWEAKS` and no capset/blob negotiation (by design, C2) |
 | Command stream / replay | ~60 CCMDs, decode bitfields, TGSI text | one `struct aex_draw_params` per draw | SCOPE for a wire protocol; GAP for *recording* (no capture/replay/determinism tooling) |
 | Out-of-process | proxy + render server | none | SCOPE |
 | EGL / display / surface | EGL/GBM/GLX winsys | none in tree | SCOPE (headless is the point) — but it is the blockers for deqp/piglit/apitrace, see §7 |
@@ -503,7 +503,7 @@ The claims that matter most, and the command that checked each one.
 | Vulkan no longer serializes per flush | `aex_vulkan_backend.c` `vk_frame_submit` submits with `frame_fence_` and returns; `vk_wait_frame` waits at reuse; the one-shot `vk_end_submit` path still waits by design |
 | MSAA unsupported | `gl_es2_impl.c:3744,3967,4283` — `SAMPLE_BUFFERS`/`SAMPLES` return false/0, "not supported as of yet" |
 | compressed textures rejected | `gl_es2_impl.c:1738-1752`, `GL_INVALID_ENUM`, "Don't support compressed textures" |
-| extension string is `"GL_OES_depth32"` only | `gl_es2_impl.c` `GetString` (~`:4754`) |
+| extension string is `src/gl_es2_caps.c` `gl_es2_cap_extensions_` only | moved out of `gl_es2_impl.c` `GetString` by C2; the descriptor is now the single source of truth |
 | vertex + fragment stages only | `src/sl_shader.h:39-42` |
 | points implemented (upstream said missing) | `primitive_assembly_expand_point_rows` at `primitive_assembly.c:1274`, used at `:1516` |
 | all 7 primitive modes | `primitive_assembly.h:58-64` |

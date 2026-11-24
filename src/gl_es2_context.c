@@ -292,8 +292,14 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
   }
   if (fb->depth_attachment_.kind_ == gl_es2_faot_renderbuffer) {
     struct gl_es2_renderbuffer *rb = fb->depth_attachment_.v_.rb_;
-    format_ok = format_ok && ((rb->format_ == gl_es2_renderbuffer_format_depth16) ||
-                              (rb->format_ == gl_es2_renderbuffer_format_depth32));
+    /* GL_DEPTH24_STENCIL8 is only stored as a depth-only buffer (see the note
+     * in gl_es2_format.c) and GL_OES_packed_depth_stencil is not advertised, so
+     * a renderbuffer created with it is not a usable depth attachment either:
+     * reporting the framebuffer complete would hand the application a
+     * framebuffer whose stencil half silently does nothing. */
+    format_ok = format_ok && (rb->internal_format_ != GL_ES2_DEPTH24_STENCIL8) &&
+                ((rb->format_ == gl_es2_renderbuffer_format_depth16) ||
+                 (rb->format_ == gl_es2_renderbuffer_format_depth32));
   }
   else if (fb->depth_attachment_.kind_ == gl_es2_faot_texture) {
     /* currently no textures supported with depth-buffer characteristics */
@@ -301,6 +307,8 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
   }
   if (fb->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer) {
     struct gl_es2_renderbuffer *rb = fb->stencil_attachment_.v_.rb_;
+    /* GL_DEPTH24_STENCIL8 stores as depth32, so it is not a stencil16 buffer
+     * here either -- the only renderable stencil format is GL_STENCIL_INDEX8. */
     format_ok = format_ok && (rb->format_ == gl_es2_renderbuffer_format_stencil16);
   }
   else if (fb->stencil_attachment_.kind_ == gl_es2_faot_texture) {

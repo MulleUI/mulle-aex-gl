@@ -399,9 +399,14 @@ static void   check_extensions( void)
       fprintf( stderr, "GL_OES_depth_texture is not implemented\n");
       ++g_failures;
    }
-   if( gl_es2_caps_has_extension( "GL_OES_rgb8_rgba8"))
+   if( ! gl_es2_caps_has_extension( "GL_OES_depth24"))
    {
-      fprintf( stderr, "GL_OES_rgb8_rgba8 is only partially implemented\n");
+      fprintf( stderr, "GL_OES_depth24 is implemented and must be present\n");
+      ++g_failures;
+   }
+   if( ! gl_es2_caps_has_extension( "GL_OES_rgb8_rgba8"))
+   {
+      fprintf( stderr, "GL_OES_rgb8_rgba8 is implemented and must be present\n");
       ++g_failures;
    }
    if( gl_es2_caps_has_extension( "GL_OES_texture_float"))
