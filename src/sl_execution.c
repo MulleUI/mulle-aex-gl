@@ -3779,8 +3779,14 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
           case slsk_do: {
             /* Execute the body, then return onto the alt_chain_ to evaluate the condition */
             eps[epi].loop_continue_chain_ptr_ = CHAIN_REF(eps[epi].alt_chain_);
-            r = sl_exec_push_stmt(exec, eps[epi].v_.stmt_->true_branch_, eps[epi].enter_chain_, CHAIN_REF(eps[epi].alt_chain_));
-            if (r) return r;
+            if (eps[epi].v_.stmt_->true_branch_) {
+              r = sl_exec_push_stmt(exec, eps[epi].v_.stmt_->true_branch_, eps[epi].enter_chain_, CHAIN_REF(eps[epi].alt_chain_));
+              if (r) return r;
+            }
+            else {
+              /* Empty body ("do {} while (..)"): go straight to evaluating the condition. */
+              eps[epi].alt_chain_ = sl_exec_join_chains(exec, eps[epi].alt_chain_, eps[epi].enter_chain_);
+            }
             eps[epi].enter_chain_ = SL_EXEC_NO_CHAIN;
             break;
           }
@@ -3901,7 +3907,13 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                                          &true_chain, &false_chain);
             eps[epi].revisit_chain_ = SL_EXEC_NO_CHAIN;
             if (true_chain != SL_EXEC_NO_CHAIN) {
-              r = sl_exec_push_stmt(exec, eps[epi].v_.stmt_->true_branch_, true_chain, CHAIN_REF(eps[epi].post_chain_));
+              if (eps[epi].v_.stmt_->true_branch_) {
+                r = sl_exec_push_stmt(exec, eps[epi].v_.stmt_->true_branch_, true_chain, CHAIN_REF(eps[epi].post_chain_));
+              }
+              else {
+                /* Empty then-branch ("if (..) {}"): continue on the post chain. */
+                eps[epi].post_chain_ = sl_exec_join_chains(exec, true_chain, eps[epi].post_chain_);
+              }
             }
             if (false_chain != SL_EXEC_NO_CHAIN) {
               if (eps[epi].v_.stmt_->false_branch_) {
@@ -3927,7 +3939,16 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
               /* Come back onto the enter_chain after executing the body (true_branch) so we can re-evaluate
                * the condition expression. */
               eps[epi].loop_continue_chain_ptr_ = CHAIN_REF(eps[epi].enter_chain_);
-              sl_exec_push_stmt(exec, eps[epi].v_.stmt_->true_branch_, true_chain, CHAIN_REF(eps[epi].enter_chain_));
+              if (eps[epi].v_.stmt_->true_branch_) {
+                r = sl_exec_push_stmt(exec, eps[epi].v_.stmt_->true_branch_, true_chain, CHAIN_REF(eps[epi].enter_chain_));
+                if (r) return r;
+              }
+              else {
+                /* Empty body ("while (..) {}" parses to a NULL true_branch_): re-evaluate the condition
+                 * straight away. Pushing the NULL body would create an execution point with no statement
+                 * and crash the interpreter. */
+                eps[epi].enter_chain_ = sl_exec_join_chains(exec, eps[epi].enter_chain_, true_chain);
+              }
             }
             /* Any false evaluations of the while condition go straight into the post_chain_ for moving to
              * the statement after the current (while) statement */
