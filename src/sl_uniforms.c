@@ -914,8 +914,15 @@ int sl_uniform_load_ra_for_execution(struct sl_execution *exec, void *base_mem, 
       if (aligned_field_offset < field_offset) return SL_ERR_OVERFLOW;
       aligned_field_offset = aligned_field_offset & ~(field_alignment - 1);
 
-      size_t field_offset_from_base = field_offset + offset;
-      if (field_offset_from_base < field_offset) {
+      /* The field sits at the alignment-padded offset, matching the slab
+       * layout that sl_uniform_get_reg_alloc_slab_size() and
+       * sl_uniform_get_ra_location_info() both use (the glUniform* store path
+       * goes through the latter). Using the raw running field_offset here put a
+       * field after a padding gap in the wrong slot: uniform S s { float a; T
+       * b; int c; }, where the nested T aligns to 8 past the float, loaded its
+       * members from 4 bytes too early. */
+      size_t field_offset_from_base = aligned_field_offset + offset;
+      if (field_offset_from_base < aligned_field_offset) {
         return SL_ERR_OVERFLOW;
       }
       size_t num_bytes_consumed_for_field;
@@ -1000,27 +1007,33 @@ int sl_uniform_load_ra_for_execution(struct sl_execution *exec, void *base_mem, 
         *pnum_slab_bytes_consumed = offset - original_offset + num_components * sizeof(int64_t);
         break;
       case slrak_sampler2D: {
-        /* Align offset to void* */
-        offset = (offset + sizeof(void*) - 1) & ~(sizeof(void*) - 1);
+        /* A sampler occupies a 32-bit loading-table index, and the slab layout
+         * in sl_uniform_get_reg_alloc_slab_size() lays it out as a uint32_t
+         * with alignof(uint32_t). Aligning to void* here read the index 4 bytes
+         * too far up whenever the sampler was not already 8-aligned in the slab
+         * -- uniform S s { float a; T b; int c; } with T { sampler2D a; vec2 b; }
+         * puts its sampler at offset 4 -- and the matching over-long
+         * *pnum_slab_bytes_consumed stepped the next array element out of step. */
+        offset = (offset + sizeof(uint32_t) - 1) & ~(sizeof(uint32_t) - 1);
         uint32_t loading_offset = *(uint32_t *)(((char *)base_mem) + offset);
         void *sampler_2d_ptr = NULL;
         if (loading_offset < loading_table_size) {
           sampler_2d_ptr = sampler_2D_uniform_loading_table[loading_offset];
         }
         sl_uniform_load_voidp(exec->max_num_rows_, exec->sampler_2D_regs_[ra->v_.regs_[0] + reg_offset ], sampler_2d_ptr);
-        *pnum_slab_bytes_consumed = offset - original_offset + sizeof(void *);
+        *pnum_slab_bytes_consumed = offset - original_offset + sizeof(uint32_t);
         break;
       }
       case slrak_samplerCube: {
-        /* Align offset to void* */
-        offset = (offset + sizeof(void *) - 1) & ~(sizeof(void *) - 1);
+        /* See slrak_sampler2D above. */
+        offset = (offset + sizeof(uint32_t) - 1) & ~(sizeof(uint32_t) - 1);
         uint32_t loading_offset = *(uint32_t *)(((char *)base_mem) + offset);
         void *sampler_cube_ptr = NULL;
         if (loading_offset < loading_table_size) {
           sampler_cube_ptr = sampler_Cube_uniform_loading_table[loading_offset];
         }
         sl_uniform_load_voidp(exec->max_num_rows_, exec->sampler_cube_regs_[ra->v_.regs_[0] + reg_offset ], sampler_cube_ptr);
-        *pnum_slab_bytes_consumed = offset - original_offset + sizeof(void *);
+        *pnum_slab_bytes_consumed = offset - original_offset + sizeof(uint32_t);
         break;
       }
       default:
