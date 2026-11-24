@@ -2726,8 +2726,11 @@ static int   parse_function( struct glsl_es1_stack *p,
    struct sl_function   *f;
    struct sl_function   *f_keep;
    struct sl_stmt       *body;
+   struct sym_table     *enclosing_scope;
    int                   is_definition;
    int                   r;
+
+   enclosing_scope = p->cc_->current_scope_;
 
    f = sl_frame_alloc_function( name_tk->text_, &name_tk->situs_, return_type);
    if( ! f)
@@ -2790,8 +2793,12 @@ static int   parse_function( struct glsl_es1_stack *p,
       return( 0);
    }
 
-   /* Function definition: the body scope is the parameter scope created by
-    * glsl_es1_process_function_prototype(is_definition = 1). */
+   /* Function definition. glsl_es1_process_function_prototype(is_definition =
+    * 1) put the parameters in a scope of its own (f->parameter_scope_) and made
+    * the body's scope, in which the statements below are parsed, a child of it.
+    * So a declaration at the top of the body can hide a parameter of the same
+    * name (scoping.valid.local_variable_hides_function_parameter) without the
+    * body gaining a compound statement of its own. */
    {
       struct sl_type *saved_return_type = p->current_return_type_;
       if( f_keep)
@@ -2801,8 +2808,7 @@ static int   parse_function( struct glsl_es1_stack *p,
    }
    if( r)
    {
-      if( f_keep && f_keep->body_ && f_keep->body_->scope_)
-         p->cc_->current_scope_ = f_keep->body_->scope_->parent_;
+      p->cc_->current_scope_ = enclosing_scope;
       p->cc_->current_frame_ = &p->cc_->cu_->global_frame_;
       return( r);
    }
@@ -2821,7 +2827,7 @@ static int   parse_function( struct glsl_es1_stack *p,
                        f_keep->name_);
    }
    if( f_keep && f_keep->body_ && f_keep->body_->scope_)
-      p->cc_->current_scope_ = f_keep->body_->scope_->parent_;
+      p->cc_->current_scope_ = enclosing_scope;
    p->cc_->current_frame_ = &p->cc_->cu_->global_frame_;
    return( 0);
 

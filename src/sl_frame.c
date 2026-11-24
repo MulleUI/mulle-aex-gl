@@ -184,6 +184,7 @@ struct sl_function *sl_frame_alloc_function(const char *name, const struct situs
   sl_frame_init(&f->frame_);
   f->frame_.function_ = f;
   f->frame_.ract_.local_frame_ = 1;
+  f->parameter_scope_ = NULL;
   f->body_ = NULL;
   f->builtin_runtime_fn_ = NULL;
   f->builtin_eval_fn_ = NULL;
@@ -210,6 +211,10 @@ void sl_frame_free_function(struct sl_function *f) {
   }
   aex_situs_cleanup(&f->location_);
   if (f->name_) free(f->name_);
+  if (f->parameter_scope_) {
+    aex_st_cleanup(f->parameter_scope_);
+    free(f->parameter_scope_);
+  }
   sl_stmt_free_list(f->body_);
   while (f->callers_) {
     /* Detach caller */

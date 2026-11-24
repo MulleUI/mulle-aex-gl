@@ -1039,7 +1039,23 @@ static int glsl_es1_start_function_definition(struct glsl_es1_compiler *cc, stru
     return _GLSL_ES1_NO_MEMORY;
   }
   aex_st_init(st, cc->current_scope_);
-  body->scope_ = st;
+  /* The parameters get a scope of their own, and the body is a compound
+   * statement in a scope nested inside it. If both shared one scope, a
+   * declaration at the top of the body with the name of a parameter would be a
+   * redeclaration; nesting makes it a legal hiding of the parameter
+   * (OpenGL ES 2.0 6.1, scoping.valid.local_variable_hides_function_parameter).
+   * The parameter scope belongs to the function, the body scope to body_. */
+  struct sym_table *bst = (struct sym_table *)malloc(sizeof(struct sym_table));
+  if (!bst) {
+    dx_no_memory(cc->dx_);
+    aex_st_cleanup(st);
+    free(st);
+    sl_stmt_free_list(body);
+    return _GLSL_ES1_NO_MEMORY;
+  }
+  aex_st_init(bst, st);
+  f->parameter_scope_ = st;
+  body->scope_ = bst;
   f->body_ = sl_stmt_append(f->body_, body);
   size_t n;
   for (n = 0; n < f->num_parameters_; ++n) {

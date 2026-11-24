@@ -164,6 +164,14 @@ struct sl_function {
    * is found. */
   struct sym *symbol_;
 
+  /* The scope holding the parameters of a function definition, and the parent
+   * of the scope of body_. Parameters live in a scope that encloses the
+   * function body, so a declaration at the top of the body may hide a
+   * parameter of the same name (OpenGL ES 2.0 6.1). Only a definition that has
+   * been given a body has one, otherwise this is NULL. The function owns it;
+   * sl_frame_free_function() frees it. */
+  struct sym_table *parameter_scope_;
+
   /* The frame of the function, this is the frame that contains the function's
    * parameters and local variables. */
   struct sl_frame frame_;
@@ -171,8 +179,8 @@ struct sl_function {
   /* The statements making up the body of this function, if the function has been
    * defined. If the function has only been declared, this will be NULL. If the
    * function has been defined but has an empty body, this will point to the 
-   * slsk_compound statement for the function definition (whose scope includes
-   * the declarations for the parameters); but the contents of that compound
+   * slsk_compound statement for the function definition (whose scope is the
+   * body scope, a child of parameter_scope_); but the contents of that compound
    * statement will be empty. */
   struct sl_stmt *body_;
 
