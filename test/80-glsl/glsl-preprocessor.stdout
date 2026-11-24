@@ -21,4 +21,6 @@ unterminated-if: OK
 variadic-macro: OK
 stringize: OK
 token-paste: OK
-23/23 preprocessor tests passed, 0 gaps
+file-macro: OK
+line-directive-file: OK
+25/25 preprocessor tests passed, 0 gaps

@@ -345,6 +345,41 @@ static struct pp_case   pp_cases[] =
       "   float xy = 1.0;\n"
       "   gl_Position = vec4( CAT( x, y));\n"
       "}\n"
+   },
+   {
+      /* GLSL ES 1.00 section 3.4 gives __FILE__ an integer value, the number of
+       * the current source string, so float( __FILE__) is a shader that has to
+       * compile and evaluate to 0 for a source that never saw a "#line ...
+       * source-string-number". mulle-cpp-engine used to expand __FILE__ to the
+       * quoted source name here, C-style, which made this a syntax error; it now
+       * supplies the source-string-number in this dialect. */
+      "file-macro",
+      GL_ES2_FRAGMENT_SHADER,
+      1,
+      0,
+      0,
+      { NULL },
+      "precision mediump float;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_FragColor = vec4( float( __FILE__), float( __LINE__), 0.0, 1.0);\n"
+      "}\n"
+   },
+   {
+      /* "#line line source-string-number" (section 3.4): the second operand is
+       * an integer and becomes what __FILE__ expands to. */
+      "line-directive-file",
+      GL_ES2_FRAGMENT_SHADER,
+      1,
+      0,
+      0,
+      { NULL },
+      "precision mediump float;\n"
+      "void main(void)\n"
+      "{\n"
+      "#line 1 10\n"
+      "   gl_FragColor = vec4( float( __LINE__), float( __FILE__), 0.0, 1.0);\n"
+      "}\n"
    }
 };
 

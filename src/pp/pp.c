@@ -417,6 +417,12 @@ static struct pptk *pp_convert_token(struct preprocessor *pp,
       break;
 
     case mulle_cpp_token_string:
+      /* GLSL ES 1.00 has no string literals, so lexing one and handing it to
+       * the parser is how a shader that spells one out gets rejected. The
+       * __FILE__ expansion never reaches this case: in the GLSL dialect
+       * mulle-cpp-engine expands __FILE__ (and the second operand of #line) to
+       * the decimal source-string-number the spec asks for, not to a quoted
+       * name, so it arrives here as a number token already. */
       tok = PPTK_STRING_LIT;
       break;
 

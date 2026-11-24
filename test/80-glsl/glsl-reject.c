@@ -595,6 +595,22 @@ static struct reject_case   reject_cases[] =
       "{\n"
       "   gl_Position = vec4( 0.0);\n"
       "}\n"
+   },
+   {
+      /* GLSL ES 1.00 has no string literals. mulle-cpp-engine expands __FILE__
+       * to the decimal source-string-number in this dialect, so a string token
+       * in its output can only be one the shader spelled out; the adapter passes
+       * it on as a string literal and the parser must reject it. */
+      "string-literal",
+      GL_ES2_FRAGMENT_SHADER,
+      0,
+      0,
+      { "syntax", "unexpected", NULL },
+      "precision mediump float;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_FragColor = vec4( \"not a number\");\n"
+      "}\n"
    }
 };
 
