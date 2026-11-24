@@ -365,6 +365,22 @@ int sl_expr_temp_init(struct sl_expr_temp *slet, struct sl_type *t) {
                                    0.f, 0.f, 0.f, 0.f,       
                                    0.f, 0.f, 0.f, 0.f);
       break;
+    case sltk_sampler2D:
+    case sltk_samplerCube:
+      /* A sampler's bound texture unit lives in its register (set by
+       * glUniform1i), never in the variable's value, so the temp holds
+       * nothing. sletk_void is the no-value state, and it reads back as
+       * slrak_void in sl_exec_init_literal() (the expr-temp kinds line up with
+       * the register-alloc kinds; see sl_expr_temp_kind and sl_reg_alloc_kind).
+       * Not writing kind_ at all left it as malloc garbage: a struct or array
+       * member of sampler type then switched on that garbage in
+       * sl_expr_temp_cleanup() and freed an arbitrary pointer --
+       * dEQP-GLES2.functional.uniform_api.info_query.nested_structs_arrays
+       * aborted with "double free or corruption" -- and
+       * sl_exec_initialize_globals() switched on the same garbage when it
+       * initialized a global sampler uniform. */
+      slet->kind_ = sletk_void;
+      break;
   }
   return 0;
 }
