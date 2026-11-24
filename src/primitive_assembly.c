@@ -81,6 +81,26 @@ static uint8_t aex_float_to_unorm8( float c) {
 #endif
 }
 
+/* The stencil plane is 8 or 16 bits wide; stencil_step is its element size in
+ * bytes. Loading and storing through the matching pointer type keeps the
+ * stencil function, the clear path and the stencil operations identical for
+ * both widths - only the saturation and wrap limits differ (see the ops). */
+static uint32_t pa_stencil_load( const void *stencil_ptr, size_t stencil_step) {
+  if( stencil_step == 1) {
+    return( (uint32_t) *((const uint8_t *) stencil_ptr));
+  }
+  return( (uint32_t) *((const uint16_t *) stencil_ptr));
+}
+
+static void pa_stencil_store( void *stencil_ptr, size_t stencil_step, uint32_t value) {
+  if( stencil_step == 1) {
+    *((uint8_t *) stencil_ptr) = (uint8_t) value;
+  }
+  else {
+    *((uint16_t *) stencil_ptr) = (uint16_t) value;
+  }
+}
+
 #ifndef CLIPPING_STAGE_H_INCLUDED
 #define CLIPPING_STAGE_H_INCLUDED
 #include "clipping_stage.h"
@@ -2630,6 +2650,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
   uint32_t stencil_func_mask;
   primitive_assembly_stencil_op_t sfail_op, zfail_op, zpass_op;
   uint32_t stencil_mask;
+  uint32_t stencil_maxval;
 
   if (orientation == RASTERIZER_CLOCKWISE) {
     stencil_mask = stencil_cw_mask;
@@ -2649,6 +2670,27 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
     zfail_op = stencil_ccw_zfail;
     zpass_op = stencil_ccw_zpass;
   }
+  /* glStencilFunc clamps its reference value to the width of the stencil
+   * plane, it does not reduce it modulo that width (OpenGL ES 2.0 v2.0.25
+   * 4.1.5; the Khronos glStencilFunc reference page also spells out the
+   * clamp). deqp's fragment_ops.stencil probes the out-of-range values
+   * 1 << bits and -1: clamped, those are the top and the bottom of the range,
+   * so a REPLACE stores 255 (not 0) on an 8 bit plane and an EQUAL of -1
+   * matches a stored 0. stencil_step is the plane's element size in bytes, 1
+   * on an 8 bit plane and 2 on a 16 bit one; 0 means there is no plane, in
+   * which case the reference value is left alone. */
+  if (stencil_step) {
+    /* The reference value is an int, so a negative value asks for the bottom
+     * of the range; it must not be read as its two's complement. */
+    int32_t ref = (int32_t) stencil_func_ref;
+
+    stencil_maxval = (stencil_step == 1) ? 0xFFu : 0xFFFFu;
+    if (ref < 0)
+      ref = 0;
+    else if (ref > (int32_t) stencil_maxval)
+      ref = (int32_t) stencil_maxval;
+    stencil_func_ref = (uint32_t) ref;
+  }
   stencil_func_ref_masked = stencil_func_ref & stencil_func_mask;
 
   /* The stencil comparison is ( ref & mask ) OP ( stencil & mask ), with the
@@ -2664,7 +2706,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
     switch (stencil_func) {
       case PASF_EQUAL:
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
-          uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+          uint32_t stencil_value = pa_stencil_load(((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row], stencil_step);
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
           uint8_t r = mask & (uint8_t)-(int8_t)((stencil_value & stencil_func_mask) == stencil_func_ref_masked);
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
@@ -2672,7 +2714,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         break;
       case PASF_NOTEQUAL:
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
-          uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+          uint32_t stencil_value = pa_stencil_load(((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row], stencil_step);
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
           uint8_t r = mask & (uint8_t)-(int8_t)((stencil_value & stencil_func_mask) != stencil_func_ref_masked);
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
@@ -2680,7 +2722,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         break;
       case PASF_LESS:
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
-          uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+          uint32_t stencil_value = pa_stencil_load(((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row], stencil_step);
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
           uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked < (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
@@ -2688,7 +2730,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         break;
       case PASF_GREATER:
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
-          uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+          uint32_t stencil_value = pa_stencil_load(((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row], stencil_step);
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
           uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked > (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
@@ -2696,7 +2738,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         break;
       case PASF_LEQUAL:
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
-          uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+          uint32_t stencil_value = pa_stencil_load(((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row], stencil_step);
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
           uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked <= (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
@@ -2704,7 +2746,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
         break;
       case PASF_GEQUAL:
         for (frag_row = 0; frag_row < fragbuf->num_rows_; ++frag_row) {
-          uint16_t stencil_value = *((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+          uint32_t stencil_value = pa_stencil_load(((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row], stencil_step);
           uint8_t mask = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
           uint8_t r = mask & (uint8_t)-(int8_t)(stencil_func_ref_masked >= (stencil_value & stencil_func_mask));
           ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row] = r;
@@ -3352,6 +3394,9 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
    * the blend function will not render pixels that were stencilled out. */
 
   if (enable_stencil_test && stencil_mask) {
+    /* The stencil plane is 8 or 16 bits wide; maxval is the largest value it
+     * can hold. Every operation below masks its result to the plane width. */
+    uint32_t maxval = (stencil_step == 1) ? 0xFFu : 0xFFFFu;
     /* FB_IDX_TEMPL_BYTE_0 holds the result of the stencil function, 0xFF for a
      * pass, 0x00 for a failure. FB_IDX_TEMPL_BYTE_1 holds the result of the
      * depth test (which already incorporates the stencil function result.)
@@ -3378,19 +3423,19 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
       uint8_t depth_pass8 = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_1])[frag_row];
       uint8_t stencil_pass8;
       primitive_assembly_stencil_op_t op;
-      uint16_t mask;
-      uint16_t new_stencil_value;
-      uint16_t old_stencil_value;
-      uint16_t *restrict stencil_ptr;
+      uint32_t mask;
+      uint32_t new_stencil_value;
+      uint32_t old_stencil_value;
+      void *restrict stencil_ptr;
 
       /* FB_IDX_MASK is the rasterizer's pixel mask; 0x00 marks fragments that
        * are only present for mipmapping/dFdx/dFdy purposes. Those must not
        * touch the stencil buffer. */
-      mask = (uint16_t)(int16_t)(int8_t)((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
-      mask &= (uint16_t)stencil_mask;
+      mask = (uint32_t)(uint16_t)(int16_t)(int8_t)((uint8_t *restrict)fragbuf->column_data_[FB_IDX_MASK])[frag_row];
+      mask &= stencil_mask & maxval;
 
-      stencil_ptr = ((uint16_t *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
-      old_stencil_value = *stencil_ptr;
+      stencil_ptr = ((void *restrict *restrict)fragbuf->column_data_[FB_IDX_STENCIL_PTR])[frag_row];
+      old_stencil_value = pa_stencil_load(stencil_ptr, stencil_step);
       stencil_pass8 = ((uint8_t *restrict)fragbuf->column_data_[FB_IDX_TEMP_BYTE_0])[frag_row];
 #if 0 /* Re-evaluating the stencil function against the live value; disabled
        * because a batch cannot contain overlapping fragments in this engine. */
@@ -3431,37 +3476,37 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
 
       switch (op) {
         case PASO_ZERO:
-          new_stencil_value = 0x0000 | (old_stencil_value & ~mask);
+          new_stencil_value = 0x00000000u | (old_stencil_value & ~mask);
           break;
         case PASO_REPLACE:
           new_stencil_value = (stencil_func_ref & mask) | (old_stencil_value & ~mask);
           break;
         case PASO_INCR:
-          new_stencil_value = (old_stencil_value == 0xFFFF) ? old_stencil_value : old_stencil_value + 1;
+          new_stencil_value = (old_stencil_value == maxval) ? old_stencil_value : old_stencil_value + 1;
           new_stencil_value = (new_stencil_value & mask) | (old_stencil_value & ~mask);
           break;
         case PASO_DECR:
-          new_stencil_value = (old_stencil_value == 0x0000) ? old_stencil_value : old_stencil_value - 1;
+          new_stencil_value = (old_stencil_value == 0x00000000u) ? old_stencil_value : old_stencil_value - 1;
           new_stencil_value = (new_stencil_value & mask) | (old_stencil_value & ~mask);
           break;
         case PASO_INCR_WRAP:
-          new_stencil_value = (uint16_t)(old_stencil_value + 1);
+          new_stencil_value = (old_stencil_value + 1) & maxval;
           new_stencil_value = (new_stencil_value & mask) | (old_stencil_value & ~mask);
           break;
         case PASO_DECR_WRAP:
-          new_stencil_value = (uint16_t)(old_stencil_value - 1);
+          new_stencil_value = (old_stencil_value - 1) & maxval;
           new_stencil_value = (new_stencil_value & mask) | (old_stencil_value & ~mask);
           break;
         case PASO_KEEP:
           new_stencil_value = old_stencil_value;
           break;
         default: /* PASO_INVERT */
-          new_stencil_value = (uint16_t)~old_stencil_value;
+          new_stencil_value = (~old_stencil_value) & maxval;
           new_stencil_value = (new_stencil_value & mask) | (old_stencil_value & ~mask);
           break;
       }
 
-      *stencil_ptr = new_stencil_value;
+      pa_stencil_store(stencil_ptr, stencil_step, new_stencil_value);
     }
   }
   else {

@@ -506,6 +506,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Viewport)(gl_e
 /* reallocates the framebuffer storage for the context if the specifications mismatch the current context.
  * num_rgba_bits: must be 32 bits.
  * num_stencil_bits: 0  for no stencil buffer,
+ *                   8 for an 8-bit stencil buffer,
  *                   16 for a 16-bit stencil buffer.
  * num_depth_bits: 0  for no depth buffer.
  *                 16 for a 16-bit depth buffer.
@@ -527,6 +528,7 @@ GL_ES2_DECL_SPEC int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(context_set_fra
 /* initialize the context, this initializes the Aex context and default framebuffer to the indicated specifications.
  * num_rgba_bits: must be 32 bits.
  * num_stencil_bits: 0  for no stencil buffer,
+ *                   8 for an 8-bit stencil buffer,
  *                   16 for a 16-bit stencil buffer.
  * num_depth_bits: 0  for no depth buffer.
  *                 16 for a 16-bit depth buffer.

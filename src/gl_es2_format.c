@@ -93,7 +93,7 @@ static const struct gl_es2_renderbuffer_format_row gl_es2_renderbuffer_format_ro
   { GL_ES2_DEPTH24_STENCIL8, gl_es2_renderbuffer_format_depth32 },
   { GL_ES2_DEPTH_COMPONENT24, gl_es2_renderbuffer_format_depth32 },
   { GL_ES2_DEPTH_COMPONENT32, gl_es2_renderbuffer_format_depth32 },
-  { GL_ES2_STENCIL_INDEX8,  gl_es2_renderbuffer_format_stencil16 },
+  { GL_ES2_STENCIL_INDEX8,  gl_es2_renderbuffer_format_stencil8 },
   { 0, 0 }
 };
 

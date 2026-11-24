@@ -252,7 +252,7 @@ static int   aex_egl_config_attrib( EGLint attribute, EGLint *value)
       case EGL_BLUE_SIZE:              v = 8; break;
       case EGL_ALPHA_SIZE:             v = 8; break;
       case EGL_DEPTH_SIZE:             v = 32; break;
-      case EGL_STENCIL_SIZE:           v = 16; break;
+      case EGL_STENCIL_SIZE:           v = 8; break;
       case EGL_CONFIG_CAVEAT:          v = EGL_NONE; break;
       case EGL_CONFIG_ID:              v = g_aex_egl_config_.config_id_; break;
       case EGL_LEVEL:                  v = 0; break;
@@ -381,7 +381,7 @@ static EGLBoolean   aex_egl_size_framebuffer( struct aex_egl_context *ctx,
    if( ! needed)
       return( EGL_TRUE);
 
-   r = GL_ES2_FUNCTION_ID( context_set_framebuffer_storage)( 32, 16, 32, width, height);
+   r = GL_ES2_FUNCTION_ID( context_set_framebuffer_storage)( 32, 8, 32, width, height);
    switch( r)
    {
       case SL_ERR_OK:

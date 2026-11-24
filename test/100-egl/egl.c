@@ -415,8 +415,10 @@ static int   run_checks( void)
               8, "EGL_ALPHA_SIZE");
    check_int( eglGetConfigAttrib( dpy, config, EGL_DEPTH_SIZE, &value) ? value : -1,
               32, "EGL_DEPTH_SIZE");
+   /* 8 bits, not the 16 the core library can also do: deqp's canonical
+    * rgba8888d24s8ms0 config, and what real-world ES2 devices expose. */
    check_int( eglGetConfigAttrib( dpy, config, EGL_STENCIL_SIZE, &value) ? value : -1,
-              16, "EGL_STENCIL_SIZE");
+              8, "EGL_STENCIL_SIZE");
    check_int( eglGetConfigAttrib( dpy, config, EGL_SURFACE_TYPE, &value) ? value : -1,
               EGL_PBUFFER_BIT, "EGL_SURFACE_TYPE");
    check_int( eglGetConfigAttrib( dpy, config, EGL_RENDERABLE_TYPE, &value) ? value : -1,

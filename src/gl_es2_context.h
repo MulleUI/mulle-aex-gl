@@ -178,7 +178,8 @@ enum gl_es2_renderbuffer_format {
   gl_es2_renderbuffer_format_rgba32,
   gl_es2_renderbuffer_format_depth16,
   gl_es2_renderbuffer_format_depth32,
-  gl_es2_renderbuffer_format_stencil16
+  gl_es2_renderbuffer_format_stencil16,
+  gl_es2_renderbuffer_format_stencil8
 };
 
 enum gl_es2_cull_face {

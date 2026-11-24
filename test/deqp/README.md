@@ -48,7 +48,7 @@ Three flags are not optional and the script always passes them:
 
 | Flag | Why |
 |---|---|
-| `--deqp-gl-config-name=rgba8888d32s16ms0` | The shim has one config: RGBA8, 32-bit depth, 16-bit stencil. dEQP accepts it in `eglChooseConfig` (`32 >= 24`, `16 >= 8`) but then post-filters candidates with **exact** equality (`tcuSurfacelessPlatform.cpp`), so its default `rgba8888d24s8ms0` request finds nothing. `d32` and `s16` parse. |
+| `--deqp-gl-config-name=rgba8888d32s8ms0` | The shim has one config: RGBA8, 32-bit depth, 8-bit stencil. 8 is the stencil depth real ES 2.0 devices and dEQP's own reference code assume. dEQP accepts it in `eglChooseConfig` (`32 >= 24`, `8 >= 8`) but then post-filters candidates with **exact** equality (`tcuSurfacelessPlatform.cpp`), so its default `rgba8888d24s8ms0` request finds nothing on the depth size. `d32` and `s8` parse. |
 | `--deqp-surface-width=256 --deqp-surface-height=256` | dEQP's `DONT_CARE` surface size is `-1x-1`, and a negative pbuffer side is refused (as the EGL spec requires). |
 | `--deqp-surface-type=pbuffer` | The shim has no window or pixmap surfaces. |
 

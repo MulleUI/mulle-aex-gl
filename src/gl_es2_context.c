@@ -344,9 +344,11 @@ enum gl_es2_framebuffer_completeness gl_es2_framebuffer_check_completeness(struc
   }
   if (fb->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer) {
     struct gl_es2_renderbuffer *rb = fb->stencil_attachment_.v_.rb_;
-    /* GL_DEPTH24_STENCIL8 stores as depth32, so it is not a stencil16 buffer
-     * here either -- the only renderable stencil format is GL_STENCIL_INDEX8. */
-    format_ok = format_ok && (rb->format_ == gl_es2_renderbuffer_format_stencil16);
+    /* GL_DEPTH24_STENCIL8 stores as depth32, so it is not a stencil buffer
+     * here either -- the renderable stencil formats are GL_STENCIL_INDEX8,
+     * which is stored 8 bits wide, and the library's own 16 bit variant. */
+    format_ok = format_ok && ((rb->format_ == gl_es2_renderbuffer_format_stencil8) ||
+                              (rb->format_ == gl_es2_renderbuffer_format_stencil16));
   }
   else if (fb->stencil_attachment_.kind_ == gl_es2_faot_texture) {
     /* currently no textures supported with stencil-buffer characteristics */
@@ -496,6 +498,9 @@ int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_rend
       break;
     case gl_es2_renderbuffer_format_depth32:
       num_bytes_per_pixel = 4;
+      break;
+    case gl_es2_renderbuffer_format_stencil8:
+      num_bytes_per_pixel = 1;
       break;
     case gl_es2_renderbuffer_format_stencil16:
       num_bytes_per_pixel = 2;
@@ -1116,8 +1121,11 @@ static int set_framebuffer_storage_impl(struct gl_es2_context *c,
   }
   gl_es2_framebuffer_attachment_attach_renderbuffer(&fb->color_attachment0_, &c->default_color_attachment_);
 
-  if (num_stencil_bits == 16) {
-    r = gl_es2_renderbuffer_storage(&c->default_stencil_attachment_, gl_es2_renderbuffer_format_stencil16, width, height);
+  if (num_stencil_bits) {
+    enum gl_es2_renderbuffer_format stencil_format =
+      (num_stencil_bits == 8) ? gl_es2_renderbuffer_format_stencil8
+                              : gl_es2_renderbuffer_format_stencil16;
+    r = gl_es2_renderbuffer_storage(&c->default_stencil_attachment_, stencil_format, width, height);
     if (r) {
       return r;
     }
@@ -1150,6 +1158,7 @@ GL_ES2_DECL_SPEC int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(context_set_fra
   }
 
   if ((num_stencil_bits != 0) &&
+    (num_stencil_bits != 8) &&
     (num_stencil_bits != 16)) {
     return SL_ERR_INVALID_ARG;
   }
@@ -1184,6 +1193,7 @@ GL_ES2_DECL_SPEC int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(context_init)(i
   }
 
   if ((num_stencil_bits != 0) && 
+      (num_stencil_bits != 8) && 
       (num_stencil_bits != 16)) {
     return SL_ERR_INVALID_ARG;
   }

@@ -41,7 +41,7 @@ One display, one config, any number of contexts and pbuffers.
 |---|---|
 | Display | one static default display; `EGL_DEFAULT_DISPLAY` only; version 1.4 |
 | Extension | `EGL_KHR_surfaceless_context` and `EGL_KHR_get_all_proc_addresses`; nothing else |
-| Config | one: RGBA8 (32-bit buffer), 32-bit depth, 16-bit stencil, `EGL_PBUFFER_BIT`, ES2 renderable/conformant, no multisample |
+| Config | one: RGBA8 (32-bit buffer), 32-bit depth, 8-bit stencil, `EGL_PBUFFER_BIT`, ES2 renderable/conformant, no multisample |
 | Surface | pbuffer only, size carried in the handle; window and pixmap surfaces are refused with the matching `EGL_BAD_NATIVE_*` |
 | Context | ES2 only (`EGL_CONTEXT_CLIENT_VERSION` 2); share groups are `EGL_BAD_PARAMETER` |
 | MakeCurrent | sizes the context's default framebuffer to the draw surface, or 1x1 when surfaceless; viewport/scissor are set only when the backing store is (re)created |
@@ -119,11 +119,12 @@ dEQP's surfaceless platform uses plain `eglGetDisplay(NULL)` (no platform
 extensions), which this shim answers. It then post-filters the chosen configs
 with **exact** equality on depth/stencil/samples
 (`tcuSurfacelessPlatform.cpp`), so the default `rgba8888d24s8ms0` request
-matches at the EGL level (32/16 is "at least") but is rejected by that filter.
-Run dEQP with `--deqp-gl-config-name=rgba8888d32s16ms0` — the parser accepts
-`d32` and `s16` — rather than teaching the shim a config that lies about its
-buffers. It also needs `--deqp-surface-width/height=256`, because its
-`DONT_CARE` surface size is `-1x-1`, and a negative pbuffer side is refused.
+satisfies the EGL requirements (32 >= 24 depth, 8 >= 8 stencil) but is rejected
+by that filter over the depth size. Run dEQP with
+`--deqp-gl-config-name=rgba8888d32s8ms0` — the parser accepts `d32` and `s8` —
+rather than teaching the shim a config that lies about its buffers. It also
+needs `--deqp-surface-width/height=256`, because its `DONT_CARE` surface size is
+`-1x-1`, and a negative pbuffer side is refused.
 
 ### What the first runs say about the library
 

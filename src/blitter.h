@@ -12,13 +12,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+/* Modified by Nat: added a guarded <stddef.h> include for size_t and a
+ * guarded <stdint.h> include for the uint8_t/uint16_t/uint32_t masks (2026). */
 #ifndef BLITTER_H
 #define BLITTER_H
 
 #ifndef STDDEF_H_INCLUDED
 #define STDDEF_H_INCLUDED
 #include <stddef.h>
+#endif
+
+#ifndef STDINT_H_INCLUDED
+#define STDINT_H_INCLUDED
+#include <stdint.h>
 #endif
 
 #ifdef __cplusplus

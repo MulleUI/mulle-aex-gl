@@ -353,6 +353,20 @@ static gl_es2_enum zbuf_func_to_gl(primitive_assembly_zbuf_func_t zbuf_func) {
   return 0;
 }
 
+/* Number of stencil bits the current framebuffer's stencil attachment holds,
+ * or 0 when there is none. GL_STENCIL_INDEX8 is stored 8 bits wide and the
+ * library's own stencil index format is 16 bits wide. */
+static int framebuffer_stencil_bits(const struct gl_es2_framebuffer *fb) {
+  if (!fb || fb->stencil_attachment_.kind_ != gl_es2_faot_renderbuffer) {
+    return 0;
+  }
+  switch (fb->stencil_attachment_.v_.rb_->format_) {
+    case gl_es2_renderbuffer_format_stencil8:  return 8;
+    case gl_es2_renderbuffer_format_stencil16: return 16;
+    default:                                   return 0;
+  }
+}
+
 static gl_es2_enum blend_eq_to_gl(blend_eq_t eq) {
   switch (eq) {
     case BEQ_FUNC_ADD:              return GL_ES2_FUNC_ADD;
@@ -1737,6 +1751,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
 #endif
         struct gl_es2_renderbuffer *rb = c->framebuffer_->stencil_attachment_.v_.rb_;
         switch (rb->format_) {
+          case gl_es2_renderbuffer_format_stencil8: {
+            blitter_blit_apply_mask8(bitmap, stride, (uint8_t)c->stencil_writemask_, (uint8_t)c->clear_stencil_,
+                                     clear_rect_left, clear_rect_top,
+                                     clear_rect_width, clear_rect_height);
+
+            break;
+          }
           case gl_es2_renderbuffer_format_stencil16: {
             blitter_blit_apply_mask16(bitmap, stride, (uint16_t)c->stencil_writemask_, c->clear_stencil_,
                                       clear_rect_left, clear_rect_top,
@@ -2846,6 +2867,24 @@ static void perform_draw(primitive_assembly_mode_t mode,
   else if (c->framebuffer_->depth_attachment_.kind_ == gl_es2_faot_texture) {
     /* No known texture formats for depth buffers as of yet */
   }
+
+  /* The stencil plane is 8 or 16 bits wide depending on the attachment's
+   * format; stencil_step is its element size in bytes. */
+  size_t stencil_step = 0;
+  if (c->framebuffer_->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer) {
+    struct gl_es2_renderbuffer *rb = c->framebuffer_->stencil_attachment_.v_.rb_;
+    if (rb) {
+      switch (rb->format_) {
+        case gl_es2_renderbuffer_format_stencil8:
+          stencil_step = 1;
+          break;
+        case gl_es2_renderbuffer_format_stencil16:
+          stencil_step = 2;
+          break;
+      }
+    }
+  }
+
   void *rgba_buffer_ptr = NULL;
   size_t rgba_buffer_stride = 0;
   gl_es2_framebuffer_attachment_raw_ptr(&c->framebuffer_->color_attachment0_, &rgba_buffer_ptr, &rgba_buffer_stride);
@@ -2995,7 +3034,7 @@ static void perform_draw(primitive_assembly_mode_t mode,
   dp.zbuf_step_ = zbuf_step;
   dp.stencil_buf_ = stencil_buffer_ptr;
   dp.stencil_stride_ = stencil_buffer_stride;
-  dp.stencil_step_ = 2;
+  dp.stencil_step_ = stencil_step;
   dp.permitted_orientations_ = permitted_orientations;
   dp.front_facing_orientation_ = front_facing_orientation;
   dp.enable_stencil_test_ = is_stencil_enabled;
@@ -3969,14 +4008,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetBooleanv)(g
                                  c->framebuffer_->depth_attachment_.v_.rb_->format_ != gl_es2_renderbuffer_format_none ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
     case GL_ES2_STENCIL_BITS:
-      if (c->framebuffer_ &&
-        c->framebuffer_->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer &&
-        c->framebuffer_->stencil_attachment_.v_.rb_->format_ == gl_es2_renderbuffer_format_stencil16) {
-        data[0] = GL_ES2_TRUE;
-      }
-      else {
-        data[0] = GL_ES2_FALSE;
-      }
+      data[0] = (gl_es2_boolean)(framebuffer_stencil_bits(c->framebuffer_) > 0 ? GL_ES2_TRUE : GL_ES2_FALSE);
       break;
     case GL_ES2_STENCIL_FAIL:
       data[0] = (gl_es2_boolean)(stencil_op_paso_to_gl(c->stencil_sfail_) ? GL_ES2_TRUE : GL_ES2_FALSE);
@@ -4262,14 +4294,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetFloatv)(gl_
       }
       break;
     case GL_ES2_STENCIL_BITS:
-      if (c->framebuffer_ && 
-          c->framebuffer_->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer &&
-          c->framebuffer_->stencil_attachment_.v_.rb_->format_ == gl_es2_renderbuffer_format_stencil16) {
-        data[0] = (float)16;
-      }
-      else {
-        data[0] = 0.f;
-      }
+      data[0] = (float)framebuffer_stencil_bits(c->framebuffer_);
       break;
     case GL_ES2_STENCIL_FAIL:
       data[0] = (float)stencil_op_paso_to_gl(c->stencil_sfail_);
@@ -4641,14 +4666,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetIntegerv)(g
       data[3] = (gl_es2_int)c->vp_height_;
       break;
     case GL_ES2_STENCIL_BITS:
-      if (c->framebuffer_ && 
-          c->framebuffer_->stencil_attachment_.kind_ == gl_es2_faot_renderbuffer &&
-          c->framebuffer_->stencil_attachment_.v_.rb_->format_ == gl_es2_renderbuffer_format_stencil16) {
-        data[0] = (gl_es2_int)16;
-      }
-      else {
-        data[0] = 0;
-      }
+      data[0] = (gl_es2_int)framebuffer_stencil_bits(c->framebuffer_);
       break;
     case GL_ES2_STENCIL_FAIL:
       data[0] = (gl_es2_int)stencil_op_paso_to_gl(c->stencil_sfail_);
@@ -4894,6 +4912,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
         case gl_es2_renderbuffer_format_depth32:
           *params = 0;
           break;
+        case gl_es2_renderbuffer_format_stencil8:
         case gl_es2_renderbuffer_format_stencil16:
           *params = 0;
           break;
@@ -4915,6 +4934,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
         case gl_es2_renderbuffer_format_depth32:
           *params = 0;
           break;
+        case gl_es2_renderbuffer_format_stencil8:
         case gl_es2_renderbuffer_format_stencil16:
           *params = 0;
           break;
@@ -4936,6 +4956,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
         case gl_es2_renderbuffer_format_depth32:
           *params = 0;
           break;
+        case gl_es2_renderbuffer_format_stencil8:
         case gl_es2_renderbuffer_format_stencil16:
           *params = 0;
           break;
@@ -4957,6 +4978,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
         case gl_es2_renderbuffer_format_depth32:
           *params = 0;
           break;
+        case gl_es2_renderbuffer_format_stencil8:
         case gl_es2_renderbuffer_format_stencil16:
           *params = 0;
           break;
@@ -4978,6 +5000,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
         case gl_es2_renderbuffer_format_depth32:
           *params = 32;
           break;
+        case gl_es2_renderbuffer_format_stencil8:
         case gl_es2_renderbuffer_format_stencil16:
           *params = 0;
           break;
@@ -4998,6 +5021,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetRenderbuffe
           break;
         case gl_es2_renderbuffer_format_depth32:
           *params = 0;
+          break;
+        case gl_es2_renderbuffer_format_stencil8:
+          *params = 8;
           break;
         case gl_es2_renderbuffer_format_stencil16:
           *params = 16;

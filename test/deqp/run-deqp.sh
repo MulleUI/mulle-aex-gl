@@ -18,12 +18,15 @@
 # The three constants below are what a surfaceless shim needs and are not
 # negotiable by the suite:
 #
-#   --deqp-gl-config-name=rgba8888d32s16ms0
-#        The shim has one config: RGBA8, 32-bit depth, 16-bit stencil. dEQP
-#        accepts it through eglChooseConfig (32 >= 24, 16 >= 8) but then
+#   --deqp-gl-config-name=rgba8888d32s8ms0
+#        The shim has one config: RGBA8, 32-bit depth, 8-bit stencil. 8 is the
+#        stencil depth every real ES 2.0 device uses and the one dEQP's own
+#        reference code assumes; a wider stencil makes its visualisation, which
+#        hardcodes a 0xff compare mask, disagree with the reference. dEQP
+#        accepts the config through eglChooseConfig (32 >= 24, 8 >= 8) but then
 #        post-filters the candidates with exact equality, so the default
-#        rgba8888d24s8ms0 request would be rejected. The name parser accepts
-#        d32 and s16.
+#        rgba8888d24s8ms0 request would be rejected over the depth size. The
+#        name parser accepts d32 and s8.
 #   --deqp-surface-width/height=256
 #        Without these dEQP asks for a pbuffer of size -1x-1 (its
 #        DONT_CARE), which is not a legal pbuffer size.
@@ -67,7 +70,7 @@ set +e
 LD_LIBRARY_PATH="${LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
    ./deqp-gles2 \
       --deqp-case="${CASE}" \
-      --deqp-gl-config-name=rgba8888d32s16ms0 \
+      --deqp-gl-config-name=rgba8888d32s8ms0 \
       --deqp-surface-type=pbuffer \
       --deqp-surface-width=256 \
       --deqp-surface-height=256 \

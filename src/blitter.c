@@ -1085,8 +1085,8 @@ void blitter_blit_apply_mask8(void *bitmap, size_t stride, uint8_t mask, uint8_t
   imask |= imask << 8;
   imask |= imask << 16;
   imask |= imask << 32;
-  lmask = (imask >> (8 * (x & 7)));
-  rmask = (imask << (8 * (7 - (right_edge_inclusive & 7))));
+  lmask = (imask << (8 * (x & 7)));
+  rmask = (imask >> (8 * (7 - (right_edge_inclusive & 7))));
 
   uint64_t value64 = value | (((uint64_t)value) << 8);
   value64 |= value64 << 16;
@@ -1095,7 +1095,7 @@ void blitter_blit_apply_mask8(void *bitmap, size_t stride, uint8_t mask, uint8_t
   size_t x64 = x/8;
   size_t width64 = (right_edge_inclusive/8) - x64;
   size_t stride64 = stride / 8;
-  blitter_blit_apply_mask_fast64(bitmap, stride64, y, x/8, width64, height, lmask, imask, rmask, value);
+  blitter_blit_apply_mask_fast64(bitmap, stride64, y, x/8, width64, height, lmask, imask, rmask, value64);
 }
 
 static void lsl192(uint64_t *r0, uint64_t *r1, uint64_t *r2, uint64_t l0, uint64_t l1, uint64_t l2, int shift_left) {
