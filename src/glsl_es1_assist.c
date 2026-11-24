@@ -1088,6 +1088,14 @@ int glsl_es1_process_function_prototype(struct glsl_es1_compiler *cc, struct sl_
   struct sym_table *existing_scope = NULL;
   sl_function_search(cc->current_scope_, f, &existing_scope, &existing_sym, &existing_fn);
   if (existing_fn) {
+    /* A built-in function is declared by the prologue and may not be
+     * redeclared or redefined by the shader (ES 1.00 6.1). The prologue
+     * compiles as ordinary GLSL, so without this a definition of "sin" would
+     * simply fill in the built-in's (empty) body. */
+    if (existing_fn->builtin_runtime_fn_ || existing_fn->builtin_eval_fn_) {
+      dx_error_loc(cc->dx_, &f->location_, "function \"%s\" is a built-in and cannot be redeclared", f->name_);
+      return -1;
+    }
     /* Existing, matching, function declared */
     if (!is_definition) {
       dx_error_loc(cc->dx_, &f->location_, "function \"%s\" already declared (see line %d)", f->name_, aex_situs_line(&existing_fn->location_));
