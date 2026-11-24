@@ -1415,11 +1415,16 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
            * lg2 is not needed, so min and mag filters agree and are not
            * mipmapped; the fast path applies when that common filter is
            * nearest or linear. Matches texture2D() exactly, sampling all eight
-           * fragments with one vectorized index pass. */
+           * fragments with one vectorized index pass. The vectorized samplers
+           * copy four bytes per texel, so the array has to read as RGBA, not
+           * merely be stored that way: an RGB array is stored as RGBA but reads
+           * as (r,g,b,1), and keying on components_ handed it the stored alpha.
+           * Such an array takes the texture2D() loop instead, which knows the
+           * read format. */
           int fastpath_mode = 0;
           if ((s2d->wrap_s_ == s2d_repeat) &&
               (s2d->wrap_t_ == s2d_repeat) &&
-              (s2d->mipmaps_[0].components_ == s2d_rgba)) {
+              (s2d->mipmaps_[0].read_components_ == s2d_rgba)) {
             if (s2d->min_filter_ == s2d_nearest)
               fastpath_mode = 1;
             else if (s2d->min_filter_ == s2d_linear)

@@ -6224,6 +6224,34 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
 
   blitter_blit_format(pixels, blit_dst_format, fb_data_bottom_left, blit_format_rgba, dst_stride, 0, 0, fb_stride_going_up, x, y, width, height);
 
+  /* A color buffer whose format has no alpha channel reads as opaque, but the
+   * blit above copied the stored alpha byte through. Overwrite it with 1
+   * before the format-specific masking below (which drops or zeroes alpha for
+   * GL_RGB and GL_ALPHA readbacks). */
+  if (!gl_es2_framebuffer_attachment_color_has_alpha(&c->framebuffer_->color_attachment0_)) {
+    switch (format) {
+      case GL_ES2_ALPHA:
+        if (type == GL_ES2_UNSIGNED_BYTE)
+          blitter_blit_apply_mask8(pixels, dst_stride, 0xFF, 0xFF, 0, 0, width, height);
+        break;
+      case GL_ES2_RGBA:
+        switch (type) {
+          case GL_ES2_UNSIGNED_BYTE:
+            blitter_blit_apply_mask32(pixels, dst_stride, 0xFF000000u, 0xFF000000u, 0, 0, width, height);
+            break;
+          case GL_ES2_UNSIGNED_SHORT_4_4_4_4:
+            blitter_blit_apply_mask16(pixels, dst_stride, 0x000F, 0x000F, 0, 0, width, height);
+            break;
+          case GL_ES2_UNSIGNED_SHORT_5_5_5_1:
+            blitter_blit_apply_mask16(pixels, dst_stride, 0x0001, 0x0001, 0, 0, width, height);
+            break;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
   /* Check if we need to mask anything */
   switch (format) {
     case GL_ES2_ALPHA:

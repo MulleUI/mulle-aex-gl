@@ -686,6 +686,7 @@ void gl_es2_framebuffer_attachment_attach_texture(struct gl_es2_framebuffer_atta
 void gl_es2_framebuffer_attachment_attach_renderbuffer(struct gl_es2_framebuffer_attachment *fa, struct gl_es2_renderbuffer *rb);
 void gl_es2_framebuffer_attachment_raw_ptr(struct gl_es2_framebuffer_attachment *fa, void **prawptr, size_t *pstride);
 struct sampler_2d *gl_es2_framebuffer_attachment_get_texture_sampler_2d(struct gl_es2_framebuffer_attachment *fa);
+int gl_es2_framebuffer_attachment_color_has_alpha(struct gl_es2_framebuffer_attachment *fa);
 
 void gl_es2_program_shader_attachment_init(struct gl_es2_program *prog, struct gl_es2_program_shader_attachment *psa);
 void gl_es2_program_shader_attachment_cleanup(struct gl_es2_program_shader_attachment *psa);

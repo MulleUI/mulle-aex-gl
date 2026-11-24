@@ -183,6 +183,43 @@ struct sampler_2d *gl_es2_framebuffer_attachment_get_texture_sampler_2d(struct g
   return gl_es2_texture_get_sampler_2d_for_cube_map_face(tex, fa->cube_map_face_);
 }
 
+/* Whether a read of the color attachment returns an alpha channel the format
+ * defines. Several formats are stored four bytes to the pixel without defining
+ * an alpha channel: GL_RGB565 and GL_RGB8 land on the RGBA32 renderbuffer
+ * layout, and an RGB texture is stored as RGBA. A read of any of those returns
+ * alpha 1 whatever the storage holds (ES 2.0 v2.0.25 3.6.3, and table 3.12 for
+ * a texture), so glReadPixels() has to overwrite the stored byte. LUMINANCE and
+ * RGB read as opaque for the same reason; ALPHA and LUMINANCE_ALPHA do carry
+ * one. */
+int gl_es2_framebuffer_attachment_color_has_alpha(struct gl_es2_framebuffer_attachment *fa) {
+  switch (fa->kind_) {
+    case gl_es2_faot_renderbuffer:
+      switch (fa->v_.rb_->internal_format_) {
+        case GL_ES2_RGBA4:
+        case GL_ES2_RGBA8:
+        case GL_ES2_RGBA5_A1:
+          return 1;
+        default:
+          return 0;
+      }
+    case gl_es2_faot_texture: {
+      struct sampler_2d *s2d = gl_es2_framebuffer_attachment_get_texture_sampler_2d(fa);
+      if (!s2d || !s2d->num_maps_ || (unsigned) fa->level_ >= (unsigned) s2d->num_maps_)
+        return 0;
+      switch (s2d->mipmaps_[ fa->level_].read_components_) {
+        case s2d_rgba:
+        case s2d_luminance_alpha:
+        case s2d_alpha:
+          return 1;
+        default:
+          return 0;
+      }
+    }
+    default:
+      return 0;
+  }
+}
+
 static int gl_es2_framebuffer_attachment_get_dims(struct gl_es2_framebuffer_attachment *fa, int *pwidth, int *pheight) {
   switch (fa->kind_) {
     case gl_es2_faot_none:
