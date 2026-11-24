@@ -41,8 +41,8 @@ failures.
 
 Each reviewed fix stays behind the `AEX_SHOW_ORIGINAL_BUG` switch, so the same
 tree can be rebuilt to run the pre-fix code. The switch is honoured in
-`src/blend.c`, `src/blitter.c`, `src/gl_es2_context.c`, `src/gl_es2_impl.c`,
-`src/primitive_assembly.c` and `src/sampler_2d.c`; without it the fixes are
+`src/raster/blend.c`, `src/raster/blitter.c`, `src/gl/gl_es2_context.c`, `src/gl/gl_es2_impl.c`,
+`src/raster/primitive_assembly.c` and `src/gl/sampler_2d.c`; without it the fixes are
 compiled in and nothing changes.
 
 Craft the library with the define added to `CFLAGS` (turn vibecoding off first,
@@ -69,7 +69,7 @@ overlapping triangles invert from a value the previous triangle already wrote
 either way. Reproducing that failure needs overlapping fragments inside a
 single batch, which this engine does not produce, so the extra per-fragment
 stencil re-evaluation from `fix/stencil-fragment-rmw` is commented out in
-`src/primitive_assembly.c` and the branch is dropped as a non-bug. The check
+`src/raster/primitive_assembly.c` and the branch is dropped as a non-bug. The check
 stays as coverage for the stencil operation sequence.
 
 Close with Escape or the window close button. Every demo shows an FPS counter

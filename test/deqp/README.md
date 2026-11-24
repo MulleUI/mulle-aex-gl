@@ -222,7 +222,7 @@ Run against the committed shim (commit `2247525`):
 | fail | 0 |
 
 The GLSL preprocessor belongs to `mulle-cpp-engine`; the shim reaches it through
-the adapter in `src/pp/pp.c` and only sees the engine's output token stream, so
+the adapter in `src/compiler/pp/pp.c` and only sees the engine's output token stream, so
 directive-level strictness is the engine's business. 118 of the 532 failed
 before this round, and another 14 after the first five reports landed. All of it
 is engine-side: the shim has no preprocessor code of its own.

@@ -1,6 +1,6 @@
 /* Narrow EGL shim test.
  *
- * The shim (src/egl_impl.c) is opt-in: it is compiled only when the CMake
+ * The shim (src/egl/egl_impl.c) is opt-in: it is compiled only when the CMake
  * option AEX_EGL is ON, which defines HAVE_AEX_EGL. A default build exports no
  * egl* symbols. This test therefore probes weakly for eglGetDisplay and, when
  * it is absent, reports a skip and passes. The Windows leg is skipped wholesale

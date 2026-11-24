@@ -19,7 +19,7 @@ workload, register movement accounts for roughly 40% of frame time.
 
 ## 1. The model: columns of lanes
 
-`src/sl_execution.h:192` defines the float bank as:
+`src/shader/sl_execution.h:192` defines the float bank as:
 
 ```c
 size_t num_float_regs_;
@@ -154,7 +154,7 @@ ensure_rvalue(d)     -> copy d into a temporary column
 c = t + d.rvalue
 ```
 
-`src/sl_execution.c:4274` calls `sl_exec_need_rvalue()` for both multiply
+`src/shader/sl_execution.c:4274` calls `sl_exec_need_rvalue()` for both multiply
 operands. That helper calls `sl_reg_move_crossframe()`.
 
 The same move primitive is used for:
@@ -344,17 +344,17 @@ around them matter more than a single branch at the top of the function.
 
 | location | meaning |
 |---|---|
-| `src/sl_execution.h:25` | `SL_EXEC_CHAIN_MAX_NUM_ROWS` = 256 |
-| `src/sl_execution.h:188` | active-row chain |
-| `src/sl_execution.h:192` | float/int/bool register banks |
-| `src/sl_execution.c:3201` | register slab allocation |
-| `src/sl_execution.c:3211` | byte sizes for the banks |
-| `src/sl_execution.c:3584` | `sl_exec_need_rvalue_in_frame()` |
-| `src/sl_execution.c:3589` | `sl_exec_need_rvalue()` |
-| `src/sl_execution.c:4274` | multiply operands being materialized |
-| `src/sl_reg_move.c:46` | contiguous float register copy |
-| `src/sl_reg_move.c:4455` | `sl_reg_move_crossframe()` |
-| `src/sl_reg_move.c:7240` | `sl_reg_move_crossframe_c2c()` |
+| `src/shader/sl_execution.h:25` | `SL_EXEC_CHAIN_MAX_NUM_ROWS` = 256 |
+| `src/shader/sl_execution.h:188` | active-row chain |
+| `src/shader/sl_execution.h:192` | float/int/bool register banks |
+| `src/shader/sl_execution.c:3201` | register slab allocation |
+| `src/shader/sl_execution.c:3211` | byte sizes for the banks |
+| `src/shader/sl_execution.c:3584` | `sl_exec_need_rvalue_in_frame()` |
+| `src/shader/sl_execution.c:3589` | `sl_exec_need_rvalue()` |
+| `src/shader/sl_execution.c:4274` | multiply operands being materialized |
+| `src/shader/sl_reg_move.c:46` | contiguous float register copy |
+| `src/shader/sl_reg_move.c:4455` | `sl_reg_move_crossframe()` |
+| `src/shader/sl_reg_move.c:7240` | `sl_reg_move_crossframe_c2c()` |
 
 ## 10. Measurement notes
 
@@ -394,7 +394,7 @@ reg_bank[ base + step * offset[row] + fixed] + row
 The row index is dense, but the column being addressed is data-dependent. That
 defeats contiguous loads/stores, `memcpy`, SSE, and AVX2. AVX2 gather can load
 such lanes, but there is no AVX2 scatter, and the destination side is still
-per-lane. This is why the AVX2 `f2i` kernel in `src/sl_reg_move_simd.h` is
+per-lane. This is why the AVX2 `f2i` kernel in `src/shader/sl_reg_move_simd.h` is
 correct but performance-neutral on nanovg: `f2i` is cold, while the hot c2c
 loop is an indirect/offset copy.
 

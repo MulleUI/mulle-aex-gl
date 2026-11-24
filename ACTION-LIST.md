@@ -42,12 +42,12 @@ end:
 
 | Component | File | Size |
 |---|---|---|
-| lexer, parser, AST | `src/glsl_es_1.c` | 2,824 lines |
-| compiler driver | `src/glsl_es1_compiler.c` | 409 |
-| preprocessor | `src/pp/`, over `mulle-cpp-engine` | — |
-| IR, expressions, statements | `src/sl_ir.c`, `src/sl_expr.c`, `src/sl_stmt.c`, `src/ir.c` | — |
-| register allocation | `src/sl_reg_alloc.c` | — |
-| two back ends | `src/aex_spirv_emitter.c`, `src/aex_hlsl_emitter.c` | — |
+| lexer, parser, AST | `src/compiler/glsl_es_1.c` | 2,824 lines |
+| compiler driver | `src/compiler/glsl_es1_compiler.c` | 409 |
+| preprocessor | `src/compiler/pp/`, over `mulle-cpp-engine` | — |
+| IR, expressions, statements | `src/compiler/sl_ir.c`, `src/compiler/sl_expr.c`, `src/compiler/sl_stmt.c`, `src/compiler/ir.c` | — |
+| register allocation | `src/compiler/sl_reg_alloc.c` | — |
+| two back ends | `src/backend/aex_spirv_emitter.c`, `src/backend/aex_hlsl_emitter.c` | — |
 
 That is a compiler, and a compiler is the component class where fuzzing pays.
 `test/80-glsl` exercises it with hand-picked sources; nothing exercises it with
@@ -154,9 +154,9 @@ The same harness, minutes later, produced a fourth SEGV, this one in statement
 teardown:
 
 ```
-#0 sl_stmt_free_list       src/sl_stmt.c:153      next = s->next_;
-#1 parse_statement_with_scope  src/glsl_es_1.c:1947
-#2 parse_selection_statement   src/glsl_es_1.c:2067
+#0 sl_stmt_free_list       src/compiler/sl_stmt.c:153      next = s->next_;
+#1 parse_statement_with_scope  src/compiler/glsl_es_1.c:1947
+#2 parse_selection_statement   src/compiler/glsl_es_1.c:2067
 ```
 
 `parse_statement_with_scope` declared `struct sl_stmt *stmt;` **uninitialized**
@@ -215,10 +215,10 @@ before → after, on a plain `-O2` build with standalone timer programs.
 
 | Hot spot | Shape | Before → after |
 |---|---|---|
-| `pp_token_column` (`src/pp/pp.c`) | Quadratic in **line length**. The column was derived by scanning back to the previous `\n` for every token, because `mulle-cpp-engine` exposes a token's line and byte range but no column and passes `column = 0` to its own diagnostics. | 16 000 statements on **one line**: **>60 000 ms → 60 ms**; one per line was 364 ms and is now 70 ms. The fix builds a line-start index once per source buffer (`pp_ensure_line_offsets`) and binary-searches it, so a column is O(log n). The index is rebuilt whenever the source buffer changes and freed in `pp_cleanup`. |
-| `sl_expr_type` (`src/sl_expr.c`) | Quadratic, no memoization: a left-leaning chain `1.0 + 1.0 + …` was re-walked for every operator. | 16 000-term chain: **22 101 ms → 30 ms**; the doubling series went from ~4× per step to ~2× (linear). `sl_expr_type` now memoizes its result on the node (`sl_expr.h` `type_cache_`), which is safe because the fields a type depends on are fixed once the tree is built. |
+| `pp_token_column` (`src/compiler/pp/pp.c`) | Quadratic in **line length**. The column was derived by scanning back to the previous `\n` for every token, because `mulle-cpp-engine` exposes a token's line and byte range but no column and passes `column = 0` to its own diagnostics. | 16 000 statements on **one line**: **>60 000 ms → 60 ms**; one per line was 364 ms and is now 70 ms. The fix builds a line-start index once per source buffer (`pp_ensure_line_offsets`) and binary-searches it, so a column is O(log n). The index is rebuilt whenever the source buffer changes and freed in `pp_cleanup`. |
+| `sl_expr_type` (`src/compiler/sl_expr.c`) | Quadratic, no memoization: a left-leaning chain `1.0 + 1.0 + …` was re-walked for every operator. | 16 000-term chain: **22 101 ms → 30 ms**; the doubling series went from ~4× per step to ~2× (linear). `sl_expr_type` now memoizes its result on the node (`sl_expr.h` `type_cache_`), which is safe because the fields a type depends on are fixed once the tree is built. |
 
-The column fix stayed in this repo, as planned: the index lives in `src/pp/pp.c`
+The column fix stayed in this repo, as planned: the index lives in `src/compiler/pp/pp.c`
 rather than in `mulle-cpp-lexer`, which is a different repo with uncommitted
 work and would be a different change.
 
@@ -233,9 +233,9 @@ emitters - is recursive, so a deep enough tree overflows the C stack before it
 can be diagnosed. `gdb` on a 40 000-term chain:
 
 ```
-#0 sl_expr_validate (x=...) at src/sl_expr.c:294
-#1 sl_expr_validate_div_sub_add (...) at src/sl_expr.c:294
-#2 sl_expr_validate (...) at src/sl_expr.c:294
+#0 sl_expr_validate (x=...) at src/compiler/sl_expr.c:294
+#1 sl_expr_validate_div_sub_add (...) at src/compiler/sl_expr.c:294
+#2 sl_expr_validate (...) at src/compiler/sl_expr.c:294
 ```
 
 and on 40 000 nested parentheses the overflow is in the parser
@@ -245,7 +245,7 @@ built by a **loop** in `parse_binary_expression`, so it never grows the
 parser's own recursion even as the tree gets deep, and it is the case that
 reached `sl_expr_validate`; parentheses grow the parser recursion instead.
 
-The fix bounds both, in `src/glsl_es_1.c`:
+The fix bounds both, in `src/compiler/glsl_es_1.c`:
 
 - `GLSL_ES1_MAX_PARSE_DEPTH` (200): a counter in `parse_assignment_expression`,
   which every recursion into a sub-expression goes through, so parentheses, a
@@ -354,11 +354,11 @@ place in ours.
 
 | # | Item | From virglrenderer | Effort |
 |---|---|---|---|
-| C1 | ~~Fences and real sync.~~ **done** — `glFinish()` and `glFlush()` now call the backend `sync_` hook (`src/gl_es2_impl.c`), and the Vulkan backend keeps one `VkFence` (`src/aex_vulkan_backend.c`): `vk_frame_submit` submits without `vkQueueWaitIdle`, and `vk_wait_frame` waits at the next command-buffer/target reuse. `test/64-vulkan-fence` proves both entry points reach `sync_` and that two submit/wait cycles read back the right pixels. | `src/virgl_fence.c` (208 lines): id → sync object, signal/retire. With one process it is a `VkFence` plus a submit that omits `WaitIdle`. | M |
+| C1 | ~~Fences and real sync.~~ **done** — `glFinish()` and `glFlush()` now call the backend `sync_` hook (`src/gl/gl_es2_impl.c`), and the Vulkan backend keeps one `VkFence` (`src/backend/aex_vulkan_backend.c`): `vk_frame_submit` submits without `vkQueueWaitIdle`, and `vk_wait_frame` waits at the next command-buffer/target reuse. `test/64-vulkan-fence` proves both entry points reach `sync_` and that two submit/wait cycles read back the right pixels. | `src/virgl_fence.c` (208 lines): id → sync object, signal/retire. With one process it is a `VkFence` plus a submit that omits `WaitIdle`. | M |
 | C2 | ~~A capability descriptor for aex-gl.~~ **done** — one fixed table in `src/gl_es2_caps.{c,h}` owns the version strings, the extension set and every fixed numeric limit. `GetString`, `GetIntegerv`, `GetFloatv` and `GetBooleanv` answer capability names from it and keep only context state in their switches; a host reads it directly through `gl_es2_caps_string` / `gl_es2_caps_for_pname` / `gl_es2_caps_extensions` / `gl_es2_caps_has_extension`. The descriptor fills the gaps the switch left (`GL_MAX_TEXTURE_IMAGE_UNITS`, `GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS`, the uniform/varying vector floors, `GL_MAX_RENDERBUFFER_SIZE`, `GL_SUBPIXEL_BITS`, the four channel bit depths), stops reusing the viewport bound for the texture sizes, advertises the extensions that are really implemented (`GL_OES_standard_derivatives`, `GL_OES_element_index_uint` alongside `GL_OES_depth32`), and makes an unknown `glGetString` name raise `GL_INVALID_ENUM`. `test/98-caps` walks the table and checks the entry points agree. | Field *selection* from `virgl_caps_v1/v2`. Not the capset/blob ABI. | M |
 | C4 | ~~One format table.~~ **done** — format acceptance, internalformat choice, upload pairs and readback packing now come from one table in `src/gl_es2_format.{c,h}`: `gl_es2_texture_format_rows_` (internalformat → `s2d_tex_components` + `blitter_format` + bytes/pixel), `gl_es2_transfer_format_rows_` (legal `(format,type)` pairs with separate upload/readback flags), and `gl_es2_renderbuffer_format_rows_` (internalformat → `gl_es2_renderbuffer_format`). `CopyTexImage2D`, `TexImage2D`, `TexSubImage2D`, `ReadPixels` and `RenderbufferStorage` consult it instead of their own switches. `test/99-format-table` walks every row and asserts the entry points agree. | `src/vrend/vrend_formats.c`, 929 lines, one `tex_conv_table` | S |
 | C6 | A tracing/event hook. aex-gl has only `AEX_DRAW_DUMP` (a BMP dump); a cheap trace hook helps the acceleration work's measurement loop. | three tracing back ends (percetto / perfetto / sysprof) plus a log callback | S–M |
-| C7 | ~~Host-visible log/debug callbacks.~~ **done** — `gl_es2_ctx_set_log_callback()` routes every complete API-log line to a host callback instead of a `FILE*`; `gl_es2_ctx_set_debug_callback()` reports each GL error once, without polling `glGetError()`. The log writer buffers multi-piece lines (`glShaderSource` logs one argument per call) so the callback only ever sees complete lines. Declared in `src/gl_es2_context.h`, implemented in `src/gl_es2_log.c` / `src/gl_es2_context.c`, exercised by `test/69-log-callback`. | `virgl_renderer_set_log_callback` / `virgl_renderer_set_debug_callback` | S |
+| C7 | ~~Host-visible log/debug callbacks.~~ **done** — `gl_es2_ctx_set_log_callback()` routes every complete API-log line to a host callback instead of a `FILE*`; `gl_es2_ctx_set_debug_callback()` reports each GL error once, without polling `glGetError()`. The log writer buffers multi-piece lines (`glShaderSource` logs one argument per call) so the callback only ever sees complete lines. Declared in `src/gl/gl_es2_context.h`, implemented in `src/gl/gl_es2_log.c` / `src/gl/gl_es2_context.c`, exercised by `test/69-log-callback`. | `virgl_renderer_set_log_callback` / `virgl_renderer_set_debug_callback` | S |
 
 ---
 
@@ -369,8 +369,8 @@ somewhere else.
 
 | Item | Where it belongs |
 |---|---|
-| ~~C5 Fix the `DetachShader` SIGSEGV~~ **done, not from this comparison** — the program now records its linked shaders (`linked_vertex_shader_`/`linked_fragment_shader_`, refcounted by `num_programs_linked_`) and the draw path uses those, so detach/delete no longer empties what a linked program draws with. Covered by `test/25-detach-after-link` (draws after `DetachShader`+`DeleteShader`, reads back the pixel) and `test/26-detach-textured`. | originally reported in `MulleCGNanovgGL/BUGREPORT-aex-gl-shader-detach.md`; fixed in `src/sl_program.c` / `src/gl_es2_impl.c` before this list |
-| ~~C8 Promote `tc_set_context`/`gl_es2_ctx_init` to public API~~ **done** — the context lifetime functions are now a documented, supported embedding API: `gl_es2_ctx_init` / `gl_es2_ctx_complete_initialization` / `gl_es2_ctx_cleanup` in `src/gl_es2_context.h` and `tc_get_context` / `tc_set_context` in `src/thread_context.h` carry the "Context lifetime API" contract. They are exported from the Windows DLL too: the declarations lacked `GL_ES2_DECL_SPEC`, so `gl_es2_ctx_init` and `tc_set_context` were absent from the 163-symbol export table. The macro now lives in `src/gl_es2_impl_types.h` (shared by both headers) and the table lists 175 symbols. `test/97-multi-context` proves two contexts on one thread keep separate storage. See §7 decision 7. | the WebGL surface calls `tc_set_context` on every bind today; §5 item 12 |
+| ~~C5 Fix the `DetachShader` SIGSEGV~~ **done, not from this comparison** — the program now records its linked shaders (`linked_vertex_shader_`/`linked_fragment_shader_`, refcounted by `num_programs_linked_`) and the draw path uses those, so detach/delete no longer empties what a linked program draws with. Covered by `test/25-detach-after-link` (draws after `DetachShader`+`DeleteShader`, reads back the pixel) and `test/26-detach-textured`. | originally reported in `MulleCGNanovgGL/BUGREPORT-aex-gl-shader-detach.md`; fixed in `src/compiler/sl_program.c` / `src/gl/gl_es2_impl.c` before this list |
+| ~~C8 Promote `tc_set_context`/`gl_es2_ctx_init` to public API~~ **done** — the context lifetime functions are now a documented, supported embedding API: `gl_es2_ctx_init` / `gl_es2_ctx_complete_initialization` / `gl_es2_ctx_cleanup` in `src/gl/gl_es2_context.h` and `tc_get_context` / `tc_set_context` in `src/gl/thread_context.h` carry the "Context lifetime API" contract. They are exported from the Windows DLL too: the declarations lacked `GL_ES2_DECL_SPEC`, so `gl_es2_ctx_init` and `tc_set_context` were absent from the 163-symbol export table. The macro now lives in `src/gl/gl_es2_impl_types.h` (shared by both headers) and the table lists 175 symbols. `test/97-multi-context` proves two contexts on one thread keep separate storage. See §7 decision 7. | the WebGL surface calls `tc_set_context` on every bind today; §5 item 12 |
 | ~~C9 Resolve the `XXX` cluster~~ **done** — `ValidateProgram` now resolves the program name and records `GL_VALIDATE_STATUS` (a `:1` bit on `struct sl_program`, set from the link result and cleared by `sl_program_init` / `sl_program_link`); `GetProgramiv(GL_VALIDATE_STATUS)` writes the result instead of leaving `*params` untouched. `ShaderBinary` now reports `INVALID_VALUE` for a negative count/length and `INVALID_OPERATION` for "no binary formats" (the spec's Notes make `INVALID_OPERATION` correct here; the earlier `INVALID_ENUM` reading was wrong). `LineWidth` rejects `width <= 0` with `INVALID_VALUE`. `Hint` and `ReleaseShaderCompiler` already conformed. The `DEPTH24_STENCIL8` stencil gap stays a documented table comment: the renderbuffer has one plane per attachment, so a combined depth-stencil format needs its own plan item. `test/68-validate-program` covers the cluster. | aex-gl housekeeping. |
 | C11 Ship the Release build as default (3.5×, build setting only) | `MATCHPLAN-AEXGL-SIMD.md` §8 |
 | C12 Software-path SIMD kernels | `MATCHPLAN-AEXGL-SIMD.md` §8 |
@@ -499,7 +499,7 @@ is ordinary implementation.
 | 2 | Fuzz regressions live in **`test/80-glsl/glsl-fuzz.c`**, not `test/88-regressions`. | 2026-11-23 | F2. `88-regressions` drives whole GLES2 demo scenes, one per forked process (`demo/src/regression-checks-private.h`); fuzz inputs are byte strings that belong beside `glsl-accept.c` / `glsl-reject.c`. |
 | 3 | **piglit and deqp are postponed until the EGL/GLES2 shim exists**, then run as their own project against aex-gl. | 2026-11-23 | §4. The EGL shim (also needed by Apitrace, `ANALYSIS-APITRACE-SUPPORT.md`) becomes the single gate for both suites. |
 | 4 | The expressions-leak class from F1a #3 is **fixed at the instance the fuzzer reached** (function-call arguments), not by threading an error-path free through every parse function. | 2026-11-23 | F1a #3 is FIXED and the valgrind run is green. The general class stays open in practice; the fuzzer is the detector. |
-| 5 | The two quadratic hot spots (F3a) were first **recorded, not fixed**; a later pass **fixed both** the same day, in `src/pp/pp.c` (cached line-start index) and `src/sl_expr.c` (memoized `sl_expr_type`), and added a recursion-depth limit for the crash F3b that the timings exposed. | 2026-11-23 | §1 F3a, F3b. The column fix stayed in `src/pp/pp.c` rather than moving to `mulle-cpp-lexer`. |
+| 5 | The two quadratic hot spots (F3a) were first **recorded, not fixed**; a later pass **fixed both** the same day, in `src/compiler/pp/pp.c` (cached line-start index) and `src/compiler/sl_expr.c` (memoized `sl_expr_type`), and added a recursion-depth limit for the crash F3b that the timings exposed. | 2026-11-23 | §1 F3a, F3b. The column fix stayed in `src/compiler/pp/pp.c` rather than moving to `mulle-cpp-lexer`. |
 | 6 | A **third harness fuzzes the link path** (`fuzz_glsl_link.c`: compile → attach → link → query → detach → delete), with a five-shader seed corpus and a GLSL token dictionary in `experimental/fuzz/`. | 2026-11-23 | §1 F1, F1c. The compile-only harnesses stop before `sl_program_link` and program teardown, where F4 had already found leaks; the seeded run found the F1c crash within seconds. |
 | 7 | **C8: promote** `tc_set_context` / `gl_es2_ctx_init` to a supported public API rather than documenting them as internal. | 2026-11-23 | The functions were already installed in all 78 headers, so "internal" would only have been a label; the EGL shim (`eglMakeCurrent` ≈ `tc_set_context`) needs this layer anyway. The cost is the documented contract plus the multi-context test. The init protocol keeps its split (`ctx_init` never fails → `complete_initialization` may fail → `cleanup` always safe), so callers must still clean up a context whose completion failed. |
 | 8 | `ACTION-LIST.md` **stays at the `mulle-aex-gl` repo root**, next to the code it plans, and is versioned with it. | 2026-11-23 | No second copy at the workspace root; the repo root is the only location. It is still untracked in git — the file lives there, tracking it is a separate commit decision. |
@@ -536,9 +536,9 @@ to `/home/src/srcO/MulleUI/mulle-aex-gl` unless prefixed with `../` or `~/`.
 | Claim | Check |
 |---|---|
 | `glsl_es_1.c` 2,824 lines; `glsl_es1_compiler.c` 409 | `wc -l` |
-| compiler entry point compiles from memory | `src/glsl_es1_compiler.h:129` `glsl_es1_compiler_compile_mem`; siblings at `:122`–`:127` |
-| preprocessor runs over `mulle-cpp-engine` | `src/pp/`; `.mulle/etc/sourcetree/config:1` declares `mulle-cpp-engine` |
-| format handling spread | `grep -c` format tokens: `src/gl_es2_impl.c` = 203, `src/sampler_2d.c` = 5 |
+| compiler entry point compiles from memory | `src/compiler/glsl_es1_compiler.h:129` `glsl_es1_compiler_compile_mem`; siblings at `:122`–`:127` |
+| preprocessor runs over `mulle-cpp-engine` | `src/compiler/pp/`; `.mulle/etc/sourcetree/config:1` declares `mulle-cpp-engine` |
+| format handling spread | `grep -c` format tokens: `src/gl/gl_es2_impl.c` = 203, `src/gl/sampler_2d.c` = 5 |
 | 71 test dirs / 78 C tests on disk (69 tracked) / 46 goldens on disk (37 tracked) | `ls -d test/*/ \| grep -v -E '^(test/(cmake\|kitchen\|stash\|dependency))/$' \| wc -l`; `find test -maxdepth 2 -name '*.c' \| wc -l`; `find test -maxdepth 2 -name '*.stdout' ! -name '*.tmp.stdout' \| wc -l`; `git ls-files 'test/*.c' 'test/*.m' \| wc -l`; `git ls-files 'test/*.stdout' \| wc -l` |
 | existing GLSL test harness | `test/80-glsl/glsl-test.h` (`glsl_test_init`, `glsl_test_compile`) |
 | regression home exists | `test/88-regressions/regressions.c` |
@@ -548,24 +548,24 @@ to `/home/src/srcO/MulleUI/mulle-aex-gl` unless prefixed with `../` or `~/`.
 | `VALGRIND_OPTIONS` is honored | set in the test project env to `-q --error-exitcode=77 --leak-check=full --num-callers=500 --track-origins=yes --suppressions=../valgrind.suppressions`; `mulle-sde test --valgrind run` picks it up |
 | no `.github/workflows` | glob `**/.github/workflows/*`: none |
 | windowless context | `aex_gl_es2_context_init(32,16,32,64,64)` in `test/20-triangle/gles2-triangle.c:65` and `test/80-glsl/glsl-test.h` |
-| `glFinish`/`glFlush` reach the backend sync hook | `src/gl_es2_impl.c:3037-3053` calls `c->backend_->sync_(c->backend_)` when set; the software path has no `sync_` and stays a no-op |
-| `sync_` is no longer dead | `src/aex_vulkan_backend.c` `vk_sync` and `src/aex_d3d11_backend.c` `d3d11_sync` are reached from `Finish`/`Flush`; `test/64-vulkan-fence` counts the calls |
+| `glFinish`/`glFlush` reach the backend sync hook | `src/gl/gl_es2_impl.c:3037-3053` calls `c->backend_->sync_(c->backend_)` when set; the software path has no `sync_` and stays a no-op |
+| `sync_` is no longer dead | `src/backend/aex_vulkan_backend.c` `vk_sync` and `src/backend/aex_d3d11_backend.c` `d3d11_sync` are reached from `Finish`/`Flush`; `test/64-vulkan-fence` counts the calls |
 | Vulkan no longer serializes per flush | `vk_frame_submit` submits with `frame_fence_` and returns; `vk_wait_frame` waits and resets at `vk_frame_begin`, `vk_discard`, `vk_flush` and `vk_sync`; one-shot `vk_end_submit` still waits by design |
 | C1 fence test | `mulle-sde test run 64-vulkan-fence/fence.c` → linux pass, golden `fence.stdout`, Windows skips; under `--platform linux --valgrind` → exit 0 (stderr carries only the environment's X11 auth notice and a valgrind ioctl warning) |
-| valgrind found a uniform-name overflow | `sl_uniform_max_ra_name_length` had a duplicate `slrak_array` branch where `slrak_struct` belonged, so a struct member's name was never counted; `gl_DepthRange.near` (18 bytes) was written into a 15-byte buffer. Fixed in `src/sl_uniforms.c`; `62-vulkan-struct-uniform` is clean under valgrind |
+| valgrind found a uniform-name overflow | `sl_uniform_max_ra_name_length` had a duplicate `slrak_array` branch where `slrak_struct` belonged, so a struct member's name was never counted; `gl_DepthRange.near` (18 bytes) was written into a 15-byte buffer. Fixed in `src/compiler/sl_uniforms.c`; `62-vulkan-struct-uniform` is clean under valgrind |
 | valgrind found a per-flush Vulkan leak | `vk_flush` called `vk_upload_buffer(..., 0, ...)`; a driver that partly succeeded left the first `VkDeviceMemory` unreachable when the fallback overwrote it. `vk_flush` now allocates the staging buffer directly and `vk_upload_buffer` frees on its error paths. `64-vulkan-fence` and the Vulkan suite are clean under valgrind |
-| valgrind found uninitialised mipmap memory | `sampler_2d_set_storage` malloc'd a level and never zeroed the spare edge texel or row padding; `61-vulkan-mipmap` read the result back. Fixed with a `memset` in `src/sampler_2d.c`; `61-vulkan-mipmap` and `63-vulkan-bench` are clean under valgrind |
-| valgrind found an uninitialised sampler cache key | `sampler_2d_init` left `is_complete_`, `is_power_of_two_` and `content_revision_` unset; `vk_get_sampler` compares `content_revision_` on every draw. Fixed in `src/sampler_2d.c` |
-| valgrind found a texture re-upload leak | `sampler_2d_set_storage` overwrote `lvl->bitmap_` without freeing it; `96-unpack-premultiply` uploads one level twice and leaked 16 bytes. Fixed in `src/sampler_2d.c`, with a backend flush first in `src/gl_es2_impl.c` so a pending readback cannot write into the freed bitmap |
+| valgrind found uninitialised mipmap memory | `sampler_2d_set_storage` malloc'd a level and never zeroed the spare edge texel or row padding; `61-vulkan-mipmap` read the result back. Fixed with a `memset` in `src/gl/sampler_2d.c`; `61-vulkan-mipmap` and `63-vulkan-bench` are clean under valgrind |
+| valgrind found an uninitialised sampler cache key | `sampler_2d_init` left `is_complete_`, `is_power_of_two_` and `content_revision_` unset; `vk_get_sampler` compares `content_revision_` on every draw. Fixed in `src/gl/sampler_2d.c` |
+| valgrind found a texture re-upload leak | `sampler_2d_set_storage` overwrote `lvl->bitmap_` without freeing it; `96-unpack-premultiply` uploads one level twice and leaked 16 bytes. Fixed in `src/gl/sampler_2d.c`, with a backend flush first in `src/gl/gl_es2_impl.c` so a pending readback cannot write into the freed bitmap |
 | re-specification regression test | `mulle-sde test run 67-texture-reupload/reupload.c` → linux pass, golden `reupload.stdout` (`texture re-upload OK`), Windows skips; under `--platform linux --valgrind` → exit 0. Draws into a texture-backed framebuffer, re-uploads level 0 before the frame is read back, then draws the texture to the default framebuffer and checks the sampled centre pixel is the new blue upload |
 | descriptor-set layout covered every program | `67-texture-reupload` compiles a solid program first and a textured program second; the second program's sampler sits at a binding the first program never used. Before the fix the draw sampled `0 0 0 0`; `aex_vulkan_backend.c` now declares all 16 sampler bindings up front and the test reads `0 0 255 255` |
 | full suite after C1 | `mulle-sde test` → all 78 linux tests pass, all 78 windows tests pass (16 skipped) |
 | full suite under valgrind | from `test/`: `mulle-sde test --valgrind run --platform linux` → "All linux tests (78) passed successfully", exit 0, with `--error-exitcode=77` and leak checking on |
 | C9 validate-program regression test | `mulle-sde test run 68-validate-program/validate.c` → linux pass, golden `validate.stdout` (`program validation OK`); under `--platform linux --valgrind` → exit 0. Covers `GL_VALIDATE_STATUS` before/after `ValidateProgram`, relink clearing it, unknown names, never-linked and failed-link programs, `ShaderBinary` error codes, and `LineWidth` rejection |
 | C7 log-callback regression test | `mulle-sde test run 69-log-callback/log-callback.c` → linux pass, golden `log-callback.stdout` (`log callback OK`); under `--platform linux --valgrind` → exit 0. Covers a one-piece line, a multi-piece `glShaderSource` line, the debug callback firing once per latched error, and removing the callback |
-| C2 capability descriptor regression test | `mulle-sde test run 98-caps/caps.c` → linux pass, golden `caps.stdout` (`capability descriptor OK`); under `--platform linux --valgrind` → exit 0. Walks every row of `src/gl_es2_caps.c` and asserts `GetIntegerv`/`GetFloatv`/`GetBooleanv`/`GetString` return the table's values (and write nothing past `count_`), that the extension string is exactly the set `gl_es2_caps_has_extension` accepts with near-misses rejected, that the ES2 minimums and the derived relations hold, and that an unknown name raises `GL_INVALID_ENUM` |
-| C9 found a corrupt shader program ring | `sl_program_attach_shader` inserted a second program into a shader's circular program list without linking its neighbours; `gl_es2_ctx_cleanup` then wrote into a freed program (`Invalid write of size 8` in `sl_program_detach_shader`). Fixed in `src/sl_program.c`; `68-validate-program` is clean under valgrind |
-| C9 found a re-link register leak | `sl_program_link` allocates a register slab per link; re-linking overwrote the slab and exec-chain pointers without freeing them. `68-validate-program` relinks and valgrind reported 4 definite losses. Fixed in `src/sl_execution.c`; the test is clean under valgrind |
+| C2 capability descriptor regression test | `mulle-sde test run 98-caps/caps.c` → linux pass, golden `caps.stdout` (`capability descriptor OK`); under `--platform linux --valgrind` → exit 0. Walks every row of `src/gl/gl_es2_caps.c` and asserts `GetIntegerv`/`GetFloatv`/`GetBooleanv`/`GetString` return the table's values (and write nothing past `count_`), that the extension string is exactly the set `gl_es2_caps_has_extension` accepts with near-misses rejected, that the ES2 minimums and the derived relations hold, and that an unknown name raises `GL_INVALID_ENUM` |
+| C9 found a corrupt shader program ring | `sl_program_attach_shader` inserted a second program into a shader's circular program list without linking its neighbours; `gl_es2_ctx_cleanup` then wrote into a freed program (`Invalid write of size 8` in `sl_program_detach_shader`). Fixed in `src/compiler/sl_program.c`; `68-validate-program` is clean under valgrind |
+| C9 found a re-link register leak | `sl_program_link` allocates a register slab per link; re-linking overwrote the slab and exec-chain pointers without freeing them. `68-validate-program` relinks and valgrind reported 4 definite losses. Fixed in `src/shader/sl_execution.c`; the test is clean under valgrind |
 
 **Toolchain**
 
@@ -587,18 +587,18 @@ to `/home/src/srcO/MulleUI/mulle-aex-gl` unless prefixed with `../` or `~/`.
 | F1c/F1d regression cases | `mulle-sde test run test/80-glsl/glsl-fuzz.c` → 11/11, golden `glsl-fuzz.stdout` |
 | both fuzzers, final campaigns | `fuzz_glsl_link` 27 288 execs, cov 2420/ft 6145, 448 units; `fuzz_glsl_compile` 22 887 execs, cov 2282/ft 6558, 466 units — no new crash or artifact after the F1c/F1d fixes |
 | context API not exported from the Windows DLL, before | PE export table of `test/dependency/windows/Debug/bin/libmulle-aex-gl.dll` parsed: 163 symbols, none of `gl_es2_ctx_init` / `gl_es2_ctx_cleanup` / `gl_es2_ctx_complete_initialization` / `gl_es2_ctx` / `gl_es2_ctx_dont_lock` / `gl_es2_ctx_release` / `tc_set_context` / `tc_get_context` / `tc_get_default_context` / `gl_es2_ctx_get_normalized_scissor_rect` |
-| context API exported from the Windows DLL, after | same parse: 175 symbols, all 12 present. The declarations now carry `GL_ES2_DECL_SPEC`, which moved to `src/gl_es2_impl_types.h` so `gl_es2_context.h` and `thread_context.h` both see it |
-| headers were not self-contained | `#include <mulle-aex-gl/gl_es2_context.h>` alone failed: `src/named_object_table.h` used `size_t` without `<stddef.h>`; guarded `<stddef.h>` includes added to `named_object_table.h`, `data_buffer.h`, `sl_program.h`, `sampler_2d.h`, `aex_backend.h`, `gl_es2_context.h` (`rasterizer.h` already had one) |
+| context API exported from the Windows DLL, after | same parse: 175 symbols, all 12 present. The declarations now carry `GL_ES2_DECL_SPEC`, which moved to `src/gl/gl_es2_impl_types.h` so `gl_es2_context.h` and `thread_context.h` both see it |
+| headers were not self-contained | `#include <mulle-aex-gl/gl_es2_context.h>` alone failed: `src/util/named_object_table.h` used `size_t` without `<stddef.h>`; guarded `<stddef.h>` includes added to `named_object_table.h`, `data_buffer.h`, `sl_program.h`, `sampler_2d.h`, `aex_backend.h`, `gl_es2_context.h` (`rasterizer.h` already had one) |
 | multi-context test | `mulle-sde test run 97-multi-context/multi-context.c` → linux and windows both pass, golden `multi-context.stdout`; under `--platform linux --valgrind` → exit 0, empty stderr |
 | full suite after the promotion | `mulle-sde test` → all 73 linux tests pass, all 73 windows tests pass (14 skipped) |
-| format handling was spread over five switches | `CopyTexImage2D` (`src/gl_es2_impl.c:1856`), `TexImage2D` (`:6388`), `TexSubImage2D` (`:7094`), `ReadPixels` (`:5884`), `RenderbufferStorage` (`:6018`); `GL_RGB` mapped to `s2d_rgb` in `CopyTexImage2D` but `s2d_rgba` in `TexImage2D` |
+| format handling was spread over five switches | `CopyTexImage2D` (`src/gl/gl_es2_impl.c:1856`), `TexImage2D` (`:6388`), `TexSubImage2D` (`:7094`), `ReadPixels` (`:5884`), `RenderbufferStorage` (`:6018`); `GL_RGB` mapped to `s2d_rgb` in `CopyTexImage2D` but `s2d_rgba` in `TexImage2D` |
 | one format table | `src/gl_es2_format.{c,h}`: three static tables plus `gl_es2_format_for_*`, `gl_es2_format_*_row_count`/`_row_at`, `gl_es2_format_transfer_error`, `gl_es2_format_readback_error`, `gl_es2_format_blit_for_components`, `gl_es2_format_bytes_for_components` |
 | format table test | `mulle-sde test run 99-format-table/format-table.c` → linux and windows both pass, golden `format-table.stdout`; under `--platform linux --valgrind` → exit 0, empty stderr |
 | format table test covers every row | walks 5 texture rows, 8 transfer rows, 9 renderbuffer rows; checks lookup-vs-iteration agreement, helper agreement, duplicate internalformats, error helpers vs flags, and each entry point's acceptance |
 | storage unification proven | `test/99-format-table` uploads an RGB texture and copies an RGB texture, attaches both and compares readback; the copy path produced 3-byte RGB before the table |
-| `AEX_SHOW_ORIGINAL_BUG` still builds | `cc -fsyntax-only -DAEX_SHOW_ORIGINAL_BUG -Isrc -Itest/dependency/Debug/include src/gl_es2_format.c` → exit 0 |
+| `AEX_SHOW_ORIGINAL_BUG` still builds | `cc -fsyntax-only -DAEX_SHOW_ORIGINAL_BUG -Isrc -Itest/dependency/Debug/include src/gl/gl_es2_format.c` → exit 0 |
 | format functions exported | Windows PE export table: 188 symbols, all 13 `gl_es2_format_*` present; Linux `.so`: `nm -D` shows all 13 |
-| `blitter.h` was not self-contained | `#include <mulle-aex-gl/gl_es2_format.h>` alone failed on `blitter.h` using `size_t`; guarded `<stddef.h>` added to `src/blitter.h` |
+| `blitter.h` was not self-contained | `#include <mulle-aex-gl/gl_es2_format.h>` alone failed on `blitter.h` using `size_t`; guarded `<stddef.h>` added to `src/raster/blitter.h` |
 | full suite after the format table | `mulle-sde test` → all 73 linux tests pass, all 73 windows tests pass (14 skipped) |
 
 **MulleUI**

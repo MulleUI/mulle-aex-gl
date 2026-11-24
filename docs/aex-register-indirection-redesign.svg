@@ -186,5 +186,5 @@
   </g>
 
   <text x="48" y="678" font-size="11" fill="#344054">Current profile: c2c is ~16% self time; the hot loop is indirect/offset copy, not f2i. SIMD only pays after the indirection is hoisted or removed.</text>
-  <text x="48" y="696" font-size="11" fill="#667085">The AVX2 f2i kernel now exists in src/sl_reg_move_simd.h with scalar fallback, but it is performance-neutral on nanovg.</text>
+  <text x="48" y="696" font-size="11" fill="#667085">The AVX2 f2i kernel now exists in src/shader/sl_reg_move_simd.h with scalar fallback, but it is performance-neutral on nanovg.</text>
 </svg>

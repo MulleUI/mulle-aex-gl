@@ -140,7 +140,7 @@ elseif( "${MULLE_PROJECT_TYPE}" STREQUAL "Library")
    # pkg-config check. This project's normal artifact is a static library, and
    # a static archive cannot be dlopened, so when AEX_EGL is on, build a
    # self-contained libEGL.so from the same object files. The object files
-   # already carry the egl* entry points (src/egl_impl.c compiles them under
+   # already carry the egl* entry points (src/egl/egl_impl.c compiles them under
    # HAVE_AEX_EGL) and every aex_gl_es2_* they dispatch to.
    #
    # It is a copy, not a facade: the suite loads libEGL.so and nothing else,

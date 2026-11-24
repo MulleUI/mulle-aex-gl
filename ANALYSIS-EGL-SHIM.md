@@ -23,7 +23,7 @@ a facade — the suite finds `eglGetDisplay`, the whole object model and every G
 entry point inside that one file, with no `libmulle-aex-gl.so` needed at
 runtime. Nothing is built or installed unless `AEX_EGL` is ON.
 
-The default build compiles `src/egl_impl.c` to an empty translation unit and
+The default build compiles `src/egl/egl_impl.c` to an empty translation unit and
 exports no `egl*` symbol, so nothing changes for existing consumers. The
 Windows leg of `test/100-egl` is skipped (`egl.skip.windows`): the shim is for
 the headless Linux path, and PE/COFF has no weak undefined symbols for the
@@ -56,7 +56,7 @@ never notice.
 ## eglGetProcAddress is the load-bearing piece
 
 piglit and deqp resolve nearly every GL entry point at startup and abort on a
-NULL for a core name. `src/egl_impl.c` carries a table of all 142 GLES2 core
+NULL for a core name. `src/egl/egl_impl.c` carries a table of all 142 GLES2 core
 names from `src/GLES2/gl2.h`, each pointing at the matching
 `aex_gl_es2_*` function. The signatures are ABI-identical by construction (that
 is what the compile-time `#define` shim already guarantees), so the table
@@ -87,7 +87,7 @@ advertisement is what removes the need for a second shared object.
   `eglGetPlatformDisplay`, images, fences, or client buffers.
 
 These refusals are the same choice as the fixed capability table in
-`src/gl_es2_caps.c`: the implementation advertises what it actually does, and
+`src/gl/gl_es2_caps.c`: the implementation advertises what it actually does, and
 the test asserts the absences.
 
 ## dEQP-GLES2 runs (harness in `test/deqp`)

@@ -74,15 +74,15 @@ this whole comparison.
 **`mulle-aex-gl`** — an implementation. Fork of `kingletbv/aex-gl`, Apache-2.0,
 C11, dependency-light. It contains:
 
-- a hand-written GLSL ES 1.00 parser (`src/glsl_es_1.c`, 2,824 LOC) with the
+- a hand-written GLSL ES 1.00 parser (`src/compiler/glsl_es_1.c`, 2,824 LOC) with the
   preprocessor delegated to `mulle-cpp-engine`,
-- two levels of IR (`src/ir.c`, 4,220 LOC `sl_ir.c`) and a **software
+- two levels of IR (`src/compiler/ir.c`, 4,220 LOC `sl_ir.c`) and a **software
   interpreter** over "execution chains" of up to 256 fragment lanes
-  (`src/sl_execution.c`, 4,820) — no JIT, no LLVM,
+  (`src/shader/sl_execution.c`, 4,820) — no JIT, no LLVM,
 - a software rasterizer, clipper, blitter and sampler
   (`primitive_assembly.c` 3,606, `blitter.c` 3,477, `sampler_2d.c` 2,647,
   `rasterizer.c` 1,304),
-- 240 builtin prototypes (`src/builtins.c`, 11,792),
+- 240 builtin prototypes (`src/shader/builtins.c`, 11,792),
 - two optional GPU backends behind a one-call seam: Vulkan (2,332) and D3D11
   (1,739), fed by an AST→SPIR-V and an AST→HLSL emitter.
 
@@ -173,7 +173,7 @@ This is the correction, stated carefully because it changes a gap entry.
 `mulle-aex-gl` **supports multiple GLES2 contexts**. What it has is:
 
 - a per-thread *current* context via TLS (`tc_set_context` / `tc_get_context`,
-  `src/thread_context.c`),
+  `src/gl/thread_context.c`),
 - a lazily created, process-wide **default context** used when the calling thread
   has no current context (`tc_get_default_context`, cleaned up via `atexit`),
 - per-context locking (a `mulle_thread_mutex_t` taken and released around the
@@ -377,7 +377,7 @@ program (`Invalid write of size 8` in `sl_program_detach_shader`). And
 `sl_program_link` allocates a register slab per link, but re-linking overwrote the
 slab and exec-chain pointers without freeing the old ones, so every
 `glLinkProgram` after the first leaked its predecessor's registers. Both are
-fixed in `src/sl_program.c` and `src/sl_execution.c`, and the test is clean under
+fixed in `src/compiler/sl_program.c` and `src/shader/sl_execution.c`, and the test is clean under
 valgrind. C7 added the host log/debug callbacks
 (`gl_es2_ctx_set_log_callback` / `gl_es2_ctx_set_debug_callback`), covered by
 `test/69-log-callback`; the log writer buffers multi-piece lines so a callback
@@ -489,7 +489,7 @@ The claims that matter most, and the command that checked each one.
 
 | Claim | Check |
 |---|---|
-| 142/142 GLES2 core entry points | `grep -c GL_APICALL 3rdparty/khronos/GLES2/gl2.h` = 142; `grep -c 'GL_ES2_FUNCTION_ID(' src/gl_es2_impl.c` = 144 (142 GL + `run_debug_shader`, `get_shader_debug_string`); `grep -cE '^#define gl[A-Z]' src/GLES2/gl2.h` = 142 |
+| 142/142 GLES2 core entry points | `grep -c GL_APICALL 3rdparty/khronos/GLES2/gl2.h` = 142; `grep -c 'GL_ES2_FUNCTION_ID(' src/gl/gl_es2_impl.c` = 144 (142 GL + `run_debug_shader`, `get_shader_debug_string`); `grep -cE '^#define gl[A-Z]' src/GLES2/gl2.h` = 142 |
 | total ~101.6k LOC | `find src -name '*.[ch]' \| xargs wc -l` = 101,598 |
 | the 9 module sizes quoted | `wc -l` on each file |
 | **multiple contexts, TLS current, default fallback** | `src/thread_context.{c,h}`; `gl_es2_ctx()` at `gl_es2_context.c:826`; comment at `:833-837`; `is_egl_context_` comment at `:562` |
@@ -504,8 +504,8 @@ The claims that matter most, and the command that checked each one.
 | Vulkan no longer serializes per flush | `aex_vulkan_backend.c` `vk_frame_submit` submits with `frame_fence_` and returns; `vk_wait_frame` waits at reuse; the one-shot `vk_end_submit` path still waits by design |
 | MSAA unsupported | `gl_es2_impl.c:3744,3967,4283` — `SAMPLE_BUFFERS`/`SAMPLES` return false/0, "not supported as of yet" |
 | compressed textures rejected | `gl_es2_impl.c:1738-1752`, `GL_INVALID_ENUM`, "Don't support compressed textures" |
-| extension string is `src/gl_es2_caps.c` `gl_es2_cap_extensions_` only | moved out of `gl_es2_impl.c` `GetString` by C2; the descriptor is now the single source of truth |
-| vertex + fragment stages only | `src/sl_shader.h:39-42` |
+| extension string is `src/gl/gl_es2_caps.c` `gl_es2_cap_extensions_` only | moved out of `gl_es2_impl.c` `GetString` by C2; the descriptor is now the single source of truth |
+| vertex + fragment stages only | `src/compiler/sl_shader.h:39-42` |
 | points implemented (upstream said missing) | `primitive_assembly_expand_point_rows` at `primitive_assembly.c:1274`, used at `:1516` |
 | all 7 primitive modes | `primitive_assembly.h:58-64` |
 | 66 test directories | `ls -d test/*/ \| wc -l` = 66 |

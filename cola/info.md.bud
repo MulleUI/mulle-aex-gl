@@ -2,7 +2,7 @@
 
 The mulle-sde build integration is in place:
 
-- the GLSL parser is hand-written (`src/glsl_es_1.c`); the original
+- the GLSL parser is hand-written (`src/compiler/glsl_es_1.c`); the original
   `grammar/glsl_es_1.cbrt` is archived and not built,
 - the preprocessor is provided by `mulle-cpp-engine` (`mulle-cpp-lexer` is
   pulled in with it), so there are no generated preprocessor sources or

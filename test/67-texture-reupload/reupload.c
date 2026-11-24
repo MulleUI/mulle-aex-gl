@@ -20,7 +20,7 @@
  * second TexImage2D on the same level frees that bitmap and replaces it. If the
  * flush happens after the free, the backend writes into freed memory. The
  * upload path therefore flushes the backend before it re-specifies storage
- * (src/gl_es2_impl.c, gl_es2_flush_before_texture_respecify).
+ * (src/gl/gl_es2_impl.c, gl_es2_flush_before_texture_respecify).
  *
  * The test draws into a texture-backed framebuffer and re-uploads the texture
  * before anything reads the frame back. It then draws the texture to the
