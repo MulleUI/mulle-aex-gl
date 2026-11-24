@@ -419,6 +419,105 @@ static int sl_exec_eq_num_components(sl_reg_alloc_kind_t kind) {
   }
 }
 
+/* Fold the comparison of one leaf of two register allocations of the same type,
+ * at a single row, into *paccum: for "==" the accumulator starts out all-ones
+ * and every component has to compare equal, for "!=" it starts out zero and one
+ * differing component settles it.
+ *
+ * A leaf that sits in an array owns num_elements_ consecutive registers, one
+ * per element, instead of a single register per component; element_index is the
+ * register offset of the element being walked and is 0 outside of arrays. It
+ * applies to every leaf below an array, structs included. */
+static int sl_exec_compound_eq_fold_row(struct sl_execution *exec, uint8_t row,
+                                        const struct sl_reg_alloc *left,
+                                        const struct sl_reg_alloc *right,
+                                        int element_index,
+                                        uint8_t *paccum, int not_equal) {
+  sl_reg_alloc_kind_t kind = left->kind_;
+  int num_components = sl_exec_eq_num_components(kind);
+  int k;
+  if (kind != right->kind_) {
+    /* Operands of == and != are of the same type (the front end checks it);
+     * there is nothing sensible to fold if that ever stops holding. */
+    return -1;
+  }
+  if (kind == slrak_struct) {
+    size_t n;
+    if (left->v_.comp_.num_fields_ != right->v_.comp_.num_fields_) return -1;
+    for (n = 0; n < left->v_.comp_.num_fields_; ++n) {
+      int r = sl_exec_compound_eq_fold_row(exec, row, left->v_.comp_.fields_ + n,
+                                           right->v_.comp_.fields_ + n,
+                                           element_index, paccum, not_equal);
+      if (r) return r;
+    }
+    return 0;
+  }
+  if (kind == slrak_array) {
+    /* == and != are not permitted on arrays, nor on a struct that holds one, so
+     * the front end keeps a shader from getting here; walk the elements anyway. */
+    size_t i;
+    size_t num_elements = left->v_.array_.num_elements_;
+    if (num_elements != right->v_.array_.num_elements_) return -1;
+    for (i = 0; i < num_elements; ++i) {
+      int r = sl_exec_compound_eq_fold_row(exec, row, left->v_.array_.head_,
+                                           right->v_.array_.head_,
+                                           element_index * (int) num_elements + (int) i,
+                                           paccum, not_equal);
+      if (r) return r;
+    }
+    return 0;
+  }
+
+  for (k = 0; k < num_components; ++k) {
+    uint8_t eq;
+    switch (kind) {
+      case slrak_float: case slrak_vec2: case slrak_vec3: case slrak_vec4:
+      case slrak_mat2: case slrak_mat3: case slrak_mat4:
+        eq = (uint8_t)(0 - (exec->float_regs_[FLOAT_REG_INDEX_NRV(left, k) + element_index][row] ==
+                            exec->float_regs_[FLOAT_REG_INDEX_NRV(right, k) + element_index][row]));
+        break;
+      case slrak_int: case slrak_ivec2: case slrak_ivec3: case slrak_ivec4:
+        eq = (uint8_t)(0 - (exec->int_regs_[INT_REG_INDEX_NRV(left, k) + element_index][row] ==
+                            exec->int_regs_[INT_REG_INDEX_NRV(right, k) + element_index][row]));
+        break;
+      case slrak_bool: case slrak_bvec2: case slrak_bvec3: case slrak_bvec4:
+        /* Booleans are not stored canonically, compare them by truthiness the
+         * way sl_exec_b_eq does. */
+        eq = (uint8_t)(0 - (!!exec->bool_regs_[BOOL_REG_INDEX_NRV(left, k) + element_index][row] ==
+                            !!exec->bool_regs_[BOOL_REG_INDEX_NRV(right, k) + element_index][row]));
+        break;
+      default:
+        /* Not something with a value to compare: a sampler is opaque and cannot
+         * be compared (the front end rejects that), as can a void. */
+        continue;
+    }
+    *paccum = not_equal ? (uint8_t)(*paccum | (uint8_t) ~eq) : (uint8_t)(*paccum & eq);
+  }
+  return 0;
+}
+
+/* GLSL ES 1.00 section 5.9: == and != operate on every type but arrays, structs
+ * included. Two structs are equal if all their members are equal; members are
+ * compared the way scalars, vectors and matrices are compared, so the whole
+ * struct folds down to a single bool. */
+static int sl_exec_compound_eq_all(struct sl_execution *exec, uint8_t row,
+                                   uint8_t *restrict chain_column, uint8_t *restrict result_column,
+                                   const struct sl_reg_alloc *left,
+                                   const struct sl_reg_alloc *right,
+                                   int not_equal) {
+  for (;;) {
+    uint8_t accum = not_equal ? 0 : 0xFF;
+    int r = sl_exec_compound_eq_fold_row(exec, row, left, right, 0, &accum, not_equal);
+    if (r) return r;
+    result_column[row] = accum;
+
+    uint8_t delta = chain_column[row];
+    if (!delta) break;
+    row += delta;
+  }
+  return 0;
+}
+
 void sl_exec_f_indir_load(uint8_t row, uint8_t *restrict chain_column, float *restrict result_column, const int64_t *restrict src_column, const float * restrict * restrict float_regs) {
   for (;;) {
     uint64_t chain;
@@ -4540,10 +4639,11 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
 
           case exop_eq:
           case exop_ne: {
-            /* GLSL ES 1.00 sections 5.9: == and != work on scalars, vectors and
-             * matrices and always yield a scalar bool. For vectors and matrices
-             * every component must match (==) or at least one must differ (!=),
-             * so fold all components rather than looking at component 0 only. */
+            /* GLSL ES 1.00 sections 5.9: == and != work on scalars, vectors,
+             * matrices and structs, and always yield a scalar bool. For vectors
+             * and matrices every component must match (==) or at least one must
+             * differ (!=); for structs it is the same fold over every member.
+             * So fold all components rather than looking at component 0 only. */
             struct sl_expr *left = eps[epi].v_.expr_->children_[0];
             struct sl_expr *right = eps[epi].v_.expr_->children_[1];
             int not_equal = (eps[epi].v_.expr_->op_ == exop_ne);
@@ -4643,6 +4743,17 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                                    BOOL_REG_PTR(eps[epi].v_.expr_, 0),
                                    left_columns, right_columns, num_components, not_equal);
                 }
+                break;
+              }
+              case slrak_struct:
+              case slrak_array: {
+                /* A struct holds no single register to compare: walk its members,
+                 * and everything below them, folding each member's components
+                 * into the one bool the expression yields. */
+                r = sl_exec_compound_eq_all(exec, (uint8_t)eps[epi].revisit_chain_, exec->exec_chain_reg_,
+                                            BOOL_REG_PTR(eps[epi].v_.expr_, 0),
+                                            EXPR_RVALUE(left), EXPR_RVALUE(right), not_equal);
+                if (r) return r;
                 break;
               }
               default:
