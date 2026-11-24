@@ -348,7 +348,12 @@ static inline void   aex_simd_sample_nearest_rgba8(
  * of texture2D() in sampler_2d.c exactly: 8.8 fixed point sub-texel address,
  * four weighted taps, integer accumulation, then /(65536*255). The per-fragment
  * wrap + fixed-point conversion (the floorf-heavy part) is vectorized; the four
- * texel byte loads and the weighted sum stay scalar, as §4d prescribes. */
+ * texel byte loads and the weighted sum stay scalar, as §4d prescribes.
+ *
+ * The seam is handled the way sampler_2d_texel_position_fp8() handles it: a
+ * fixed point position that comes out negative is less than half a texel past
+ * the u/v = 0 seam, so it is one period further in and gets a whole period
+ * added, not clamped to zero. (See the comment there.) */
 
 static inline void   aex_simd_sample_bilinear_rgba8_ref(
    float *restrict out,
@@ -364,13 +369,21 @@ static inline void   aex_simd_sample_bilinear_rgba8_ref(
       float     sm = s[ i] - __builtin_floorf( s[ i]);
       float     tm = t[ i] - __builtin_floorf( t[ i]);
       float     s_fp8 = sm * (float) width * 256.f - 128.f;
-      uint32_t  tex_s_fp8 = (uint32_t) (s_fp8 < 0.f ? 0.f : s_fp8);
+      float     t_fp8 = (1.f - tm) * (float) height * 256.f - 128.f;
+      /* REPEAT wrap about the seam, not a clamp: adding the period puts the
+       * position on the far side, where tex_s0 folds to the last texel and
+       * tex_s1 to the first, giving the blend the two texels either side of the
+       * seam require. Clamping to 0 instead would drop that blend. */
+      if( s_fp8 < 0.f)
+         s_fp8 += (float) width * 256.f;
+      if( t_fp8 < 0.f)
+         t_fp8 += (float) height * 256.f;
+      uint32_t  tex_s_fp8 = (uint32_t) s_fp8;
       uint32_t  tex_s0 = (tex_s_fp8 >> 8) & repeat_mask_s;
       uint32_t  tex_s1 = (tex_s0 + 1) & repeat_mask_s;
       uint32_t  tex_s1_fract = tex_s_fp8 & 255;
       uint32_t  tex_s0_fract = 256 - tex_s1_fract;
-      float     t_fp8 = (1.f - tm) * (float) height * 256.f - 128.f;
-      uint32_t  tex_t_fp8 = (uint32_t) (t_fp8 < 0.f ? 0.f : t_fp8);
+      uint32_t  tex_t_fp8 = (uint32_t) t_fp8;
       uint32_t  tex_t0 = (tex_t_fp8 >> 8) & repeat_mask_t;
       uint32_t  tex_t1 = (tex_t0 + 1) & repeat_mask_t;
       uint32_t  tex_t1_fract = tex_t_fp8 & 255;
@@ -426,8 +439,13 @@ static inline void   aex_simd_sample_bilinear_setup_avx2(
                                                                  _mm256_set1_ps( height)),
                                                     _mm256_set1_ps( 256.f)),
                                    _mm256_set1_ps( 128.f));
-   __m256i  s_fp = _mm256_cvttps_epi32( _mm256_max_ps( s_fp8, zero));
-   __m256i  t_fp = _mm256_cvttps_epi32( _mm256_max_ps( t_fp8, zero));
+   __m256   s_period = _mm256_set1_ps( width * 256.f);
+   __m256   t_period = _mm256_set1_ps( height * 256.f);
+   /* REPEAT wrap, not clamp (see the reference kernel above). */
+   __m256i  s_fp = _mm256_cvttps_epi32( _mm256_add_ps( s_fp8,
+                     _mm256_and_ps( _mm256_cmp_ps( s_fp8, zero, _CMP_LT_OQ), s_period)));
+   __m256i  t_fp = _mm256_cvttps_epi32( _mm256_add_ps( t_fp8,
+                     _mm256_and_ps( _mm256_cmp_ps( t_fp8, zero, _CMP_LT_OQ), t_period)));
    __m256i  m_s = _mm256_set1_epi32( (int) repeat_mask_s);
    __m256i  m_t = _mm256_set1_epi32( (int) repeat_mask_t);
    __m256i  ts0 = _mm256_and_si256( _mm256_srli_epi32( s_fp, 8), m_s);
@@ -531,8 +549,12 @@ static inline void   aex_simd_sample_bilinear_setup_sse(
                                                             _mm_set1_ps( height)),
                                                 _mm_set1_ps( 256.f)),
                                    _mm_set1_ps( 128.f));
-      __m128i  s_fp = _mm_cvttps_epi32( _mm_max_ps( s_fp8, zero));
-      __m128i  t_fp = _mm_cvttps_epi32( _mm_max_ps( t_fp8, zero));
+      __m128i  s_fp = _mm_cvttps_epi32( _mm_add_ps( s_fp8,
+                        _mm_and_ps( _mm_cmplt_ps( s_fp8, zero),
+                                    _mm_set1_ps( width * 256.f))));
+      __m128i  t_fp = _mm_cvttps_epi32( _mm_add_ps( t_fp8,
+                        _mm_and_ps( _mm_cmplt_ps( t_fp8, zero),
+                                    _mm_set1_ps( height * 256.f))));
       __m128i  m_s = _mm_set1_epi32( (int) repeat_mask_s);
       __m128i  m_t = _mm_set1_epi32( (int) repeat_mask_t);
       __m128i  ts0 = _mm_and_si128( _mm_srli_epi32( s_fp, 8), m_s);
@@ -606,8 +628,13 @@ static inline void   aex_simd_sample_bilinear_setup_neon(
                                       vdupq_n_f32( 128.f));
       float32x4_t  t_fp8 = vsubq_f32( vmulq_n_f32( vmulq_n_f32( vsubq_f32( vdupq_n_f32( 1.f), tm), height), 256.f),
                                       vdupq_n_f32( 128.f));
-      int32x4_t    s_fp = vcvtq_s32_f32( vmaxq_f32( s_fp8, zero));
-      int32x4_t    t_fp = vcvtq_s32_f32( vmaxq_f32( t_fp8, zero));
+      /* REPEAT wrap, not clamp (see the reference kernel above). */
+      int32x4_t    s_fp = vcvtq_s32_f32( vbslq_f32( vcltq_f32( s_fp8, zero),
+                                                   vaddq_f32( s_fp8, vdupq_n_f32( width * 256.f)),
+                                                   s_fp8));
+      int32x4_t    t_fp = vcvtq_s32_f32( vbslq_f32( vcltq_f32( t_fp8, zero),
+                                                   vaddq_f32( t_fp8, vdupq_n_f32( height * 256.f)),
+                                                   t_fp8));
       int32x4_t    m_s = vdupq_n_s32( (int) repeat_mask_s);
       int32x4_t    m_t = vdupq_n_s32( (int) repeat_mask_t);
       int32x4_t    ts0 = vandq_s32( vshrq_n_s32( s_fp, 8), m_s);
