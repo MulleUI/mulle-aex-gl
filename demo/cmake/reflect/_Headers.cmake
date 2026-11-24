@@ -88,8 +88,11 @@ set( PUBLIC_HEADERS
 ../src/debug_dump.h
 src/demo-common.h
 src/demo-version.h
+../src/egl_impl.h
 ../src/fragment_buffer.h
+../src/gl_es2_caps.h
 ../src/gl_es2_context.h
+../src/gl_es2_format.h
 ../src/gl_es2_impl.h
 ../src/gl_es2_impl_types.h
 ../src/gl_es2_log.h
@@ -138,7 +141,6 @@ src/main-nanovg.h
 ../src/source_gen.h
 ../src/sym_table.h
 ../src/thread_context.h
-../src/thread_mutex.h
 ../src/viewport_transformation.h
 )
 

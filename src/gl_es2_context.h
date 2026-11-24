@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling; documented and exported the context lifetime API and added a guarded <stddef.h> include (2026). */
+/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling; documented and exported the context lifetime API and added a guarded <stddef.h> include; replaced the thread_mutex wrapper with mulle_thread_mutex_t directly (2026). */
 
 #ifndef GL_ES2_CONTEXT_H
 #define GL_ES2_CONTEXT_H
@@ -21,6 +21,11 @@
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED
 #include <stdint.h>
+#endif
+
+#ifndef MULLE_CORE_H_INCLUDED
+#define MULLE_CORE_H_INCLUDED
+#include <mulle-core/mulle-core.h>
 #endif
 
 #ifndef STDDEF_H_INCLUDED
@@ -71,11 +76,6 @@
 #ifndef RASTERIZER_H_INCLUDED
 #define RASTERIZER_H_INCLUDED
 #include "rasterizer.h"
-#endif
-
-#ifndef THREAD_MUTEX_H_INCLUDED
-#define THREAD_MUTEX_H_INCLUDED
-#include "thread_mutex.h"
 #endif
 
 #ifndef AEX_BACKEND_H_INCLUDED
@@ -364,7 +364,9 @@ struct gl_es2_shader {
 typedef void (*gl_es2_log_callback)(void *user_data, const char *text);
 
 struct gl_es2_context {
-  struct thread_mutex lock_;
+  /* Serializes GL calls on this context: gl_es2_ctx() takes it and
+   * gl_es2_ctx_release() gives it back. See the context lifetime API below. */
+  mulle_thread_mutex_t lock_;
 
   /* Optional GPU backend. NULL means the software rasterizer is used directly,
    * which is the reference path and the default. A backend that installs itself

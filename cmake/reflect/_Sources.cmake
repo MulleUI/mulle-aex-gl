@@ -69,6 +69,5 @@ src/sl_uniforms.c
 src/source_gen.c
 src/sym_table.c
 src/thread_context.c
-src/thread_mutex.c
 src/viewport_transformation.c
 )

@@ -28,8 +28,11 @@ set( SOURCES
 ../src/data_buffer.c
 ../src/debug_dump.c
 src/demo-common.c
+../src/egl_impl.c
 ../src/fragment_buffer.c
+../src/gl_es2_caps.c
 ../src/gl_es2_context.c
+../src/gl_es2_format.c
 ../src/gl_es2_impl.c
 ../src/gl_es2_log.c
 ../src/glsl_es1_assist.c
@@ -77,7 +80,6 @@ src/smiley-data.c
 ../src/source_gen.c
 ../src/sym_table.c
 ../src/thread_context.c
-../src/thread_mutex.c
 ../src/viewport_transformation.c
 src/world-data.c
 )

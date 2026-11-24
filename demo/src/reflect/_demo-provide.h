@@ -38,8 +38,11 @@
 #include "debug_dump.h"
 #include "demo-common.h"
 #include "demo-version.h"
+#include "egl_impl.h"
 #include "fragment_buffer.h"
+#include "gl_es2_caps.h"
 #include "gl_es2_context.h"
+#include "gl_es2_format.h"
 #include "gl_es2_impl.h"
 #include "gl_es2_impl_types.h"
 #include "gl_es2_log.h"
@@ -88,7 +91,6 @@
 #include "source_gen.h"
 #include "sym_table.h"
 #include "thread_context.h"
-#include "thread_mutex.h"
 #include "viewport_transformation.h"
 
 

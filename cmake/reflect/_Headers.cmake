@@ -110,7 +110,6 @@ src/sl_unop_snippet_inc.h
 src/source_gen.h
 src/sym_table.h
 src/thread_context.h
-src/thread_mutex.h
 src/viewport_transformation.h
 )
 
