@@ -55,63 +55,146 @@ Three flags are not optional and the script always passes them:
 `run-deqp.sh` changes into the module directory before running: deqp-gles2
 loads its shader and data files relative to it.
 
+Point `AEXGL_LIBDIR` at a snapshot of `test/dependency/Debug/lib` when a run
+must not race a rebuild — the shim stays mapped for the length of the run, and
+overwriting a mapped `.so` is a good way to get a bogus result.
+
 ## Status
 
-Run on 2026-11-23 with the shim built from this tree:
+Run on 2026-11-24 against `libsnap25`, the whole
+`dEQP-GLES2.functional.shaders.*` group:
+
+| | |
+|---|---|
+| cases | 10252 |
+| pass | 10175 |
+| not-supported | 51 |
+| fail | 26 |
+
+`run-deqp.sh` counts dEQP's `Fail` and its `QualityWarning` alike as failures;
+the split is 24 and 2. Two full runs were compared case for case and did not
+differ, which matters because dEQP's image comparison is not perfectly stable
+and a single run can flatter or slander a change.
+
+Everything but three clusters is clean:
 
 | Slice | Result |
 |---|---|
-| `dEQP-GLES2.info.*` | 6/6 |
-| `dEQP-GLES2.functional.buffer.*` | 49/49 |
-| `dEQP-GLES2.functional.shaders.constants.*` | 47/81 |
+| `shaders.operator.*` | 2949/2949 |
+| `shaders.matrix.*` | 738/738 |
+| `shaders.swizzles.*` | 648/648 |
+| `shaders.loops.*` | 625/625 |
+| `shaders.indexing.*` | 568/568 |
+| `shaders.conversions.*` | 524/524 |
+| `shaders.constant_expressions.*` | 463/463 |
+| `shaders.functions.*` | 271/271 |
+| `shaders.invalid_implicit_conversions.*` | 256/256 |
+| `shaders.keywords.*` | 188/188 |
+| `shaders.struct.*` | 102/102 |
+| `shaders.constants.*` | 81/81 |
+| `shaders.random.*` | 1861/1900 |
+| `shaders.scoping.*` | 78/82 |
+| `shaders.linkage.*` | 50/58 |
+| `shaders.preprocessor.*` | 518/532 |
+| `shaders.texture_functions.*` | 8/20 |
 
-The failures are driver bugs, not shim bugs, and none of them is in a skip
-list — a skip list is for things the fixed capability table rules out
-(compressed textures, NPOT, float textures, instancing, window surfaces), not
-for hiding these. Two root causes were reproduced with a standalone probe
-(draw a full-screen triangle, `ReadPixels` the centre pixel):
+The matrix and indexing groups are the ones that were not clean a day earlier;
+the register-indirection bugs behind both are pinned against regressions in
+`test/112-matrix-ops`, which reads the shape of a matrix column back out of a
+rendered pixel.
 
-**`const`-qualified variables evaluate to zero.**
+### The 26 failures
 
-``` glsl
-const float c = 0.5;
-varying float v;
-void main() { v = c; }              // renders 0.0
-```
+Three clusters, all of them the shim accepting something the spec forbids.
+Every expectation below is dEQP's own, quoted from the case data.
 
-`float c = 0.5;` (non-const) renders `0.5`, and `10.0 / 20.0` (literal folding)
-also renders `0.5`. This accounts for the `const_float_*` failures in
-`shaders.constants.*`, including `const_float_scope_shawdowing_*` and
-`const_float_from_vec[234]_*`.
+`linkage.*` — 8, from `data/gles2/shaders/linkage.test`:
 
-**`bool == bool` is false.**
+- `invalid_varying_type_bool` ("boolean varying used") and
+  `invalid_varying_type_int` ("integer varying used"), both `expect
+  compile_fail`: a `varying` may only be float, vec, mat or an array of those.
+  The shaders compiled and dEQP's link then failed on them, which is why it
+  grades these two a quality warning rather than a plain failure.
+- `invalid_varying_type_struct` ("struct varying used"), `expect compile_fail`.
+  Compiled and linked.
+- `uniform_struct_precision_conflict_1..4` ("Vertex side struct has highp,
+  fragment side struct mediump", and three more precision pairs), `expect
+  link_fail`: the same uniform struct declared at a different precision in the
+  two shaders. Both linked.
+- `varying_illegal_usage_1` ("varying not declared in vertex shader, but
+  statically used in fragment shader"), `expect link_fail`. Passed.
 
-``` glsl
-bool b = true;
-bool r = (b == true);               // r is false
-```
+`texture_functions.invalid.*` — 4, from
+`data/gles2/shaders/invalid_texture_functions.test`, all `expect compile_fail`:
 
-`float == float`, `float <= float` and `int == int` all work, and a
-`uniform bool` reaches `vec4(bool)` correctly. This accounts for `bool_0_*` and
-`bool_1_*`.
+- `texture2d_bias_in_vertex`, `texturecube_bias_in_vertex` —
+  `texture2D(s, uv, bias)` / `textureCube(s, vec3, bias)` in a *vertex* shader.
+- `texture2dlod_in_fragment`, `texturecubelod_in_fragment` —
+  `texture2DLod(s, uv, lod)` / `textureCubeLod(s, vec3, lod)` in a *fragment*
+  shader.
 
-Two further failures seen in the shaders slice:
+`preprocessor.*` — 14, engine-side; see below.
 
-- `shaders.builtin_variable.*` compare `gl_Max*` builtins against
-  `glGetIntegerv` in a shader; they fail image comparison on the same
-  const/bool paths.
-- `shaders.builtin_variable.pointcoord` stops with
-  `Invalid GL_ALIASED_POINT_SIZE_RANGE`: the fixed capability table reports a
-  minimum point size of `0`, and dEQP rejects a range whose low end is not
-  positive.
+### The 51 not-supported
 
-The EGL layer itself is holding up: display/config/context/surface lifetime,
-make-current, and the 142-name `eglGetProcAddress` table all work. Three shim
-bugs were found and fixed on the way in: `eglGetError` reported `0` instead of
-`EGL_SUCCESS` (`0x3000`) for a fresh thread, a non-zero `EGL_CONTEXT_FLAGS_KHR`
-was not handled at all (dEQP always sends the attribute, with `0`), and
+They are the fixed capability table, not a skip list. ES 2.0 lets an
+implementation have zero vertex texture units, and the shim reports
+`GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS = 0`, so:
+
+- 39 `shaders.random.texture.vertex.*` stop with "Shader requires 1 sampler(s).
+  Implementation supports 0" — dEQP reads the reported limit.
+- 8 `shaders.texture_functions.vertex.*` stop with "Vertex shader texture access
+  is not supported" — dEQP's own check, same underlying fact.
+
+The remaining 4 are `shaders.scoping.valid.while_condition_variable_hides_*`,
+which dEQP's own `scoping.test` guards with `require full_glsl_es_100_support`:
+the case declares a variable inside a `while` condition, ESSL 1.00 makes a
+while condition an expression, and the shim rejects the declaration. dEQP,
+seeing compilation fail, assumes the implementation does not implement the full
+GLSL ES 100 and grades the case not-supported rather than failing it. This is
+the one place where the two disagree about what is valid, and dEQP's escape
+hatch happens to land on the right side of it.
+
+### The EGL layer
+
+It is holding up: display/config/context/surface lifetime, make-current, and
+the 142-name `eglGetProcAddress` table all work. Three shim bugs were found and
+fixed on the way in: `eglGetError` reported `0` instead of `EGL_SUCCESS`
+(`0x3000`) for a fresh thread, a non-zero `EGL_CONTEXT_FLAGS_KHR` was not
+handled at all (dEQP always sends the attribute, with `0`), and
 `eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS)` answered the empty string, so
 dEQP fell back to `dlopen("libGLESv2.so")` instead of `eglGetProcAddress`.
+
+### How it got here
+
+The first full `shaders.*` run (2026-11-23) failed `shaders.constants.*` at
+47/81 and had `shaders.builtin_variable.*` failing image comparison. Both root
+causes were reproduced with a standalone probe (draw a full-screen triangle,
+`ReadPixels` the centre pixel):
+
+- A `const`-qualified variable evaluated to zero:
+
+  ``` glsl
+  const float c = 0.5;
+  varying float v;
+  void main() { v = c; }              // rendered 0.0
+  ```
+
+  `float c = 0.5;` (non-const) rendered `0.5`, and `10.0 / 20.0` (literal
+  folding) also rendered `0.5`.
+
+- `bool == bool` was false:
+
+  ``` glsl
+  bool b = true;
+  bool r = (b == true);               // r was false
+  ```
+
+  while `float == float`, `float <= float` and `int == int` all worked.
+
+Both are fixed (see the commit log), and `shaders.constants.*` and
+`shaders.builtin_variable.*` — the `gl_Max*` comparisons and `pointcoord`
+included — are clean now as well.
 
 ## `functional.shaders.preprocessor.*`
 
