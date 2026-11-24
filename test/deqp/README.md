@@ -112,3 +112,56 @@ bugs were found and fixed on the way in: `eglGetError` reported `0` instead of
 was not handled at all (dEQP always sends the attribute, with `0`), and
 `eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS)` answered the empty string, so
 dEQP fell back to `dlopen("libGLESv2.so")` instead of `eglGetProcAddress`.
+
+## `functional.shaders.preprocessor.*`
+
+Run on 2026-11-24 against `libsnap21`:
+
+| | |
+|---|---|
+| cases | 532 |
+| pass | 518 |
+| not-supported | 0 |
+| fail | 14 |
+
+The GLSL preprocessor belongs to `mulle-cpp-engine`; the shim reaches it through
+the adapter in `src/pp/pp.c` and only sees the engine's output token stream, so
+directive-level strictness is the engine's business. 118 of the cases failed
+before this round. They were filed as five reports in that worktree and all five
+are accepted and in effect — but only after the dependency is rebuilt from it:
+
+``` sh
+cd test
+mulle-sde test clean tidy
+mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
+```
+
+`clean tidy` is what makes this work: the dependency is re-stashed from the
+sibling `mulle-cpp-engine` / `mulle-cpp-lexer` checkouts, so without it the shim
+keeps linking the previously built `libmulle-cpp-engine.so` and the fix appears
+to do nothing.
+
+The 14 that are left are seven inputs, all of them engine-side and none of them
+shim-side; they are filed with reproductions in
+`BUGREPORT-glsl-preprocessor-residuals.md` in the engine worktree:
+
+| dEQP case | cause |
+|---|---|
+| `function_definitions.function_definition_with_comments` | trailing comment becomes part of a macro parameter name |
+| `function_redefinitions.function_redefinition_2` | same, plus a redefinition rule that must be whitespace-sensitive |
+| `object_redefinitions.invalid_object_whitespace` | that same rule: `(AAA - 1.0)` vs `(AAA- 1.0)` must be an error |
+| `builtin.invalid_line_file_1`, `_3` | `#line` accepts a non-integer source-string-number and trailing tokens |
+| `invalid_conditionals.tokens_after_endif` | trailing tokens after `#endif` are not seen when the region closed is inactive |
+| `predefined_macros.line_2` | gcc and clang disagree where a `__LINE__` in a replacement list gets its line; dEQP follows clang |
+
+Nothing is in a skip list. The one case that is a decision rather than a repair is
+`line_2`: C11 6.10.8.4 says only "the presumed line number of the current source
+line", gcc answers with the line of the macro name and clang with the line of the
+closing parenthesis, and dEQP follows clang.
+
+`__FILE__` needs no shim help: ESSL 1.00 §3.4 gives it an integer value, and the
+engine's GLSL dialect now expands `__FILE__` — and the second operand of
+`#line` — to the source-string-number, so the adapter passes numbers on and a
+string token in the engine's output can only be one the shader spelled out.
+`test/80-glsl/glsl-preprocessor.c` pins `float(__FILE__)`, `#line 1 10`, and
+`test/80-glsl/glsl-reject.c` pins the string literal still being a syntax error.
