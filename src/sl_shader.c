@@ -336,6 +336,20 @@ int sl_shader_compile(struct sl_shader *sh) {
   cc.shader_is_vertex_ = (sh->type_ == SLST_VERTEX_SHADER);
   cc.shader_is_fragment_ = (sh->type_ == SLST_FRAGMENT_SHADER);
 
+  /* The predeclared default precisions of the stage (OpenGL ES 2.0 4.5.4).
+   * A declaration without a precision qualifier takes the default in effect
+   * where it appears; the fragment language has no default float precision
+   * until a "precision ... float;" statement supplies one, which is why
+   * default_float_precision_ stays 0 there. */
+  cc.default_sampler_precision_ = SL_TYPE_QUALIFIER_LOW_PRECISION;
+  if (cc.shader_is_vertex_) {
+    cc.default_float_precision_ = SL_TYPE_QUALIFIER_HIGH_PRECISION;
+    cc.default_int_precision_ = SL_TYPE_QUALIFIER_HIGH_PRECISION;
+  }
+  else if (cc.shader_is_fragment_) {
+    cc.default_int_precision_ = SL_TYPE_QUALIFIER_MEDIUM_PRECISION;
+  }
+
   /* Have glsl_es1_compiler use sl_shader's compilation-unit instead of creating its own */
   cc.cu_ = &sh->cu_;
 

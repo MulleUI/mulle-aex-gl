@@ -509,6 +509,66 @@ static int   parse_type_specifier_no_prec( struct glsl_es1_stack *p,
 }
 
 
+/* Where a "precision <qualifier> <type>;" statement stores its new default, or
+ * NULL for a type that carries no precision in the language. OpenGL ES 2.0
+ * 4.5.3 groups the types into three: the floating point types, the integer
+ * types, and the sampler types (bool, void and structs keep none). */
+static int   *default_precision_slot( struct glsl_es1_compiler *cc,
+                                     struct sl_type *t)
+{
+   struct sl_type   *u;
+
+   u = sl_type_unqualified( t);
+   if( ! u)
+      return( NULL);
+
+   switch( u->kind_)
+   {
+      case sltk_float:
+      case sltk_vec2:
+      case sltk_vec3:
+      case sltk_vec4:
+      case sltk_mat2:
+      case sltk_mat3:
+      case sltk_mat4:
+         return( &cc->default_float_precision_);
+
+      case sltk_int:
+      case sltk_ivec2:
+      case sltk_ivec3:
+      case sltk_ivec4:
+         return( &cc->default_int_precision_);
+
+      case sltk_sampler2D:
+      case sltk_samplerCube:
+         return( &cc->default_sampler_precision_);
+
+      default:
+         return( NULL);
+   }
+}
+
+
+/* The precision a declaration that names no qualifier of its own takes for the
+ * type t. A type that already carries a precision keeps it, and a type the
+ * language gives no precision gets none. */
+static int   default_precision_for_type( struct glsl_es1_compiler *cc,
+                                        struct sl_type *t)
+{
+   int   *slot;
+
+   if( ! t)
+      return( 0);
+   if( sl_type_qualifiers( t) & (SL_TYPE_QUALIFIER_HIGH_PRECISION |
+                                 SL_TYPE_QUALIFIER_MEDIUM_PRECISION |
+                                 SL_TYPE_QUALIFIER_LOW_PRECISION))
+      return( 0);
+
+   slot = default_precision_slot( cc, t);
+   return( slot ? *slot : 0);
+}
+
+
 static int   parse_type_specifier( struct glsl_es1_stack *p,
                                   struct sl_type **out)
 {
@@ -522,7 +582,19 @@ static int   parse_type_specifier( struct glsl_es1_stack *p,
    r = parse_type_specifier_no_prec( p, &t);
    if( r)
       return( r);
-   if( have_precision)
+   if( ! have_precision)
+   {
+      /* No qualifier of its own: the declaration takes the stage default for
+       * its type, if the language has one (OpenGL ES 2.0 4.5.3). Resolving it
+       * here, where the type is built, is what lets the link-time uniform
+       * comparison see the same precision on a uniform that one shader spells
+       * out and the other inherits. A fragment float with no default is left
+       * unqualified on purpose (default_precision_for_type() answers 0), so
+       * that the "No precision specified" check in parse_init_declarator_list()
+       * still fires. */
+      precision = default_precision_for_type( p->cc_, t);
+   }
+   if( precision)
    {
       t = sl_type_base_qualified_type( p->cc_->tb_, t, precision);
       if( ! t)
@@ -2597,8 +2669,14 @@ static int   parse_init_declarator_list( struct glsl_es1_stack *p,
             type = array_type;
       }
 
+      /* A fragment shader's floating point types have no default precision
+       * until a "precision ... float;" statement (or a qualifier) supplies one
+       * (OpenGL ES 2.0 4.5.4); parse_type_specifier() leaves such a type
+       * unqualified on purpose, which is what this check keys on. In the vertex
+       * language the default is highp, so default_float_precision_ is set and
+       * this never fires. */
       if( p->cc_->shader_is_fragment_ &&
-          ! p->cc_->fragment_default_float_precision_ &&
+          ! p->cc_->default_float_precision_ &&
           type_requires_float_precision( type))
          dx_error_loc( p->cc_->dx_, &name_tk->situs_,
                        "No precision specified for \"%s\"; declare a default float precision or use a precision qualifier",
@@ -2877,6 +2955,7 @@ static int   parse_declaration( struct glsl_es1_stack *p,
    struct pptk        *name_tk;
    struct sl_type     *type;
    struct sl_stmt     *list;
+   int                 *slot;
    int                 precision;
    int                 r;
 
@@ -2901,15 +2980,12 @@ static int   parse_declaration( struct glsl_es1_stack *p,
       r = parse_type_specifier_no_prec( p, &type);
       if( r)
          return( r);
-      if( p->cc_->shader_is_fragment_ && precision &&
-          type_is_float_precision_kind( type))
-         p->cc_->fragment_default_float_precision_ = 1;
-      if( precision)
-      {
-         type = sl_type_base_qualified_type( p->cc_->tb_, type, precision);
-         if( ! type)
-            return( parser_nomem( p));
-      }
+      /* The statement replaces the default of its type family for the rest of
+       * the shader (OpenGL ES 2.0 4.5.3), which is what a later declaration
+       * without a qualifier of its own then takes. */
+      slot = default_precision_slot( p->cc_, type);
+      if( slot && precision)
+         *slot = precision;
       return( expect_token( p, PPTK_SEMICOLON));
    }
 
@@ -2985,6 +3061,15 @@ static int   parse_declaration( struct glsl_es1_stack *p,
                   p->cc_->shader_is_fragment_)
             dx_error_loc( p->cc_->dx_, &name_tk->situs_,
                           "Error: \"attribute\" variables are not allowed in fragment shaders");
+         /* A varying may only be float, vector, matrix, or an array of those
+          * (OpenGL ES 2.0 4.3.5); bool, int and struct varyings are compile
+          * errors. The base type is inspected before
+          * parse_init_declarator_list() wraps it in an array, so an array of a
+          * forbidden type is caught as well. */
+         if( (qualifiers & SL_TYPE_QUALIFIER_VARYING) &&
+             ! type_is_float_precision_kind( type))
+            dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                          "Error: \"varying\" variables must be float, vector or matrix type");
       }
    }
 

@@ -92,9 +92,18 @@ struct glsl_es1_compiler {
    * the same parser, so the check has to be suppressed for them. */
   unsigned parsing_builtin_:1;
 
-  /* Fragment shaders have no default float precision until a precision
-   * statement for a floating-point type is seen. */
-  unsigned fragment_default_float_precision_:1;
+  /* The default precisions in effect, one per kind family. A declaration with
+   * no precision qualifier of its own takes the default for its type, and a
+   * "precision <qualifier> <type>;" statement replaces that default for the
+   * rest of the shader (OpenGL ES 2.0 4.5.3). The shader stage seeds these
+   * (4.5.4: the vertex language starts at highp float/int, the fragment
+   * language at mediump int and no float default at all, both at lowp
+   * samplers); see sl_shader_compile(). 0 means "no default", which for a
+   * fragment shader's float types is where "No precision specified..." comes
+   * from. */
+  int default_float_precision_;
+  int default_int_precision_;
+  int default_sampler_precision_;
 
   /* The last type specifier parsed and reduced inside the grammar. This is
    * used for declarator lists to assign the type in place of their identifiers.

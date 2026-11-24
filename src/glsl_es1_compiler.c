@@ -86,7 +86,9 @@ void glsl_es1_compiler_init(struct glsl_es1_compiler *cc) {
   cc->shader_is_vertex_ = 0;
   cc->shader_is_fragment_ = 0;
   cc->parsing_builtin_ = 0;
-  cc->fragment_default_float_precision_ = 0;
+  cc->default_float_precision_ = 0;
+  cc->default_int_precision_ = 0;
+  cc->default_sampler_precision_ = 0;
   cc->last_type_specifier_ = NULL;
   cc->current_function_prototype_ = NULL;
   cc->cu_ = NULL;

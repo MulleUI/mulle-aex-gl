@@ -38,4 +38,7 @@ matrices: OK
 fragment-gl-es-precision: OK
 fragment-predefined-macros: OK
 comments: OK
-40/40 shaders accepted, 0 gaps
+varying-float-types: OK
+texture-bias-fragment: OK
+texture-lod-vertex: OK
+43/43 shaders accepted, 0 gaps

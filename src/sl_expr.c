@@ -2434,6 +2434,9 @@ struct sl_expr *sl_expr_alloc_variable(struct sl_variable *v, const struct situs
   struct sl_expr *x = sl_expr_alloc(exop_variable, loc);
   if (!x) return NULL;
   x->variable_ = v;
+  /* Note the static use; sl_program_link() asks about it for a varying the
+   * fragment shader declares but the vertex shader does not. */
+  if (v) v->is_statically_used_ = 1;
   return x;
 }
 

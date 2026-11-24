@@ -94,6 +94,13 @@ struct sl_variable {
    * function. */
   unsigned is_parameter_:1;
   size_t parameter_index_;
+
+  /* If non-zero, the variable is referenced somewhere in the shader's source
+   * (a "static use" in the language of GLSL ES 1.00 4.5.3, which cares about
+   * the reference and not whether the code runs). sl_expr_alloc_variable()
+   * raises it; sl_program_link() consults it for a varying that the fragment
+   * shader declares and the vertex shader does not. */
+  unsigned is_statically_used_:1;
 };
 
 struct sl_parameter {

@@ -611,6 +611,85 @@ static struct reject_case   reject_cases[] =
       "{\n"
       "   gl_FragColor = vec4( \"not a number\");\n"
       "}\n"
+   },
+   {
+      /* A varying may only be float, vector, matrix, or an array of those: a
+       * bool, int or struct varying is a compile error (GLSL ES 1.00 4.3.5). */
+      "varying-bool",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      0,
+      { "varying", "must be float", NULL },
+      "varying bool b;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = vec4( 0.0);\n"
+      "}\n"
+   },
+   {
+      "varying-int",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      0,
+      { "varying", "must be float", NULL },
+      "varying mediump int i;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = vec4( 0.0);\n"
+      "}\n"
+   },
+   {
+      "varying-struct",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      0,
+      { "varying", "must be float", NULL },
+      "struct S { mediump float a; };\n"
+      "varying S s;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = vec4( 0.0);\n"
+      "}\n"
+   },
+   {
+      /* The bias form of the texture function is fragment only (8.7), so the
+       * vertex shader has no matching overload and the call is rejected. */
+      "texture-bias-in-vertex",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      0,
+      { "texture2D", NULL },
+      "uniform sampler2D s;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = texture2D( s, vec2( 0.0), 1.0);\n"
+      "}\n"
+   },
+   {
+      /* ... and the Lod form is vertex only. */
+      "texture-lod-in-fragment",
+      GL_ES2_FRAGMENT_SHADER,
+      0,
+      0,
+      { "texture2DLod", NULL },
+      "precision mediump float;\n"
+      "uniform sampler2D s;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_FragColor = texture2DLod( s, vec2( 0.0), 1.0);\n"
+      "}\n"
+   },
+   {
+      /* The derivative functions are fragment only (8.10). */
+      "derivative-in-vertex",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      0,
+      { "dFdx", NULL },
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = vec4( dFdx( 1.0));\n"
+      "}\n"
    }
 };
 

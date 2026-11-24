@@ -571,6 +571,50 @@ static struct accept_case   accept_cases[] =
       "{\n"
       "   gl_Position = vec4( 0.0); // trailing\n"
       "}\n"
+   },
+   {
+      /* A varying may be float, vector, matrix, or an array of those; the
+       * 4.3.5 restriction added for varying-bool/-int/-struct must not reject
+       * any of these. */
+      "varying-float-types",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      "varying float vf;\n"
+      "varying vec3 vv;\n"
+      "varying mat4 vm;\n"
+      "varying float va[4];\n"
+      "void main(void)\n"
+      "{\n"
+      "   vf = 1.0;\n"
+      "   vv = vec3( 1.0);\n"
+      "   vm = mat4( 1.0);\n"
+      "   va[0] = 1.0;\n"
+      "   gl_Position = vec4( 0.0);\n"
+      "}\n"
+   },
+   {
+      /* The bias form of the texture function is available in a fragment
+       * shader (8.7). */
+      "texture-bias-fragment",
+      GL_ES2_FRAGMENT_SHADER,
+      0,
+      "precision mediump float;\n"
+      "uniform sampler2D s;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_FragColor = texture2D( s, vec2( 0.0), 1.0);\n"
+      "}\n"
+   },
+   {
+      /* ... and the Lod form in a vertex shader. */
+      "texture-lod-vertex",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      "uniform sampler2D s;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = texture2DLod( s, vec2( 0.0), 1.0);\n"
+      "}\n"
    }
 };
 

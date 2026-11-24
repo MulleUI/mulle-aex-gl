@@ -67,6 +67,7 @@ void sl_variable_init(struct sl_variable *v) {
   v->is_externally_initialized_ = 0;
   v->is_parameter_ = 0;
   v->parameter_index_ = 0;
+  v->is_statically_used_ = 0;
 }
 
 void sl_variable_cleanup(struct sl_variable *v) {

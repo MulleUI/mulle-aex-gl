@@ -44,4 +44,10 @@ array-out-of-bounds: OK
 ternary-type-mismatch: OK
 macro-unmatched-paren: OK
 string-literal: OK
-46/46 shaders rejected, 0 gaps
+varying-bool: OK
+varying-int: OK
+varying-struct: OK
+texture-bias-in-vertex: OK
+texture-lod-in-fragment: OK
+derivative-in-vertex: OK
+52/52 shaders rejected, 0 gaps

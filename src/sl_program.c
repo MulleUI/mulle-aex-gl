@@ -154,6 +154,53 @@ void sl_program_attach_shader(struct sl_program *prog, struct sl_shader *sh) {
   }
 }
 
+/* Two declarations of the same uniform are only compatible if their types have
+ * the same shape *and* the same precision qualifier on every component: a
+ * uniform declared "highp float" in one shader and "mediump float" in the other
+ * does not link (OpenGL ES 2.0 4.3.5). sl_are_variables_compatible() compares
+ * register allocations, which record the shape but not the precision, so a
+ * precision conflict slips past it. Storage and parameter qualifiers are not
+ * compared: both sides are uniforms by the time this runs, and varyings have a
+ * laxer rule of their own (a varying may be declared at different precisions in
+ * the two shaders and still link). */
+static int sl_types_have_same_precision(const struct sl_type *a, const struct sl_type *b) {
+  if (a == b) return 1;
+  if (!a || !b) return 0;
+
+  int precision_mask = SL_TYPE_QUALIFIER_HIGH_PRECISION |
+                       SL_TYPE_QUALIFIER_MEDIUM_PRECISION |
+                       SL_TYPE_QUALIFIER_LOW_PRECISION;
+  if ((sl_type_qualifiers(a) & precision_mask) !=
+      (sl_type_qualifiers(b) & precision_mask)) {
+    return 0;
+  }
+
+  a = sl_type_unqualified(a);
+  b = sl_type_unqualified(b);
+  if (a->kind_ != b->kind_) return 0;
+
+  switch (a->kind_) {
+    case sltk_array:
+      if (a->array_size_ != b->array_size_) return 0;
+      return sl_types_have_same_precision(a->derived_type_, b->derived_type_);
+    case sltk_struct: {
+      struct sl_type_field *af = a->fields_;
+      struct sl_type_field *bf = b->fields_;
+      if (!af || !bf) return af == bf;
+      do {
+        if (!sl_types_have_same_precision(af->type_, bf->type_)) return 0;
+        af = af->chain_;
+        bf = bf->chain_;
+      } while ((af != a->fields_) && (bf != b->fields_));
+      /* Both chains must have wrapped at the same time; if they did not, one
+       * structure has more fields than the other. */
+      return (af == a->fields_) && (bf == b->fields_);
+    }
+    default:
+      return 1;
+  }
+}
+
 static int sl_program_num_attribs_for_var(struct sl_variable *v) {
   if (!v) return 0;
   struct sl_type *t = sl_type_unqualified(v->type_);
@@ -407,6 +454,16 @@ int sl_program_link(struct sl_program *prog) {
               }
             }
           }
+          else if (fv->is_statically_used_) {
+            /* A varying declared in the fragment shader must also be declared in
+             * the vertex shader if the fragment shader statically uses it; an
+             * unused one may be declared on only one side (GLSL ES 1.00 4.5.3).
+             * deqp's linkage.varying_1 leaves the fragment varying unused and
+             * expects a successful link, linkage.varying_illegal_usage_1 uses it
+             * and expects the link to fail. */
+            dx_error(&prog->log_.dx_, "Varying \"%s\" is used in the fragment shader but not declared in the vertex shader", fv->name_);
+            return SL_ERR_INVALID_ARG;
+          }
         }
       } while (fv != prog->fragment_shader_->cu_.global_frame_.variables_);
     }
@@ -431,6 +488,14 @@ int sl_program_link(struct sl_program *prog) {
             if (!(fv_qualifiers & SL_TYPE_QUALIFIER_UNIFORM)) {
               /* Fragment shader variable of the same name is not a uniform, discard. */
               fv = NULL;
+            }
+            else if (!sl_types_have_same_precision(v->type_, fv->type_)) {
+              /* A uniform declared in both shaders must be declared the same in
+               * both, precision included (GLSL ES 1.00 4.3.5). The register
+               * allocation comparison behind sl_uniform_table_add_uniform()
+               * catches a shape difference but not a precision one. */
+              dx_error(&prog->log_.dx_, "Uniform \"%s\" is declared with incompatible types", v->name_);
+              return SL_ERR_INVALID_ARG;
             }
           }
           struct sl_uniform *new_uniform = NULL;
