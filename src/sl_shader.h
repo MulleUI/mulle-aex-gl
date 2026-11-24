@@ -92,6 +92,17 @@ struct sl_shader {
   uint32_t gl_shader_object_name_;
   unsigned gl_last_compile_status_:1;
 
+  /* For a fragment shader, whether the shader statically assigns to gl_FragColor
+   * and/or gl_FragData. Only one of the two may be written (GLSL ES 1.00 7.2),
+   * which makes this pair a compile-time check on one hand and, on the other, the
+   * answer to where the color output has to be read from after the shader has run
+   * (see primitive_assembly_process_fragments()). The flags cover an assignment
+   * anywhere in the shader, including inside a function that is never called: the
+   * rule constrains the shader's text, not what a particular draw happens to
+   * execute. */
+  unsigned writes_gl_FragColor_:1;
+  unsigned writes_gl_FragData_:1;
+
   /* Info log for shader compilation */
   struct sl_info_log gl_info_log_;
 

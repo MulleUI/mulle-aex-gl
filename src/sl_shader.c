@@ -55,6 +55,16 @@
 #include "sl_execution.h"
 #endif
 
+#ifndef SL_STMT_H_INCLUDED
+#define SL_STMT_H_INCLUDED
+#include "sl_stmt.h"
+#endif
+
+#ifndef SL_EXPR_H_INCLUDED
+#define SL_EXPR_H_INCLUDED
+#include "sl_expr.h"
+#endif
+
 #ifndef SL_PROGRAM_H_INCLUDED
 #define SL_PROGRAM_H_INCLUDED
 #include "sl_program.h"
@@ -94,6 +104,8 @@ void sl_shader_init(struct sl_shader *sh) {
   
   sh->gl_shader_object_name_ = 0; /* no name assigned yet */
   sh->gl_last_compile_status_ = 0;
+  sh->writes_gl_FragColor_ = 0;
+  sh->writes_gl_FragData_ = 0;
   sl_info_log_init(&sh->gl_info_log_);
 }
 
@@ -172,6 +184,123 @@ int sl_shader_set_source(struct sl_shader *sh, size_t num_strings, const char * 
 }
 
 
+/* -------------------------------------------------------------------------
+ * gl_FragColor / gl_FragData write analysis.
+ *
+ * A fragment shader may write to gl_FragColor or to gl_FragData, but not to both
+ * (GLSL ES 1.00 7.2). Both are ordinary variables in the compilation unit,
+ * declared by the builtin prologue, so the answer is a walk over every statement
+ * of every function for an assignment whose target resolves to one of them. It is
+ * deliberately a static walk and not a reachability analysis: the rule is a
+ * property of the shader's text, so a write on a statically dead branch, or
+ * inside a function that is never called, counts just the same (deqp's
+ * fragdata.test negative cases are written exactly like that).
+ *
+ * The same answer tells the rasterizer where the color to store comes from:
+ * gl_FragData[0] when the shader writes gl_FragData, gl_FragColor otherwise.
+ * ------------------------------------------------------------------------- */
+
+enum sl_frag_output_write {
+  slfow_none      = 0u,
+  slfow_fragcolor = 1u,
+  slfow_fragdata  = 2u
+};
+
+/* Returns the mask of {gl_FragColor, gl_FragData} that x itself, or any
+ * assignment nested within it, writes to. */
+static unsigned sl_expr_frag_output_write_mask(const struct sl_expr *x,
+                                               const struct sl_variable *fragcolor,
+                                               const struct sl_variable *fragdata) {
+  unsigned mask = slfow_none;
+  size_t n;
+
+  switch (x->op_) {
+    case exop_assign:
+    case exop_mul_assign:
+    case exop_div_assign:
+    case exop_add_assign:
+    case exop_sub_assign:
+    case exop_pre_inc:
+    case exop_pre_dec:
+    case exop_post_inc:
+    case exop_post_dec: {
+      /* Peel the lvalue down to the variable it names: gl_FragColor or
+       * gl_FragData themselves, gl_FragData[..] (an array subscript),
+       * gl_FragColor.x (a component selection), or a field of either. */
+      const struct sl_expr *lvalue = x->children_[0];
+      while (lvalue) {
+        if (lvalue->op_ == exop_variable) {
+          if (lvalue->variable_ == fragcolor) mask |= slfow_fragcolor;
+          else if (lvalue->variable_ == fragdata) mask |= slfow_fragdata;
+          break;
+        }
+        if ((lvalue->op_ == exop_array_subscript) ||
+            (lvalue->op_ == exop_component_selection) ||
+            (lvalue->op_ == exop_field_selection)) {
+          lvalue = lvalue->children_[0];
+          continue;
+        }
+        break;
+      }
+      break;
+    }
+    default:
+      break;
+  }
+
+  /* The right hand side, and the operands of a non-assignment operation, may
+   * nest further assignments, e.g. "a = (gl_FragData[0] = b);". */
+  for (n = 0; n < x->num_children_; ++n) {
+    if (x->children_[n]) {
+      mask |= sl_expr_frag_output_write_mask(x->children_[n], fragcolor, fragdata);
+    }
+  }
+  return mask;
+}
+
+/* Walks a statement list and its nested branches once, accumulating the
+ * gl_FragColor/gl_FragData write mask. The traversal mirrors
+ * sl_stmt_alloc_registers(). */
+static unsigned sl_stmt_frag_output_write_mask(struct sl_stmt *stmt_list,
+                                               const struct sl_variable *fragcolor,
+                                               const struct sl_variable *fragdata) {
+  unsigned mask = slfow_none;
+  struct sl_stmt *s;
+
+  if (!stmt_list) return slfow_none;
+
+  s = stmt_list;
+  for (;;) {
+    if (s->expr_) {
+      mask |= sl_expr_frag_output_write_mask(s->expr_, fragcolor, fragdata);
+    }
+    if (s->condition_) {
+      mask |= sl_expr_frag_output_write_mask(s->condition_, fragcolor, fragdata);
+    }
+    if (s->post_) {
+      mask |= sl_expr_frag_output_write_mask(s->post_, fragcolor, fragdata);
+    }
+
+    struct sl_stmt *child = sl_stmt_first_child(s);
+    if (child) {
+      s = child;
+    }
+    else {
+      /* At a leaf; move to the next sibling, climbing back out of a branch as
+       * needed, and stop once we would leave stmt_list. */
+      struct sl_stmt *next = NULL;
+      do {
+        next = sl_stmt_next_sibling(s);
+        if (!next) {
+          if (s->parent_ == stmt_list->parent_) return mask;
+          s = s->parent_;
+        }
+      } while (!next);
+      s = next;
+    }
+  }
+}
+
 int sl_shader_compile(struct sl_shader *sh) {
   int r = SL_ERR_OK;
 
@@ -188,6 +317,12 @@ int sl_shader_compile(struct sl_shader *sh) {
   sl_compilation_unit_init(&sh->cu_);
   sl_type_base_cleanup(&sh->tb_);
   sl_type_base_init(&sh->tb_);
+
+  /* The write-analysis below fills these in for a fragment shader; a compile that
+   * fails (or a non-fragment shader) must not leave a previous compile's answer
+   * behind. */
+  sh->writes_gl_FragColor_ = 0;
+  sh->writes_gl_FragData_ = 0;
 
   struct glsl_es1_compiler cc;
   glsl_es1_compiler_init(&cc);
@@ -351,6 +486,52 @@ int sl_shader_compile(struct sl_shader *sh) {
   }
   else {
     sh->gl_last_compile_status_ = 1;
+  }
+
+  if ((r == SL_ERR_OK) && (sh->type_ == SLST_FRAGMENT_SHADER)) {
+    /* Work out whether the shader writes gl_FragColor or gl_FragData; both are
+     * declared by the builtin prologue and so are ordinary variables here. */
+    struct sl_variable *fragcolor = sl_compilation_unit_find_variable(&sh->cu_, "gl_FragColor");
+    struct sl_variable *fragdata = sl_compilation_unit_find_variable(&sh->cu_, "gl_FragData");
+    unsigned mask = slfow_none;
+    /* Functions live in the global scope's symbol table, one symbol per name with
+     * every overload hanging off it, so walk that rather than the (self-linked)
+     * sl_function::chain_. Only functions that were given a body have statements
+     * to inspect; builtins have none. */
+    struct sym *s = sh->cu_.global_scope_.seq_;
+    if (s) {
+      do {
+        if (s->kind_ == SK_FUNCTION) {
+          struct sl_function *fn = s->v_.function_;
+          if (fn) {
+            do {
+              fn = fn->overload_chain_;
+              if (fn->body_) {
+                mask |= sl_stmt_frag_output_write_mask(fn->body_, fragcolor, fragdata);
+              }
+            } while (fn != s->v_.function_);
+          }
+        }
+        s = s->next_;
+      } while (s != sh->cu_.global_scope_.seq_);
+    }
+    sh->writes_gl_FragColor_ = (mask & slfow_fragcolor) ? 1 : 0;
+    sh->writes_gl_FragData_ = (mask & slfow_fragdata) ? 1 : 0;
+
+    /* "If a shader statically assigns a value to gl_FragColor, it may not assign
+     * a value to any element of gl_FragData. If a shader statically writes a value
+     * to any element of gl_FragData, it may not assign a value to gl_FragColor.
+     * That is, a shader may assign values to either gl_FragColor or gl_FragData,
+     * but not both." (GLSL ES 1.00 rev.17 7.2). The same section defines a static
+     * assignment as any statement that would write the variable, "whether or not
+     * run-time flow of control will cause that statement to be executed", which is
+     * why the analysis above walks dead branches and uncalled functions too; deqp's
+     * fragdata.test wants the run-time-dead variants rejected as well. */
+    if (sh->writes_gl_FragColor_ && sh->writes_gl_FragData_) {
+      dx_error(cc.dx_, "Error: fragment shader writes to both gl_FragColor and gl_FragData\n");
+      sh->gl_last_compile_status_ = 0;
+      r = SL_ERR_HAD_ERRORS;
+    }
   }
 
   if ((r == SL_ERR_OK) && (sh->type_ != SLST_DEBUG_SHADER)) {
