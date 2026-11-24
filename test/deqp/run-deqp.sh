@@ -103,12 +103,29 @@ fi
 #
 # NotSupported is a legitimate outcome for an optional feature the shim's
 # fixed capability table deliberately does not advertise (dEQP still prints a
-# message with it, so it must not be conflated with a real failure). Only
-# StatusCode values other than Pass and NotSupported count as failures.
+# message with it, so it must not be conflated with a real failure).
+#
+# CompatibilityWarning and QualityWarning are likewise not failures and are
+# counted on their own line, because both are verdicts the implementation is
+# entitled to and neither should make the runner exit non-zero:
+#
+#   CompatibilityWarning  dEQP noticed something "suspicious" about behavior
+#                         the spec leaves open, e.g. a glFinish that returns
+#                         immediately because there is no command queue to
+#                         drain.
+#   QualityWarning        the correct answer was produced, but a stricter
+#                         reading of the spec exists, e.g. varyings
+#                         interpolated with the projected parameter instead of
+#                         the exact one.
+#
+# Only a status other than those four counts as a failure.
 set +e
 python3 - "${LOG}" <<'PYTHON'
 import re
 import sys
+
+BENIGN = ("Pass", "NotSupported", "QualityWarning", "CompatibilityWarning")
+WARN = ("QualityWarning", "CompatibilityWarning")
 
 status = {}
 current = None
@@ -124,11 +141,14 @@ with open(sys.argv[1], "r", errors="replace") as qpa:
 
 passed = sorted(name for name, r in status.items() if r[0] == "Pass")
 notsup = sorted(name for name, r in status.items() if r[0] == "NotSupported")
-failed = sorted(name for name, r in status.items() if r[0] not in ("Pass", "NotSupported"))
-print("== %d cases, %d pass, %d not-supported, %d failed"
-      % (len(status), len(passed), len(notsup), len(failed)))
+warned = sorted(name for name, r in status.items() if r[0] in WARN)
+failed = sorted(name for name, r in status.items() if r[0] not in BENIGN)
+print("== %d cases, %d pass, %d not-supported, %d warnings, %d failed"
+      % (len(status), len(passed), len(notsup), len(warned), len(failed)))
 for name in notsup:
     print("   N/A  %s: %s" % (name, status[name][1]))
+for name in warned:
+    print("   WARN %s: %s" % (name, status[name][1]))
 for name in failed:
     print("   FAIL %s: %s" % (name, status[name][1]))
 sys.exit(1 if failed else 0)
