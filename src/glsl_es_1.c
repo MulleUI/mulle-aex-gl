@@ -763,6 +763,17 @@ static int   parse_parameter_declaration( struct glsl_es1_stack *p)
    parameter_qualifier = 0;
 
    parse_type_qualifier( p, &type_qualifier);
+   /* attribute, varying and uniform describe global variables and have no
+    * meaning on a parameter (OpenGL ES 2.0 4.3). */
+   if( type_qualifier & (SL_TYPE_QUALIFIER_ATTRIBUTE |
+                         SL_TYPE_QUALIFIER_VARYING |
+                         SL_TYPE_QUALIFIER_UNIFORM))
+   {
+      struct pptk   *qual_tk = peek_token( p, 0);
+      if( qual_tk)
+         dx_error_loc( p->cc_->dx_, &qual_tk->situs_,
+                       "Error: \"attribute\", \"varying\" and \"uniform\" qualifiers may not be used on function parameters");
+   }
 
    tk = peek_token( p, 0);
    if( tk)
@@ -2799,6 +2810,37 @@ error:
 }
 
 
+/* Does the type, or (recursively) any structure it contains, hold an array?
+ * A function may not return an array, nor a structure containing an array
+ * (OpenGL ES 2.0 6.1); deqp's functions.invalid.return_array_in_struct checks
+ * the latter. */
+static int   type_contains_array( struct sl_type *t)
+{
+   while( t && (t->kind_ == sltk_qualifier))
+      t = t->derived_type_;
+   if( ! t)
+      return( 0);
+   if( t->kind_ == sltk_array)
+      return( 1);
+   if( t->kind_ == sltk_struct)
+   {
+      struct sl_type_field   *f = t->fields_;
+      struct sl_type_field   *head = f;
+      if( f)
+      {
+         do
+         {
+            if( type_contains_array( f->type_))
+               return( 1);
+            f = f->chain_;
+         }
+         while( f && (f != head));
+      }
+   }
+   return( 0);
+}
+
+
 static int   parse_declaration( struct glsl_es1_stack *p,
                                 struct sl_stmt **out)
 {
@@ -2869,8 +2911,52 @@ static int   parse_declaration( struct glsl_es1_stack *p,
    if( name_tk && (name_tk->tok_ == PPTK_IDENT) &&
        peek_token( p, 1) && (peek_token( p, 1)->tok_ == PPTK_PAR_OPEN))
    {
+      int   qualifiers = sl_type_qualifiers( type);
+
+      /* attribute, varying and uniform qualify global variables, not a
+       * function's return type. */
+      if( qualifiers & (SL_TYPE_QUALIFIER_ATTRIBUTE |
+                        SL_TYPE_QUALIFIER_VARYING |
+                        SL_TYPE_QUALIFIER_UNIFORM))
+         dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                       "Error: \"attribute\", \"varying\" and \"uniform\" qualifiers may not be used on function return types");
+      /* Functions may only be declared or defined at global scope
+       * (OpenGL ES 2.0 6.1); a nested one is a compile error. */
+      if( p->cc_->current_scope_ != &p->cc_->cu_->global_scope_)
+         dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                       "Error: functions may only be declared at global scope");
+      /* A function may not return an array, nor a structure containing an
+       * array (OpenGL ES 2.0 6.1). */
+      if( type_contains_array( type))
+         dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                       "Error: functions may not return arrays or structures containing arrays");
+
       ++p->pos_;
       return( parse_function( p, type, name_tk));
+   }
+
+   /* The attribute, varying and uniform qualifiers may only be used on global
+    * declarations (OpenGL ES 2.0 4.3), and attribute variables are not allowed
+    * in fragment shaders (4.3.3). Both are compile errors; deqp's
+    * shaders.declarations.invalid_declarations group checks them. The type is
+    * inspected here, before parse_init_declarator_list() wraps it in an array,
+    * so "attribute float v[2];" is caught as well. */
+   if( name_tk && (name_tk->tok_ == PPTK_IDENT))
+   {
+      int   qualifiers = sl_type_qualifiers( type);
+
+      if( qualifiers & (SL_TYPE_QUALIFIER_ATTRIBUTE |
+                        SL_TYPE_QUALIFIER_VARYING |
+                        SL_TYPE_QUALIFIER_UNIFORM))
+      {
+         if( p->cc_->current_scope_ != &p->cc_->cu_->global_scope_)
+            dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                          "Error: \"attribute\", \"varying\" and \"uniform\" qualifiers may only be used on global declarations");
+         else if( (qualifiers & SL_TYPE_QUALIFIER_ATTRIBUTE) &&
+                  p->cc_->shader_is_fragment_)
+            dx_error_loc( p->cc_->dx_, &name_tk->situs_,
+                          "Error: \"attribute\" variables are not allowed in fragment shaders");
+      }
    }
 
    r = parse_init_declarator_list( p, type, &list);
