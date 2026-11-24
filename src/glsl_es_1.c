@@ -126,6 +126,7 @@ struct condition_value
 static int   parse_external_declaration( struct glsl_es1_stack *p);
 static int   parse_declaration( struct glsl_es1_stack *p, struct sl_stmt **out);
 static int   parse_statement_no_new_scope( struct glsl_es1_stack *p, struct sl_stmt **out);
+static int   parse_loop_body( struct glsl_es1_stack *p, struct sl_stmt **out);
 static int   parse_statement_with_scope( struct glsl_es1_stack *p, struct sl_stmt **out);
 static int   parse_compound_statement( struct glsl_es1_stack *p, int with_scope, struct sl_stmt **out);
 static int   parse_expression( struct glsl_es1_stack *p, struct sl_expr **out);
@@ -2213,7 +2214,7 @@ static int   parse_while_statement( struct glsl_es1_stack *p,
    if( r)
       goto error_condition;
    ++p->loop_depth_;
-   r = parse_statement_no_new_scope( p, &body);
+   r = parse_loop_body( p, &body);
    --p->loop_depth_;
    if( r)
       goto error_condition;
@@ -2395,7 +2396,7 @@ static int   parse_for_statement( struct glsl_es1_stack *p,
       goto error_post;
 
    ++p->loop_depth_;
-   r = parse_statement_no_new_scope( p, &body);
+   r = parse_loop_body( p, &body);
    --p->loop_depth_;
    if( r)
       goto error_post;
@@ -2443,6 +2444,21 @@ error:
    aex_st_cleanup( st);
    free( st);
    return( r);
+}
+
+
+/* The body of a while or for statement is a "statement_no_new_scope" (ES 1.00
+ * 9): if it is a compound statement, its braces do not introduce a scope. So
+ * "for (int i = 0; i < 10; i++) { int i = 11; }" redeclares i and is an error,
+ * whereas an if or do-while body, which the grammar gives as
+ * "statement_with_scope", may hide the outer i inside its own block scope. */
+static int   parse_loop_body( struct glsl_es1_stack *p,
+                             struct sl_stmt **out)
+{
+   if( token_is( p, PPTK_CUBRACE_OPEN))
+      return( parse_compound_statement( p, 0, out));
+
+   return( parse_statement_no_new_scope( p, out));
 }
 
 
