@@ -888,7 +888,8 @@ struct sampler_2d *split_execution_chains_to_cubemap_sampler_tex_chains(struct s
                                                                         float *restrict coord_column_t,
                                                                         float *restrict coord_column_r,
                                                                         float *restrict flat_s_column,
-                                                                        float *restrict flat_t_column) {
+                                                                        float *restrict flat_t_column,
+                                                                        float *restrict lod_column) {
   uint8_t *restrict chain_column = exec->exec_chain_reg_;
   uint32_t row = exec_chain;
   struct sampler_2d *samplers = NULL;
@@ -988,6 +989,84 @@ struct sampler_2d *split_execution_chains_to_cubemap_sampler_tex_chains(struct s
       flat_t_column[row] = .5f * (tc/ma + 1.f);
     }
 
+    /* Mipmap level of detail for the cube map.
+     *
+     * The face coordinates that go into flat_s/flat_t are the projected
+     * (sc/ma, tc/ma), and those are not differentiable across a change of
+     * face. A face that is smaller than the viewport has its interpolated
+     * direction overhang +-1 by half a pixel at the outer ring, which puts
+     * the outermost fragments half a pixel into the neighbouring face -- and
+     * into the same 2x2 fragment block as fragments that are not. A finite
+     * difference of the projected coordinates across such a block jumps by
+     * about a whole face and drives the level of detail to the coarsest
+     * mipmap, which is how dEQP-GLES2 texture.size.cube.*_mipmap and
+     * texture.mipmap.cube.* fail on the outer ring of every face.
+     *
+     * The derivative of the interpolated direction has no such
+     * discontinuity: over the quad it is the same affine function of the
+     * screen position, face changes included. So take the level from there
+     * and apply the derivative of the face projection analytically -- the
+     * quotient rule of ES 2.0 v2.0.25 3.7.8, which is what the dEQP
+     * reference does in computeCubeLodFromDerivates. The second and third
+     * fragment of the block are read for the derivative even when they are
+     * masked; they are still the extrapolated direction, which is exactly
+     * what the derivative of the interpolated direction is there.
+     *
+     * sc/ma is 2 * flat_s - 1, so this differentiates the same quantity the
+     * lookup would, only with the projection kept outside the finite
+     * difference where it belongs. */
+    if (lod_column) {
+      int face_ndx = (int) (s2d - (struct sampler_2d *) cubemap_sampler_column[row]);
+      int ma_ndx, s_ndx, t_ndx;
+      uint32_t block = row & ~3u;
+      const float *dir[3];
+      float sc_cur, tc_cur, ma_cur;
+      float sc_dx, tc_dx, ma_dx;
+      float sc_dy, tc_dy, ma_dy;
+
+      /* Which direction component is the major one, and which two are the
+       * face's s and t, as in the cube map table of ES 2.0 v2.0.25 3.7.8.
+       * The face index is the index into the array of six sampler_2d in the
+       * order of gl_es2_texture_cube_map_positive_x .. _negative_z, so the
+       * two x faces are 0 and 1, the y faces 2 and 3, the z faces 4 and 5.
+       * Signs do not matter: sc and its derivative share one, and the
+       * quotient rule's result is squared. */
+      switch (face_ndx) {
+        case 0: case 1: ma_ndx = 0; s_ndx = 2; t_ndx = 1; break;
+        case 2: case 3: ma_ndx = 1; s_ndx = 0; t_ndx = 2; break;
+        default:        ma_ndx = 2; s_ndx = 0; t_ndx = 1; break;
+      }
+
+      dir[0] = coord_column_s;
+      dir[1] = coord_column_t;
+      dir[2] = coord_column_r;
+
+      ma_cur = fabsf( dir[ma_ndx][row]);
+      sc_cur = dir[s_ndx][row];
+      tc_cur = dir[t_ndx][row];
+      sc_dx = dir[s_ndx][block + 1] - dir[s_ndx][block];
+      tc_dx = dir[t_ndx][block + 1] - dir[t_ndx][block];
+      ma_dx = fabsf( dir[ma_ndx][block + 1] - dir[ma_ndx][block]);
+      sc_dy = dir[s_ndx][block + 2] - dir[s_ndx][block];
+      tc_dy = dir[t_ndx][block + 2] - dir[t_ndx][block];
+      ma_dy = fabsf( dir[ma_ndx][block + 2] - dir[ma_ndx][block]);
+
+      if (ma_cur > 0.f) {
+        float k = 0.5f * (float) s2d->mipmaps_[0].width_ / (ma_cur * ma_cur);
+        float dudx = k * (sc_dx * ma_cur - sc_cur * ma_dx);
+        float dvdx = k * (tc_dx * ma_cur - tc_cur * ma_dx);
+        float dudy = k * (sc_dy * ma_cur - sc_cur * ma_dy);
+        float dvdy = k * (tc_dy * ma_cur - tc_cur * ma_dy);
+        float dsq_x = dudx * dudx + dvdx * dvdx;
+        float dsq_y = dudy * dudy + dvdy * dvdy;
+
+        lod_column[row] = 0.5f * log2f( dsq_x > dsq_y ? dsq_x : dsq_y);
+      }
+      else {
+        lod_column[row] = 0.f;
+      }
+    }
+
     if (s2d) {
       uint8_t *restrict tex_chain_column = s2d->tex_exec_;
 
@@ -1066,7 +1145,8 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
                                    float * restrict blue_column,
                                    float * restrict alpha_column,
                                    float * restrict coord_column_s,
-                                   float * restrict coord_column_t) {
+                                   float * restrict coord_column_t,
+                                   float * restrict cube_lod_column) {
   uint32_t row;
   struct sampler_2d *s2d;
   s2d = sampler_chain;
@@ -1096,6 +1176,35 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
         }
 
         if (locate_log2_mipmaps) {
+          /* A cube map face hands in a level of detail that was computed from
+           * the derivative of the interpolated direction rather than from the
+           * finite difference of the projected coordinates below (see
+           * split_execution_chains_to_cubemap_sampler_tex_chains). The projected
+           * coordinates are not differentiable across a change of face, and the
+           * outer ring of a face that is smaller than its viewport does cross
+           * into the neighbouring face inside the same 2x2 fragment block, which
+           * the finite difference reads as a jump of a whole face. */
+          if (cube_lod_column) {
+            row = s2d->runtime_rows_;
+            for (;;) {
+              float rgba[4];
+              uint8_t cube_delta;
+
+              texture2D(rgba, s2d, coord_column_s[ row], coord_column_t[ row], cube_lod_column[ row]);
+              red_column[ row] = rgba[0];
+              green_column[ row] = rgba[1];
+              blue_column[ row] = rgba[2];
+              alpha_column[ row] = rgba[3];
+
+              cube_delta = tex_chain_column[ row];
+              if (!cube_delta)
+                break;
+              row += cube_delta;
+            }
+            s2d->runtime_rows_ = SL_EXEC_NO_CHAIN;
+            s2d->last_row_ = SL_EXEC_NO_CHAIN;
+            continue;
+          }
           /* Fragment rows are ordered per square of 4 fragments, repeating 
            * every 4 fragments. Top-Left %00, Top-Right %01, Bottom-Left %10, Bottom-Right %11
            * Fragments outside the primitive (triangle) to be generated but inside a square
@@ -1474,7 +1583,8 @@ static void texture_2D_bias_lookup_impl(struct sampler_2d *sampler_chain,
                                         float * restrict alpha_column,
                                         float * restrict coord_column_s,
                                         float * restrict coord_column_t,
-                                        float * restrict bias_column) {
+                                        float * restrict bias_column,
+                                        float * restrict cube_lod_column) {
   uint32_t row;
   struct sampler_2d *s2d;
   s2d = sampler_chain;
@@ -1504,6 +1614,35 @@ static void texture_2D_bias_lookup_impl(struct sampler_2d *sampler_chain,
         }
 
         if (locate_log2_mipmaps) {
+          /* A cube map face hands in a level of detail that was computed from
+           * the derivative of the interpolated direction rather than from the
+           * finite difference of the projected coordinates below (see
+           * split_execution_chains_to_cubemap_sampler_tex_chains). The projected
+           * coordinates are not differentiable across a change of face, and the
+           * outer ring of a face that is smaller than its viewport does cross
+           * into the neighbouring face inside the same 2x2 fragment block, which
+           * the finite difference reads as a jump of a whole face. */
+          if (cube_lod_column) {
+            row = s2d->runtime_rows_;
+            for (;;) {
+              float rgba[4];
+              uint8_t cube_delta;
+
+              texture2D(rgba, s2d, coord_column_s[ row], coord_column_t[ row], cube_lod_column[ row] + bias_column[row]);
+              red_column[ row] = rgba[0];
+              green_column[ row] = rgba[1];
+              blue_column[ row] = rgba[2];
+              alpha_column[ row] = rgba[3];
+
+              cube_delta = tex_chain_column[ row];
+              if (!cube_delta)
+                break;
+              row += cube_delta;
+            }
+            s2d->runtime_rows_ = SL_EXEC_NO_CHAIN;
+            s2d->last_row_ = SL_EXEC_NO_CHAIN;
+            continue;
+          }
           /* Fragment rows are ordered per square of 4 fragments, repeating 
            * every 4 fragments. Top-Left %00, Top-Right %01, Bottom-Left %10, Bottom-Right %11
            * Fragments outside the primitive (triangle) to be generated but inside a square
@@ -2096,7 +2235,7 @@ void builtin_texture2D_runtime(struct sl_execution *exec, int exec_chain, struct
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_sampler_tex_chains(exec, exec_chain, SAMPLER_2D_REG_PTR(x->children_[0], 0));
 
-  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, coord_column_s, coord_column_t);
+  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, coord_column_s, coord_column_t, NULL);
 }
 
 void builtin_texture2D_bias_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2111,7 +2250,7 @@ void builtin_texture2D_bias_runtime(struct sl_execution *exec, int exec_chain, s
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_sampler_tex_chains(exec, exec_chain, SAMPLER_2D_REG_PTR(x->children_[0], 0));
 
-  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, coord_column_s, coord_column_t, bias_column);
+  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, coord_column_s, coord_column_t, bias_column, NULL);
 }
 
 void builtin_texture2DProj_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2174,7 +2313,7 @@ void builtin_texture2DProj_v3_runtime(struct sl_execution *exec, int exec_chain,
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_sampler_tex_chains(exec, exec_chain, SAMPLER_2D_REG_PTR(x->children_[0], 0));
 
-  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t);
+  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, NULL);
 }
 
 void builtin_texture2DProj_v3_bias_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2238,7 +2377,7 @@ void builtin_texture2DProj_v3_bias_runtime(struct sl_execution *exec, int exec_c
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_sampler_tex_chains(exec, exec_chain, SAMPLER_2D_REG_PTR(x->children_[0], 0));
 
-  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, bias_column);
+  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, bias_column, NULL);
 }
 
 void builtin_texture2DProj_v4_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2301,7 +2440,7 @@ void builtin_texture2DProj_v4_runtime(struct sl_execution *exec, int exec_chain,
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_sampler_tex_chains(exec, exec_chain, SAMPLER_2D_REG_PTR(x->children_[0], 0));
 
-  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t);
+  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, NULL);
 }
 
 void builtin_texture2DProj_v4_bias_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2365,7 +2504,7 @@ void builtin_texture2DProj_v4_bias_runtime(struct sl_execution *exec, int exec_c
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_sampler_tex_chains(exec, exec_chain, SAMPLER_2D_REG_PTR(x->children_[0], 0));
 
-  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, bias_column);
+  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, bias_column, NULL);
 }
 
 void builtin_texture2DLod_v2_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2522,14 +2661,15 @@ void builtin_textureCube_v3_runtime(struct sl_execution *exec, int exec_chain, s
   float *restrict coord_column_r = FLOAT_REG_PTR(x->children_[1], 2);
   float *restrict projected_s = exec->sampler_2d_projected_s_;
   float *restrict projected_t = exec->sampler_2d_projected_t_;
+  float *restrict cube_lod = exec->sampler_2d_cube_lod_;
 
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_cubemap_sampler_tex_chains(exec, exec_chain,
                                                                   SAMPLER_CUBE_REG_PTR(x->children_[0], 0),
                                                                   coord_column_s, coord_column_t, coord_column_r,
-                                                                  projected_s, projected_t);
+                                                                  projected_s, projected_t, cube_lod);
 
-  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t);
+  texture_2D_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, cube_lod);
 }
 
 void builtin_textureCube_v3_bias_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2543,14 +2683,15 @@ void builtin_textureCube_v3_bias_runtime(struct sl_execution *exec, int exec_cha
   float *restrict bias_column = FLOAT_REG_PTR(x->children_[2], 0);
   float *restrict projected_s = exec->sampler_2d_projected_s_;
   float *restrict projected_t = exec->sampler_2d_projected_t_;
+  float *restrict cube_lod = exec->sampler_2d_cube_lod_;
 
   struct sampler_2d *samplers;
   samplers = split_execution_chains_to_cubemap_sampler_tex_chains(exec, exec_chain,
                                                                   SAMPLER_CUBE_REG_PTR(x->children_[0], 0),
                                                                   coord_column_s, coord_column_t, coord_column_r,
-                                                                  projected_s, projected_t);
+                                                                  projected_s, projected_t, cube_lod);
 
-  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, bias_column);
+  texture_2D_bias_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, bias_column, cube_lod);
 }
 
 void builtin_textureCubeLod_v3_runtime(struct sl_execution *exec, int exec_chain, struct sl_expr *x) {
@@ -2569,7 +2710,7 @@ void builtin_textureCubeLod_v3_runtime(struct sl_execution *exec, int exec_chain
   samplers = split_execution_chains_to_cubemap_sampler_tex_chains(exec, exec_chain,
                                                                   SAMPLER_CUBE_REG_PTR(x->children_[0], 0),
                                                                   coord_column_s, coord_column_t, coord_column_r,
-                                                                  projected_s, projected_t);
+                                                                  projected_s, projected_t, NULL);
 
   texture_2D_lod_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, lod_column);
 }

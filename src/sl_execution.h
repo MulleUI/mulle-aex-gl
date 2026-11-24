@@ -207,6 +207,14 @@ struct sl_execution {
   /* Temporary runtime register values used by texture mappers */
   float sampler_2d_projected_s_[SL_EXEC_CHAIN_MAX_NUM_ROWS];
   float sampler_2d_projected_t_[SL_EXEC_CHAIN_MAX_NUM_ROWS];
+
+  /* Mipmap level of detail for cube map sampling, one entry per fragment row.
+   * The level of a cube map has to be derived from the derivative of the
+   * interpolated direction and the analytic derivative of the face
+   * projection, which the cube chain split computes and leaves here for the
+   * lookup to pick up (see
+   * split_execution_chains_to_cubemap_sampler_tex_chains). */
+  float sampler_2d_cube_lod_[SL_EXEC_CHAIN_MAX_NUM_ROWS];
 };
 
 struct sl_exec_call_graph_results {
