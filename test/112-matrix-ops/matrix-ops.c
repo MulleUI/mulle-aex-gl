@@ -19,7 +19,6 @@
 
 #include <mulle-aex-gl/gl_es2_impl.h>
 
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -134,8 +133,11 @@ struct probe_case
 
 
 /* ramp(k) is the byte an element with index k of the ramp matrix comes out as, with
- * ramp(-1) == 0.0f and ramp(-2) == 1.0f for the cases that fill a component by hand. */
-#define RAMP(k)     (unsigned char) round( (double) ((k) + 1) * 255.0 / 16.0)
+ * ramp(-1) == 0.0f and ramp(-2) == 1.0f for the cases that fill a component by hand.
+ * Element k is (k+1)/16, so the byte is round((k+1) * 255 / 16); the arithmetic is
+ * done in integers so that the expression is a compile-time constant, because these
+ * are static initializers and not every C compiler folds round() into one. */
+#define RAMP(k)     (unsigned char) ((((k) + 1) * 255 + 8) / 16)
 #define ONE         255
 #define ZERO        0
 
