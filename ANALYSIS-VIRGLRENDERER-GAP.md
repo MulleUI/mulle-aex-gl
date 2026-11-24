@@ -176,8 +176,9 @@ This is the correction, stated carefully because it changes a gap entry.
   `src/thread_context.c`),
 - a lazily created, process-wide **default context** used when the calling thread
   has no current context (`tc_get_default_context`, cleaned up via `atexit`),
-- per-context locking (`thread_mutex_enter`/`leave` around `gl_es2_ctx()`),
-- and a deliberate EGL shape. The comment in `gl_es2_context.c:833-837` is
+- per-context locking (a `mulle_thread_mutex_t` taken and released around the
+  body of `gl_es2_ctx()`),
+- and a deliberate EGL shape. The comment in `gl_es2_context.c:1046-1050` is
   unambiguous:
 
   > No context set on the current thread; find or create the default context,
