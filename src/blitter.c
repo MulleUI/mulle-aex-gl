@@ -3104,7 +3104,7 @@ static void blitter_blit_5551_to_rgb(void *dst, const void *src, size_t dst_stri
       source_word.u8[1] = psrc[1];
       uint8_t red = (uint8_t)(((source_word.u16 >> 8) & 0xF8) | ((source_word.u16 >> 13) & 0x07));
       uint8_t green = (uint8_t)(((source_word.u16 >> 3) & 0xF8) | ((source_word.u16 >> 8) & 0x07));
-      uint8_t blue = (uint8_t)((source_word.u16 & 0xF8) | ((source_word.u16 >> 5) & 0x07));
+      uint8_t blue = (uint8_t)(((source_word.u16 << 2) & 0xF8) | ((source_word.u16 >> 3) & 0x07));
       pdst[0] = red;
       pdst[1] = green;
       pdst[2] = blue;
@@ -3133,7 +3133,7 @@ static void blitter_blit_5551_to_rgba(void *dst, const void *src, size_t dst_str
       source_word.u8[1] = psrc[1];
       uint8_t red = (uint8_t)(((source_word.u16 >> 8) & 0xF8) | ((source_word.u16 >> 13) & 0x07));
       uint8_t green = (uint8_t)(((source_word.u16 >> 3) & 0xF8) | ((source_word.u16 >> 8) & 0x07));
-      uint8_t blue = (uint8_t)((source_word.u16 & 0xF8) | ((source_word.u16 >> 5) & 0x07));
+      uint8_t blue = (uint8_t)(((source_word.u16 << 2) & 0xF8) | ((source_word.u16 >> 3) & 0x07));
       uint8_t alpha = (uint8_t)((0x100 - (source_word.u16 & 0x0001)) & 0xFF);
       pdst[0] = red;
       pdst[1] = green;
@@ -3164,7 +3164,7 @@ static void blitter_blit_5551_to_565(void *dst, const void *src, size_t dst_stri
       source_word.u8[1] = psrc[1];
       uint8_t red = (uint8_t)(((source_word.u16 >> 8) & 0xF8) | ((source_word.u16 >> 13) & 0x07));
       uint8_t green = (uint8_t)(((source_word.u16 >> 3) & 0xF8) | ((source_word.u16 >> 8) & 0x07));
-      uint8_t blue = (uint8_t)((source_word.u16 & 0xF8) | ((source_word.u16 >> 5) & 0x07));
+      uint8_t blue = (uint8_t)(((source_word.u16 << 2) & 0xF8) | ((source_word.u16 >> 3) & 0x07));
       union {
         uint16_t u16;
         uint8_t u8[2];
@@ -3199,7 +3199,7 @@ static void blitter_blit_5551_to_4444(void *dst, const void *src, size_t dst_str
       source_word.u8[1] = psrc[1];
       uint8_t red = (uint8_t)(((source_word.u16 >> 8) & 0xF8) | ((source_word.u16 >> 13) & 0x07));
       uint8_t green = (uint8_t)(((source_word.u16 >> 3) & 0xF8) | ((source_word.u16 >> 8) & 0x07));
-      uint8_t blue = (uint8_t)((source_word.u16 & 0xF8) | ((source_word.u16 >> 5) & 0x07));
+      uint8_t blue = (uint8_t)(((source_word.u16 << 2) & 0xF8) | ((source_word.u16 >> 3) & 0x07));
       uint8_t alpha = (uint8_t)((0x100 - (source_word.u16 & 0x0001)) & 0xFF);
       union {
         uint16_t u16;
@@ -3236,7 +3236,7 @@ static void blitter_blit_5551_to_5551(void *dst, const void *src, size_t dst_str
       source_word.u8[1] = psrc[1];
       uint8_t red = (uint8_t)(((source_word.u16 >> 8) & 0xF8) | ((source_word.u16 >> 13) & 0x07));
       uint8_t green = (uint8_t)(((source_word.u16 >> 3) & 0xF8) | ((source_word.u16 >> 8) & 0x07));
-      uint8_t blue = (uint8_t)((source_word.u16 & 0xF8) | ((source_word.u16 >> 5) & 0x07));
+      uint8_t blue = (uint8_t)(((source_word.u16 << 2) & 0xF8) | ((source_word.u16 >> 3) & 0x07));
       uint8_t alpha = (uint8_t)((0x100 - (source_word.u16 & 0x0001)) & 0xFF);
       union {
         uint16_t u16;
