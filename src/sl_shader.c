@@ -119,21 +119,25 @@ int sl_shader_set_source(struct sl_shader *sh, size_t num_strings, const char * 
   size_t n;
   for (n = 0; n < num_strings; ++n) {
     size_t new_length;
+    size_t len_n;
     if (lengths) {
       if (lengths[n] && !string_ptrs[n]) {
         /* invalid argument */
         return SL_ERR_INVALID_ARG;
       }
-      if (lengths[n] < 0) return -2;
-      new_length = total_length + (size_t)lengths[n];
+      /* A negative length means the string is null terminated (OpenGL ES 2.0
+       * 2.9.3 glShaderSource). Note lengths[n] != 0 here, so the pointer was
+       * checked above. */
+      len_n = (lengths[n] < 0) ? strlen(string_ptrs[n]) : (size_t) lengths[n];
     }
     else {
       if (!string_ptrs[n]) {
         /* invalid argument */
         return SL_ERR_INVALID_ARG;
       }
-      new_length = total_length + strlen(string_ptrs[n]);
+      len_n = strlen(string_ptrs[n]);
     }
+    new_length = total_length + len_n;
     if (new_length < total_length) {
       /* overflow */
       return SL_ERR_OVERFLOW;
@@ -150,7 +154,8 @@ int sl_shader_set_source(struct sl_shader *sh, size_t num_strings, const char * 
     /* If we get this far we can assume the buffers are good */
     size_t len = 0;
     if (lengths) {
-      len = (size_t)lengths[n];
+      /* A negative length means the string is null terminated. */
+      len = (lengths[n] < 0) ? strlen(string_ptrs[n]) : (size_t) lengths[n];
     }
     else {
       len = strlen(string_ptrs[n]);
