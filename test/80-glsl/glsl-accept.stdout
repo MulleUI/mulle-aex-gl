@@ -16,6 +16,8 @@ ternary-scalar: OK
 ternary-vector: OK
 ternary-nested: OK
 constructors: OK
+constructor-expression-statement: OK
+constructor-expression-statement-vertex: OK
 swizzle: OK
 swizzle-index: OK
 function-prototype-definition: OK
@@ -35,4 +37,4 @@ matrices: OK
 fragment-gl-es-precision: OK
 fragment-predefined-macros: OK
 comments: OK
-37/37 shaders accepted, 0 gaps
+39/39 shaders accepted, 0 gaps

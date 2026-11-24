@@ -269,6 +269,39 @@ static struct accept_case   accept_cases[] =
       "}\n"
    },
    {
+      /* A constructor call is a valid expression statement. At statement level
+       * a built-in type name looks like the start of a declaration, and the
+       * parser used to always take that branch, stopping at the '(' with
+       * "expected ';'". dEQP's fragment_ops.interaction.basic_shader shaders
+       * (generated from a random grammar) contain bare constructor calls like
+       * the ones below, so all 100 of them failed to compile. */
+      "constructor-expression-statement",
+      GL_ES2_FRAGMENT_SHADER,
+      0,
+      "precision mediump float;\n"
+      "varying mediump float d;\n"
+      "void main(void)\n"
+      "{\n"
+      "   int b = 2;\n"
+      "   float e = 1.0;\n"
+      "   bvec4( float(e) <= d + 0.001, 1, int(1.0), b);\n"
+      "   vec4(-2, 3, -2.75, -0.0) * vec4(0.75, 0.0, 1.0, -1.0);\n"
+      "   gl_FragColor = vec4( float( b));\n"
+      "}\n"
+   },
+   {
+      "constructor-expression-statement-vertex",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      "uniform mediump float n;\n"
+      "void main(void)\n"
+      "{\n"
+      "   int m = 5 - int( true);\n"
+      "   ivec2( 9, m) + ivec2( m, 1) != ivec2( int( n), 3);\n"
+      "   gl_Position = vec4( float( m));\n"
+      "}\n"
+   },
+   {
       "swizzle",
       GL_ES2_VERTEX_SHADER,
       0,

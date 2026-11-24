@@ -374,7 +374,16 @@ static int   token_starts_type( struct glsl_es1_stack *p)
    }
 
    if( is_builtin_type( tk->tok_))
-      return( 1);
+   {
+      /* A built-in type name starts a declaration ("vec4 x = ...;") unless it
+       * is immediately followed by '('. No declaration has a '(' right after
+       * its type, so that case is a constructor call used as an expression
+       * statement ("vec4(...);"). deqp's fragment_ops.interaction.basic_shader
+       * shaders are full of those; treating them as declarations made the
+       * parser stop at the '(' with "expected ';'". */
+      next = peek_token( p, 1);
+      return( ! next || (next->tok_ != PPTK_PAR_OPEN));
+   }
 
    if( (tk->tok_ == PPTK_IDENT) && struct_type_for_token( p, tk))
    {
