@@ -61,30 +61,35 @@ overwriting a mapped `.so` is a good way to get a bogus result.
 
 ## Status
 
-Run on 2026-11-24 against `libsnap25`, the whole
+Run against the committed shim (commit `2247525`), the whole
 `dEQP-GLES2.functional.shaders.*` group:
 
 | | |
 |---|---|
 | cases | 10252 |
-| pass | 10175 |
+| pass | 10201 |
 | not-supported | 51 |
-| fail | 26 |
+| fail | 0 |
 
 `run-deqp.sh` counts dEQP's `Fail` and its `QualityWarning` alike as failures;
-the split is 24 and 2. Two full runs were compared case for case and did not
+there are none of either. The 51 not-supported are dEQP's own verdict on what
+the shim reports about itself (below), not failures that were waived or cases
+that were skipped. Two full runs were compared case for case and did not
 differ, which matters because dEQP's image comparison is not perfectly stable
 and a single run can flatter or slander a change.
 
-Everything but three clusters is clean:
+No group failed. Three are short of their total by exactly the not-supported
+cases between them:
 
 | Slice | Result |
 |---|---|
 | `shaders.operator.*` | 2949/2949 |
+| `shaders.random.*` | 1861/1900 |
 | `shaders.matrix.*` | 738/738 |
 | `shaders.swizzles.*` | 648/648 |
 | `shaders.loops.*` | 625/625 |
 | `shaders.indexing.*` | 568/568 |
+| `shaders.preprocessor.*` | 532/532 |
 | `shaders.conversions.*` | 524/524 |
 | `shaders.constant_expressions.*` | 463/463 |
 | `shaders.functions.*` | 271/271 |
@@ -92,21 +97,30 @@ Everything but three clusters is clean:
 | `shaders.keywords.*` | 188/188 |
 | `shaders.struct.*` | 102/102 |
 | `shaders.constants.*` | 81/81 |
-| `shaders.random.*` | 1861/1900 |
 | `shaders.scoping.*` | 78/82 |
-| `shaders.linkage.*` | 50/58 |
-| `shaders.preprocessor.*` | 518/532 |
-| `shaders.texture_functions.*` | 8/20 |
+| `shaders.linkage.*` | 58/58 |
+| `shaders.texture_functions.*` | 12/20 |
+
+The counts behind the 51 are all not-supported: `random.*` 39,
+`texture_functions.*` 8, `scoping.*` 4. A group reading `n/n` is complete; a
+group that is short is short by exactly its share of that 51.
+
+This group is a superset of the mustpass list. The GLES2 mustpass lists 10101
+of these 10252 cases; the 151 it leaves out are `invalid.*` and other negative
+cases it does not require. Those 10101 cases agree case for case with the
+separate mustpass run recorded in the project README.
 
 The matrix and indexing groups are the ones that were not clean a day earlier;
 the register-indirection bugs behind both are pinned against regressions in
 `test/112-matrix-ops`, which reads the shape of a matrix column back out of a
 rendered pixel.
 
-### The 26 failures
+### The 26 failures, and what they were
 
-Three clusters, all of them the shim accepting something the spec forbids.
-Every expectation below is dEQP's own, quoted from the case data.
+All 26 now pass; the run above has none. They are written down because each one
+names an invariant the shim now holds, and because the first two clusters were
+the shim *accepting* something the spec forbids rather than computing a wrong
+answer. Every expectation below is dEQP's own, quoted from the case data.
 
 `linkage.*` — 8, from `data/gles2/shaders/linkage.test`:
 
@@ -198,20 +212,24 @@ included — are clean now as well.
 
 ## `functional.shaders.preprocessor.*`
 
-Run on 2026-11-24 against `libsnap21`:
+Run against the committed shim (commit `2247525`):
 
 | | |
 |---|---|
 | cases | 532 |
-| pass | 518 |
+| pass | 532 |
 | not-supported | 0 |
-| fail | 14 |
+| fail | 0 |
 
 The GLSL preprocessor belongs to `mulle-cpp-engine`; the shim reaches it through
 the adapter in `src/pp/pp.c` and only sees the engine's output token stream, so
-directive-level strictness is the engine's business. 118 of the cases failed
-before this round. They were filed as five reports in that worktree and all five
-are accepted and in effect — but only after the dependency is rebuilt from it:
+directive-level strictness is the engine's business. 118 of the 532 failed
+before this round, and another 14 after the first five reports landed. All of it
+is engine-side: the shim has no preprocessor code of its own.
+
+**This is the one group whose result is not self-contained in this
+repository.** The engine fixes live in the sibling `mulle-cpp-engine` checkout,
+and the shim only sees them after the dependency is rebuilt from it:
 
 ``` sh
 cd test
@@ -221,11 +239,13 @@ mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
 
 `clean tidy` is what makes this work: the dependency is re-stashed from the
 sibling `mulle-cpp-engine` / `mulle-cpp-lexer` checkouts, so without it the shim
-keeps linking the previously built `libmulle-cpp-engine.so` and the fix appears
-to do nothing.
+keeps linking the previously built `libmulle-cpp-engine.so` and the fixes
+appear to do nothing — which looks exactly like the shim ignoring them. A build
+that skips this still shows the 14.
 
-The 14 that are left are seven inputs, all of them engine-side and none of them
-shim-side; they are filed with reproductions in
+Those last 14 were seven inputs, all of them engine-side and none of them
+shim-side. They are written down because each names a rule the engine now
+enforces; they were filed with reproductions in
 `BUGREPORT-glsl-preprocessor-residuals.md` in the engine worktree:
 
 | dEQP case | cause |
