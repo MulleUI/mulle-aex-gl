@@ -113,6 +113,11 @@
 
 struct condition_value
 {
+   /* The declaration's initializer statement. A condition may declare a
+    * variable and initialize it ("condition: expression | fully_specified_type
+    * IDENTIFIER EQUAL initializer", ES 1.00 9), but the grammar only reaches
+    * "condition" from the middle clause of a for statement; a while or do
+    * condition is a plain "expression". */
    struct sl_stmt   *initializer_;
    struct sl_expr   *condition_;
 };
@@ -126,7 +131,7 @@ static int   parse_compound_statement( struct glsl_es1_stack *p, int with_scope,
 static int   parse_expression( struct glsl_es1_stack *p, struct sl_expr **out);
 static int   parse_assignment_expression( struct glsl_es1_stack *p, struct sl_expr **out);
 static int   parse_constant_expression( struct glsl_es1_stack *p, struct sl_expr **out);
-static int   parse_condition( struct glsl_es1_stack *p, struct condition_value *out);
+static int   parse_condition( struct glsl_es1_stack *p, int allow_declaration, struct condition_value *out);
 static int   parse_fully_specified_type( struct glsl_es1_stack *p, struct sl_type **out);
 static int   parse_type_specifier( struct glsl_es1_stack *p, struct sl_type **out);
 static int   parse_type_specifier_no_prec( struct glsl_es1_stack *p, struct sl_type **out);
@@ -1733,6 +1738,7 @@ static int   validate_condition( struct glsl_es1_stack *p,
 
 
 static int   parse_condition( struct glsl_es1_stack *p,
+                             int allow_declaration,
                              struct condition_value *out)
 {
    struct sl_type      *type;
@@ -1746,7 +1752,7 @@ static int   parse_condition( struct glsl_es1_stack *p,
    out->initializer_ = NULL;
    out->condition_ = NULL;
 
-   if( token_starts_type( p))
+   if( allow_declaration && token_starts_type( p))
    {
       r = parse_fully_specified_type( p, &type);
       if( r)
@@ -2198,7 +2204,9 @@ static int   parse_while_statement( struct glsl_es1_stack *p,
    r = expect_token( p, PPTK_PAR_OPEN);
    if( r)
       goto error;
-   r = parse_condition( p, &cv);
+   /* WHILE LEFT_PAREN expression RIGHT_PAREN (ES 1.00 9): no condition
+    * declaration, unlike a for statement's middle clause. */
+   r = parse_condition( p, 0, &cv);
    if( r)
       goto error;
    r = expect_token( p, PPTK_PAR_CLOSE);
@@ -2367,7 +2375,7 @@ static int   parse_for_statement( struct glsl_es1_stack *p,
    }
    else
    {
-      r = parse_condition( p, &cv);
+      r = parse_condition( p, 1, &cv);
       if( r)
          goto error_init;
       r = expect_token( p, PPTK_SEMICOLON);
