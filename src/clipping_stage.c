@@ -84,8 +84,12 @@ static size_t clipping_stage_process_line_plane(struct clipping_stage *cs,
       return 1;
     }
     else {
-      /* v0 inside, v1 outside */
-      memcpy(output_v, input_v, sizeof(float) * cs->num_varyings_);
+      /* v0 inside, v1 outside; the clipped segment keeps v0 as its first
+       * vertex and the intersection c01 as its second, so the line's
+       * direction survives clipping (the rasterizer's diamond-exit rule
+       * depends on it). */
+      memcpy(output_v, v0, sizeof(float) * cs->num_varyings_);
+      output_v += cs->num_varyings_;
       float ood01 = 1.f / (d0 - d1);
       for (varying_index = CLIPPING_STAGE_IDX_X; varying_index < cs->num_varyings_; ++varying_index) {
         output_v[varying_index] = (-d1 * v0[varying_index] + d0 * v1[varying_index]) * ood01;
@@ -96,12 +100,14 @@ static size_t clipping_stage_process_line_plane(struct clipping_stage *cs,
   else {
     /* v0 outside */
     if (d1 >= 0.f) {
-      /* v0 outside, v1 inside */
+      /* v0 outside, v1 inside; the clipped segment keeps the intersection
+       * c01 first and v1 second. */
       float ood01 = 1.f / (d1 - d0);
       for (varying_index = CLIPPING_STAGE_IDX_X; varying_index < cs->num_varyings_; ++varying_index) {
         output_v[varying_index] = (d1 * v0[varying_index] + -d0 * v1[varying_index]) * ood01;
       }
-      memcpy(output_v, input_v, sizeof(float) * cs->num_varyings_);
+      output_v += cs->num_varyings_;
+      memcpy(output_v, v1, sizeof(float) * cs->num_varyings_);
       return 1;
     }
     else {
