@@ -319,6 +319,18 @@ enum glsl_es1_compiler_result glsl_es1_compiler_compile_mem(struct glsl_es1_comp
   cr = glsl_es1_compile(cc);
   if (cr != GLSL_ES1_R_SUCCESS) return cr;
 
+  /* The front end can record an error and keep parsing (it does so for anything
+   * reported through dx_error_loc() rather than by aborting a production), so a
+   * parse can finish with have_error_ set. Do not run the back end in that
+   * case: an erroneous declaration can leave the symbol table with a type that
+   * was never built - "int arr[a];" with a non-constant size leaves arr a plain
+   * scalar - and sl_expr_alloc_register_main_pass() asserts on the uneven
+   * result. diags.h defines have_error_ as "compilation should be aborted", so
+   * stopping here is what the flag is for; deqp's compile-fail case
+   * shaders.functions.invalid.array_size_from_const_arg used to abort the
+   * process at that assertion instead of failing to compile. */
+  if (cc->dx_->have_error_) return GLSL_ES1_R_HAVE_ERRORS;
+
   /* validate the call graph */
   int r = 0;
   struct sym *s = cc->cu_->global_scope_.seq_;
