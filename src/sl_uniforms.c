@@ -445,6 +445,55 @@ int sl_uniform_get_location_info(struct sl_uniform_table *ut, size_t location, v
   return SL_ERR_INVALID_ARG;
 }
 
+/* Is the "location"-th location of "ra" the location of an active uniform?
+ * Locations and active uniforms are not the same thing: an array of a simple
+ * type is one active uniform, reported by its first element, whose "size" is
+ * the array length, while its remaining elements are only addressable through
+ * glGetUniformLocation()/glUniform*() (GL ES 2.0 2.10.4). Arrays of structs
+ * are not collapsed, though: every element's members are their own active
+ * uniforms (uniform struct T { float a; } t[2]; reports t[0].a and t[1].a).
+ * Everything else -- a lone scalar, vector, matrix or sampler, wherever it
+ * sits -- is an active uniform.
+ *
+ * The walk mirrors sl_uniform_get_ra_location_info(): fields and array
+ * elements are laid out and counted in the same order. */
+static int sl_uniform_ra_location_is_active(struct sl_reg_alloc *ra, size_t location, int *pis_active) {
+  int r;
+  if (!ra) return SL_ERR_INVALID_ARG;
+  if (ra->kind_ == slrak_array) {
+    size_t num_locations_per_element;
+    r = sl_uniform_get_reg_alloc_num_indices(ra->v_.array_.head_, &num_locations_per_element);
+    if (r) return r;
+    if (!num_locations_per_element) return SL_ERR_INVALID_ARG;
+
+    if (sl_uniform_reg_alloc_is_simple_type(ra->v_.array_.head_)) {
+      /* Only the first element names the active uniform */
+      *pis_active = ((location / num_locations_per_element) == 0);
+      return 0;
+    }
+    /* An array of a compound type: look inside the element the location falls in */
+    return sl_uniform_ra_location_is_active(ra->v_.array_.head_, location % num_locations_per_element, pis_active);
+  }
+  else if (ra->kind_ == slrak_struct) {
+    size_t n;
+    size_t locations_remaining = location;
+    for (n = 0; n < ra->v_.comp_.num_fields_; ++n) {
+      size_t num_locations_for_field;
+      r = sl_uniform_get_reg_alloc_num_indices(ra->v_.comp_.fields_ + n, &num_locations_for_field);
+      if (r) return r;
+      if (num_locations_for_field > locations_remaining) {
+        return sl_uniform_ra_location_is_active(ra->v_.comp_.fields_ + n, locations_remaining, pis_active);
+      }
+      locations_remaining -= num_locations_for_field;
+    }
+    /* The location is past the end of the struct */
+    return SL_ERR_INVALID_ARG;
+  }
+  /* A leaf */
+  *pis_active = 1;
+  return 0;
+}
+
 int sl_uniform_get_active_info(struct sl_uniform_table *ut, size_t index, void **pp_slab_memory, sl_reg_alloc_kind_t *plocation_type, size_t *pname_length, char *name_buf, size_t *pfinal_array_size, size_t *pentry_in_final_array) {
   int r;
   struct sl_uniform *u = ut->uniforms_;
@@ -470,21 +519,22 @@ int sl_uniform_get_active_info(struct sl_uniform_table *ut, size_t index, void *
       continue;
     }
 
-    size_t active_count = num_locations_in_uniform;
-    if (v->reg_alloc_.kind_ == slrak_array &&
-        sl_uniform_reg_alloc_is_simple_type(v->reg_alloc_.v_.array_.head_)) {
-      /* An array of a simple type is one active uniform, not one per element. */
-      active_count = 1;
-    }
+    /* Only the locations that begin an active uniform consume an index; see
+     * sl_uniform_ra_location_is_active(). For a uniform with no array of a
+     * simple type among its members that is every one of its locations, and
+     * the active uniform asked for is the index-th of them. */
+    size_t location_in_uniform;
+    for (location_in_uniform = 0; location_in_uniform < num_locations_in_uniform; ++location_in_uniform) {
+      int is_active;
+      r = sl_uniform_ra_location_is_active(&v->reg_alloc_, location_in_uniform, &is_active);
+      if (r) return r;
+      if (!is_active) continue;
 
-    if (index < active_count) {
-      size_t location = locations_skipped;
-      if (active_count != 1) {
-        location += index;
+      if (index == 0) {
+        return sl_uniform_get_location_info(ut, locations_skipped + location_in_uniform, pp_slab_memory, plocation_type, pname_length, name_buf, pfinal_array_size, pentry_in_final_array);
       }
-      return sl_uniform_get_location_info(ut, location, pp_slab_memory, plocation_type, pname_length, name_buf, pfinal_array_size, pentry_in_final_array);
+      --index;
     }
-    index -= active_count;
     locations_skipped += num_locations_in_uniform;
   } while (u != ut->uniforms_);
   return SL_ERR_INVALID_ARG;
@@ -818,13 +868,17 @@ int sl_uniform_table_num_active_uniforms(struct sl_uniform_table *ut, size_t *pn
       r = sl_uniform_get_reg_alloc_num_indices(&v->reg_alloc_, &num_locations_in_uniform);
       if (r) return r;
 
-      if (v->reg_alloc_.kind_ == slrak_array &&
-          sl_uniform_reg_alloc_is_simple_type(v->reg_alloc_.v_.array_.head_)) {
-        /* An array of a simple type is one active uniform, not one per element. */
-        num_uniforms += 1;
-      }
-      else {
-        num_uniforms += num_locations_in_uniform;
+      /* Count the locations that begin an active uniform only: an array of a
+       * simple type counts once, whether it is the uniform itself or a member
+       * of a struct. See sl_uniform_ra_location_is_active(). */
+      size_t location_in_uniform;
+      for (location_in_uniform = 0; location_in_uniform < num_locations_in_uniform; ++location_in_uniform) {
+        int is_active;
+        r = sl_uniform_ra_location_is_active(&v->reg_alloc_, location_in_uniform, &is_active);
+        if (r) return r;
+        if (is_active) {
+          ++num_uniforms;
+        }
       }
     } while (u != ut->uniforms_);
   }
