@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: completed the third operand of the vector dFdx builtin (2026). */
+/* Modified by Nat: completed the third operand of the vector dFdx builtin, fixed the fourth component of the faceforward vec4 runtime, fixed the row restart between the three passes of the cross product runtime, and fixed the fourth component of the not bvec4 runtime (2026). */
 
 #ifndef MATH_H_INCLUDED
 #define MATH_H_INCLUDED
@@ -6134,6 +6134,7 @@ void builtin_cross_v3v3_runtime(struct sl_execution *exec, int exec_chain, struc
   third_column = FLOAT_REG_PTR(x->children_[0], 0);
   fourth_column = FLOAT_REG_PTR(x->children_[1], 2);
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 1);
+  row = exec_chain;
 
 #include "sl_quadop_snippet_inc.h"
 
@@ -6142,6 +6143,7 @@ void builtin_cross_v3v3_runtime(struct sl_execution *exec, int exec_chain, struc
   third_column = FLOAT_REG_PTR(x->children_[0], 1);
   fourth_column = FLOAT_REG_PTR(x->children_[1], 0);
   result_column = FLOAT_REG_PTR_NRV(&x->base_regs_, 2);
+  row = exec_chain;
 
 #include "sl_quadop_snippet_inc.h"
 
@@ -6699,19 +6701,19 @@ void builtin_faceforward_v4v4v4_runtime(struct sl_execution *exec, int exec_chai
         float *restrict result_x = resultx_column + row;
         float *restrict result_y = resulty_column + row;
         float *restrict result_z = resultz_column + row;
-        float *restrict result_w = resultz_column + row;
+        float *restrict result_w = resultw_column + row;
         const float *restrict N_x = Nx_column + row;
         const float *restrict N_y = Ny_column + row;
         const float *restrict N_z = Nz_column + row;
-        const float *restrict N_w = Nz_column + row;
+        const float *restrict N_w = Nw_column + row;
         const float *restrict I_x = Ix_column + row;
         const float *restrict I_y = Iy_column + row;
         const float *restrict I_z = Iz_column + row;
-        const float *restrict I_w = Iz_column + row;
+        const float *restrict I_w = Iw_column + row;
         const float *restrict Nref_x = Nrefx_column + row;
         const float *restrict Nref_y = Nrefy_column + row;
         const float *restrict Nref_z = Nrefz_column + row;
-        const float *restrict Nref_w = Nrefz_column + row;
+        const float *restrict Nref_w = Nrefw_column + row;
         int n;
         /* Try to elicit 8-wise SIMD instructions from auto-vectorization, e.g. AVX's VMULPS ymm0, ymm1, ymm2 */
         for (n = 0; n < 8; n++) {
@@ -6732,19 +6734,19 @@ void builtin_faceforward_v4v4v4_runtime(struct sl_execution *exec, int exec_chai
         float *restrict result_x = resultx_column + row;
         float *restrict result_y = resulty_column + row;
         float *restrict result_z = resultz_column + row;
-        float *restrict result_w = resultz_column + row;
+        float *restrict result_w = resultw_column + row;
         const float *restrict N_x = Nx_column + row;
         const float *restrict N_y = Ny_column + row;
         const float *restrict N_z = Nz_column + row;
-        const float *restrict N_w = Nz_column + row;
+        const float *restrict N_w = Nw_column + row;
         const float *restrict I_x = Ix_column + row;
         const float *restrict I_y = Iy_column + row;
         const float *restrict I_z = Iz_column + row;
-        const float *restrict I_w = Iz_column + row;
+        const float *restrict I_w = Iw_column + row;
         const float *restrict Nref_x = Nrefx_column + row;
         const float *restrict Nref_y = Nrefy_column + row;
         const float *restrict Nref_z = Nrefz_column + row;
-        const float *restrict Nref_w = Nrefz_column + row;
+        const float *restrict Nref_w = Nrefw_column + row;
         int n;
         /* Try to elicit forth 4-wise SIMD instructions from auto-vectorization, e.g. SSE's MULPS xmm0, xmm1 */
         for (n = 0; n < 4; n++) {
@@ -10374,7 +10376,12 @@ void builtin_not_bv4_runtime(struct sl_execution *exec, int exec_chain, struct s
 #include "sl_unop_snippet_inc.h"
 
   result_column = BOOL_REG_PTR_NRV(&x->base_regs_, 2);
-  opd_column = BOOL_REG_PTR(x->children_[0], 1);
+  opd_column = BOOL_REG_PTR(x->children_[0], 2);
+  row = exec_chain;
+#include "sl_unop_snippet_inc.h"
+
+  result_column = BOOL_REG_PTR_NRV(&x->base_regs_, 3);
+  opd_column = BOOL_REG_PTR(x->children_[0], 3);
   row = exec_chain;
 #include "sl_unop_snippet_inc.h"
 
