@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: fixed masked blend stores to preserve destination bits and corrected reverse-subtract alpha weighting; AEX_SHOW_ORIGINAL_BUG reproduces the old behaviour (2026). */
+/* Modified by Nat: fixed masked blend stores to preserve destination bits, corrected reverse-subtract alpha weighting, and made the destination BF_DST_COLOR factor read the destination blue for its blue weight (it read the red channel); AEX_SHOW_ORIGINAL_BUG reproduces the old behaviour (2026). */
 
 #include <stdio.h>
 
@@ -282,7 +282,7 @@ void blend(size_t num_fragments, uint8_t *maskp,
       for (frag = 0; frag < num_fragments; ++frag) {
         dst_wgh_redp[frag] = rgba_dstppr[frag][0];
         dst_wgh_grnp[frag] = rgba_dstppr[frag][1];
-        dst_wgh_blup[frag] = rgba_dstppr[frag][0];
+        dst_wgh_blup[frag] = rgba_dstppr[frag][2];
       }
       break;
     case BF_ONE_MINUS_DST_COLOR:
