@@ -6,6 +6,7 @@ varying-fragment: OK
 struct: OK
 struct-constructor: OK
 return-paths: OK
+return-some-paths: OK
 nested-struct: OK
 arrays: OK
 control-flow: OK
@@ -37,4 +38,4 @@ matrices: OK
 fragment-gl-es-precision: OK
 fragment-predefined-macros: OK
 comments: OK
-39/39 shaders accepted, 0 gaps
+40/40 shaders accepted, 0 gaps

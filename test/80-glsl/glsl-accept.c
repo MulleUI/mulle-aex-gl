@@ -123,6 +123,24 @@ static struct accept_case   accept_cases[] =
       "   gl_Position = vec4( pick( 1.0), spin(), 0.0, 1.0);\n"
       "}\n"
    },
+   /* A value-returning function that can fall off the end of its body is not
+    * an error: GLSL ES 1.00 issue 10.29 resolves that "an undefined value is
+    * returned to the caller. No error is generated" (option 1), and dEQP's
+    * functions.misc.missing_returns requires this to compile too. */
+   {
+      "return-some-paths",
+      GL_ES2_VERTEX_SHADER,
+      0,
+      "float f( float x)\n"
+      "{\n"
+      "   if( x > 0.0)\n"
+      "      return 1.0;\n"
+      "}\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_Position = vec4( f( 1.0));\n"
+      "}\n"
+   },
    {
       "nested-struct",
       GL_ES2_VERTEX_SHADER,

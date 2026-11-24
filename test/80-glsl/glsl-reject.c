@@ -542,22 +542,6 @@ static struct reject_case   reject_cases[] =
       "}\n"
    },
    {
-      "missing-return-if",
-      GL_ES2_VERTEX_SHADER,
-      0,
-      1,
-      { "return", NULL },
-      "float f( float x)\n"
-      "{\n"
-      "   if( x > 0.0)\n"
-      "      return 1.0;\n"
-      "}\n"
-      "void main(void)\n"
-      "{\n"
-      "   gl_Position = vec4( f( 1.0));\n"
-      "}\n"
-   },
-   {
       "array-out-of-bounds",
       GL_ES2_VERTEX_SHADER,
       0,

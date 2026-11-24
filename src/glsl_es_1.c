@@ -2640,59 +2640,58 @@ error:
 }
 
 
-static int   stmt_list_may_fall_through( struct sl_stmt *s);
+static int   stmt_list_contains_return( struct sl_stmt *s);
 
-static int   stmt_may_fall_through( struct sl_stmt *s)
+/* Does this statement contain a "return" anywhere in its subtree? OpenGL ES
+ * 2.0 6.1 requires a value-returning function to contain at least one return
+ * statement, but it does not require every control path to return: the
+ * returned value is undefined if no return was executed. deqp's
+ * functions.misc.missing_returns has such a function (a single conditional
+ * return) and expects it to compile, so "all paths return" is too strict. */
+static int   stmt_contains_return( struct sl_stmt *s)
 {
    if( ! s)
-      return( 1);
+      return( 0);
 
    switch( s->kind_)
    {
       case slsk_return:
-      case slsk_discard:
-      case slsk_break:
-      case slsk_continue:
-         return( 0);
+         return( 1);
 
+      /* true_branch_ is the body of if, while, do, for and compound. */
       case slsk_compound:
-         return( stmt_list_may_fall_through( s->true_branch_));
-
-      case slsk_if:
-         if( ! s->false_branch_)
-            return( 1);
-         return( stmt_may_fall_through( s->true_branch_) ||
-                 stmt_may_fall_through( s->false_branch_));
-
-      /* Loops may be infinite. Claiming they fall through would reject valid
-       * shaders such as "while (true) return x;", so stay conservative. */
       case slsk_while:
       case slsk_for:
       case slsk_do:
-         return( 0);
+         return( stmt_list_contains_return( s->true_branch_));
+
+      case slsk_if:
+         return( stmt_contains_return( s->true_branch_) ||
+                 stmt_contains_return( s->false_branch_));
 
       default:
-         return( 1);
+         return( 0);
    }
 }
 
 
-static int   stmt_list_may_fall_through( struct sl_stmt *s)
+static int   stmt_list_contains_return( struct sl_stmt *s)
 {
    struct sl_stmt   *head;
 
    if( ! s)
-      return( 1);
+      return( 0);
 
    head = s;
    do
    {
-      if( ! stmt_may_fall_through( s))
-         return( 0);
+      if( stmt_contains_return( s))
+         return( 1);
       s = s->next_;
    }
    while( s && (s != head));
-   return( 1);
+
+   return( 0);
 }
 
 
@@ -2792,9 +2791,9 @@ static int   parse_function( struct glsl_es1_stack *p,
 
       rt = sl_type_unqualified( f_keep->return_type_);
       if( rt && (rt->kind_ != sltk_void) &&
-          stmt_list_may_fall_through( body))
+          ! stmt_list_contains_return( body))
          dx_error_loc( p->cc_->dx_, &f_keep->location_,
-                       "Function \"%s\" may reach the end without returning a value",
+                       "Function \"%s\" does not return a value",
                        f_keep->name_);
    }
    if( f_keep && f_keep->body_ && f_keep->body_->scope_)
