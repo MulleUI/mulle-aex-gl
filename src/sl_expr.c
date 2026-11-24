@@ -814,11 +814,20 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
           return r | SLXV_INVALID;
         }
         struct sl_type *t = sl_type_unqualified(sl_expr_type(tb, x->children_[0]));
+        /* The increment and decrement operators take any arithmetic type, the
+         * matrix types included: dEQP computes the reference for
+         * functional.shaders.matrix.pre_increment and friends element by
+         * element, +1 onto every component, and the execution paths have always
+         * done exactly that (sl_exec_increment and sl_exec_decrement walk a
+         * matrix's 4, 9 or 16 components). Only this check said otherwise. */
         switch (t->kind_) {
           case sltk_float:
           case sltk_vec2:
           case sltk_vec3:
           case sltk_vec4:
+          case sltk_mat2:
+          case sltk_mat3:
+          case sltk_mat4:
             break;
           case sltk_int:
           case sltk_ivec2:
@@ -826,7 +835,7 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
           case sltk_ivec4:
             break;
           default:
-            dx_error_loc(dx, &x->op_loc_, "Increment/decrement on non-scalar type");
+            dx_error_loc(dx, &x->op_loc_, "Increment/decrement on non-arithmetic type");
             return r | SLXV_INVALID;
         }
         return r;
@@ -836,11 +845,20 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
       int r = sl_expr_validate(dx, tb, x->children_[0]);
       if (r & SLXV_INVALID) return r;
       struct sl_type *t = sl_type_unqualified(sl_expr_type(tb, x->children_[0]));
+      /* Unary minus is defined for every arithmetic type, matrices included:
+       * dEQP's functional.shaders.matrix.negation computes the reference
+       * component by component, and the runtime and the constant folder have
+       * always handled mat2, mat3 and mat4 (sl_exec_negate,
+       * sl_expr_temp_negate). Unary plus needs no handling at all - the parser
+       * discards it (glsl_es_1.c, PPTK_PLUS) and lets the operand through. */
       switch (t->kind_) {
         case sltk_float:
         case sltk_vec2:
         case sltk_vec3:
         case sltk_vec4:
+        case sltk_mat2:
+        case sltk_mat3:
+        case sltk_mat4:
           break;
         case sltk_int:
         case sltk_ivec2:
@@ -848,7 +866,7 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
         case sltk_ivec4:
           break;
         default:
-          dx_error_loc(dx, &x->op_loc_, "Negate on non-scalar type");
+          dx_error_loc(dx, &x->op_loc_, "Negate on non-arithmetic type");
           return r | SLXV_INVALID;
       }
       return r;
