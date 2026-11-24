@@ -79,6 +79,15 @@ void sl_stmt_detach(struct sl_stmt *child) {
   else if (child->parent_ && child->parent_->prep_ == child) {
     child->parent_->prep_ = (child->next_ == child) ? NULL : child->next_;
   }
+  /* sl_stmt_cleanup() frees prep_cond_ in a "while (s->prep_cond_)" loop, which
+   * only terminates because freeing the child detaches it and thereby clears the
+   * parent's pointer. Every other child list is handled above; prep_cond_ was
+   * missing, so a for/while statement whose condition declares a variable (e.g.
+   * "for (;; bool done = ...;)" or the illegal-in-ES "while (bool done = ...)")
+   * freed the declaration's initializer statement over and over. */
+  else if (child->parent_ && child->parent_->prep_cond_ == child) {
+    child->parent_->prep_cond_ = (child->next_ == child) ? NULL : child->next_;
+  }
   child->next_->prev_ = child->prev_;
   child->prev_->next_ = child->next_;
   child->next_ = child->prev_ = NULL;
