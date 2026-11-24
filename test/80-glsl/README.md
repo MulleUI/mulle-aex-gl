@@ -14,7 +14,7 @@ These tests compile GLSL ES 1.00 shader sources through the public GLES2 API
 | `glsl-ir.c` | Debug-shader execution: compiles, links, runs, and compares `dump()` output. |
 | `glsl-diagnostics.c` | Golden diagnostics for representative errors. |
 | `glsl-fuzz.c` | Raw libFuzzer artifacts and their minimized forms; asserts only that compiling finishes (see `experimental/fuzz/`). |
-| `glsl-pathological.c` | Oversized and deeply nested inputs built at run time: a minified shader, 40 000 nested parentheses, a 40 000-term operator chain, and a 500-term chain that must still compile. |
+| `glsl-pathological.c` | Oversized and deeply nested inputs built at run time: a minified shader, 40 000 nested parentheses, a 40 000-term operator chain, and a long chain that must still compile (1000 terms, or 500 on the 1 MB Windows stack - see [GAPS.md](GAPS.md)). |
 | `glsl-test.h` | Shared compile/log/assert helpers. |
 
 Run one test:

@@ -98,17 +98,28 @@
  * (type checking, validation, register allocation, freeing, the emitters) use
  * the C stack, so an expression nested deeply enough overflows it before it
  * can be diagnosed. A few thousand nested parentheses, or one expression with
- * tens of thousands of operands, does it. Real shaders stay far below either
- * bound, and the GLSL ES 1.00 spec allows an implementation to reject a shader
- * that exceeds its nesting limit, so both are rejected rather than truncated.
+ * tens of thousands of operands, does it. The GLSL ES 1.00 spec allows an
+ * implementation to reject a shader that exceeds its nesting limit, so both
+ * are rejected rather than truncated.
  *
  * GLSL_ES1_MAX_PARSE_DEPTH bounds the parser's own recursion (about eight
- * native frames per nesting level), so it is the smaller of the two.
- * GLSL_ES1_MAX_EXPRESSION_DEPTH bounds the depth of the tree that is built;
- * it catches a left-associative chain, which is built by a loop and so never
- * grows the parser's recursion even as the tree gets deep. */
+ * native frames per nesting level), so it is the smaller of the two, and it
+ * is what limits genuinely nested input: a chain built with the bound below is
+ * still rejected once its parentheses nest past this depth.
+ *
+ * GLSL_ES1_MAX_EXPRESSION_DEPTH bounds the depth of the tree that is built. It
+ * is the binding limit for a left-associative chain, which the parser builds
+ * with a loop and so never grows the parser's recursion even as the tree gets
+ * deep - but the later walks still descend that chain recursively, at about
+ * 672 bytes per level on x86-64, so this value is really a stack budget. A
+ * chain of 1000-operations is ordinary generated code (dEQP compiles exactly
+ * that in its performance.compiler.multiplication cases), so it has to
+ * compile. 4096 accepts it with a wide margin on the 8 MB stacks the tests run
+ * with; on a 1 MB stack - the Windows test binaries reserve that much - the
+ * walks overflow at roughly 1500 levels, so input past a few hundred terms is
+ * still at risk there. See test/80-glsl/GAPS.md. */
 #define GLSL_ES1_MAX_PARSE_DEPTH      200
-#define GLSL_ES1_MAX_EXPRESSION_DEPTH 512
+#define GLSL_ES1_MAX_EXPRESSION_DEPTH 4096
 
 
 struct condition_value

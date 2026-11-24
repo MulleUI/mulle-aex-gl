@@ -12,10 +12,22 @@ not accidentally undone.
   constructors).
 - Expressions nested more deeply than the implementation allows are rejected
   with `expression is nested too deeply` rather than parsed. The parser's own
-  recursion is bounded at 200 levels and the resulting expression tree at 512,
+  recursion is bounded at 200 levels and the resulting expression tree at 4096,
   so a pathological input cannot overflow the C stack in the parser or in any
   later recursive tree walk. The spec permits rejecting a shader that exceeds
-  an implementation's nesting limit, and real shaders are far below both.
+  an implementation's nesting limit.
+- A *nested* expression is limited by the parser bound (200); a left-associative
+  *chain* is limited by the tree bound (4096). The tree bound is really a stack
+  budget: the tree walks cost about 672 bytes per level, so 4096 is comfortable
+  on the 8 MB stacks the tests run with but not on the 1 MB stack the Windows
+  test binaries reserve (they overflow at roughly 1500 levels). `glsl-pathological.c`
+  therefore pins a 1000-term chain compiling on Linux and 500 on Windows.
+- The 512 -> 4096 raise was driven by dEQP: its
+  `performance.compiler.{valid_shader,cache}.multiplication.1000_operations_*`
+  cases compile a shader whose whole body is one 1000-operation multiplication
+  chain, which the old 512 bound rejected. `performance` is not in the
+  conformance mustpass, so this was never a conformance failure - it was a legal
+  shader the shim refused.
 - Variadic macros, stringize (`#`), and token paste (`##`) are rejected.
   GLSL ES 1.00 has no number-sign based preprocessor operators.
 - `#version 300 es` is rejected; only version 100 is supported.

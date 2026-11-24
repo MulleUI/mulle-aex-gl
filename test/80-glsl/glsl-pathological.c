@@ -22,7 +22,19 @@
 
 #define PATHOLOGICAL_STATEMENTS 16000
 #define PATHOLOGICAL_TOO_DEEP   40000
-#define PATHOLOGICAL_AT_LIMIT   500
+
+/* The deepest operator chain that must still compile. It exceeds the old 512
+ * expression-depth bound so that the raise to 4096 is pinned, but it has to
+ * stay inside the recursion budget of the smallest stack this test runs on.
+ * The Windows test binaries reserve 1 MB (SizeOfStackReserve 0x100000) and the
+ * tree walks cost about 672 bytes per level, so a 1000-term chain would spend
+ * two thirds of that; the deep pin is Linux-only and Windows keeps the
+ * conservative 500. See GAPS.md. */
+#if defined( _WIN32)
+#  define PATHOLOGICAL_DEEP_CHAIN 500
+#else
+#  define PATHOLOGICAL_DEEP_CHAIN 1000
+#endif
 
 
 struct pathological_buffer
@@ -159,15 +171,16 @@ int   main( int argc, char *argv[])
    glsl_test_delete( &r);
    free( b.p_);
 
-   /* A chain below the limit is still accepted. */
+   /* A chain longer than the old 512 bound is now accepted (see
+    * PATHOLOGICAL_DEEP_CHAIN for why the depth differs by platform). */
    ++count;
-   make_chain( &b, PATHOLOGICAL_AT_LIMIT);
+   make_chain( &b, PATHOLOGICAL_DEEP_CHAIN);
    glsl_test_compile( GL_ES2_FRAGMENT_SHADER, b.p_, &r);
    ok = r.ok_;
    if( logs)
       fprintf( stderr, "--- chain %d ok=%d ---\n%s\n",
-               PATHOLOGICAL_AT_LIMIT, r.ok_, r.log_);
-   glsl_test_result( "pathological-chain-at-limit", ok, r.log_);
+               PATHOLOGICAL_DEEP_CHAIN, r.ok_, r.log_);
+   glsl_test_result( "pathological-deep-chain-accepted", ok, r.log_);
    if( ok)
       ++passed;
    glsl_test_delete( &r);

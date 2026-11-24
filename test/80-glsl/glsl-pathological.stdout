@@ -1,5 +1,5 @@
 pathological-one-line: OK
 pathological-nested-parens: OK
 pathological-long-chain: OK
-pathological-chain-at-limit: OK
+pathological-deep-chain-accepted: OK
 4/4 pathological shaders handled

@@ -251,17 +251,28 @@ The fix bounds both, in `src/glsl_es_1.c`:
   which every recursion into a sub-expression goes through, so parentheses, a
   constructor's arguments, a call's arguments, `?:` branches and an
   assignment's right-hand side are all covered by one guard.
-- `GLSL_ES1_MAX_EXPRESSION_DEPTH` (512): each `sl_expr` records its tree depth
-  (`depth_`, set by the `sl_expr_alloc_*` constructors), and the parser rejects
-  a tree that grows past the limit inside the loops that build it - so the
-  rejected tree is never deeper than the limit and freeing it cannot itself
-  overflow.
+- `GLSL_ES1_MAX_EXPRESSION_DEPTH` (512 originally, raised to 4096 later - see
+  below): each `sl_expr` records its tree depth (`depth_`, set by the
+  `sl_expr_alloc_*` constructors), and the parser rejects a tree that grows
+  past the limit inside the loops that build it - so the rejected tree is
+  never deeper than the limit and freeing it cannot itself overflow.
 
 The GLSL ES 1.00 spec allows an implementation to reject a shader that exceeds
 its nesting limit, and 512 matches the limit a shipping WebGL implementation
-(ANGLE) uses. Real shaders are nowhere near either bound. Both reject with a
-`nested too deeply` diagnostic; the boundary is pinned by the 500-term case in
-`glsl-pathological.c`, which must still compile.
+(ANGLE) uses. Both reject with a `nested too deeply` diagnostic.
+
+The tree bound was later raised to 4096. A left-associative chain's depth
+equals its operand count, and 512 rejected ordinary generated code: dEQP's
+`performance.compiler.{valid_shader,cache}.multiplication.1000_operations_*`
+cases compile a shader whose whole body is one 1000-operation multiplication
+chain. `performance` is not in the conformance mustpass, and ANGLE's 512 would
+reject those cases too, so this was never a conformance failure - but the shim
+was refusing a legal shader. 4096 is a *stack budget*, not a spec number: the
+tree walks cost about 672 bytes per level, which is comfortable on the 8 MB
+Linux stacks but not on the 1 MB stack the Windows test binaries reserve. The
+pin in `glsl-pathological.c` is therefore a 1000-term chain on Linux and 500 on
+Windows; a genuinely nested expression is still limited to 200 levels by the
+parser bound.
 
 ### F4. valgrind with suppressions — **DONE**
 
