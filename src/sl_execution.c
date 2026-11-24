@@ -2655,15 +2655,17 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2:
       case slrak_mat3:
       case slrak_mat4: {
+        /* Elements, not columns: a matrix owns 4, 9 or 16 scalar registers,
+         * one per component (sl_reg_alloc_get_cardinality). */
         int num_components = 0;
         switch (left_kind) {
           case slrak_float: num_components = 1; break;
           case slrak_vec2: num_components = 2; break;
           case slrak_vec3: num_components = 3; break;
           case slrak_vec4: num_components = 4; break;
-          case slrak_mat2: num_components = 2; break;
-          case slrak_mat3: num_components = 3; break;
-          case slrak_mat4: num_components = 4; break;
+          case slrak_mat2: num_components = 4; break;
+          case slrak_mat3: num_components = 9; break;
+          case slrak_mat4: num_components = 16; break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_f_div(row, exec->exec_chain_reg_, 
@@ -2700,9 +2702,9 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_vec2: num_components = 2; break;
       case slrak_vec3: num_components = 3; break;
       case slrak_vec4: num_components = 4; break;
-      case slrak_mat2: num_components = 2; break;
-      case slrak_mat3: num_components = 3; break;
-      case slrak_mat4: num_components = 4; break;
+      case slrak_mat2: num_components = 4; break;
+      case slrak_mat3: num_components = 9; break;
+      case slrak_mat4: num_components = 16; break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_div(row, exec->exec_chain_reg_, 
@@ -2717,9 +2719,9 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_vec2: num_components = 2; break;
       case slrak_vec3: num_components = 3; break;
       case slrak_vec4: num_components = 4; break;
-      case slrak_mat2: num_components = 2; break;
-      case slrak_mat3: num_components = 3; break;
-      case slrak_mat4: num_components = 4; break;
+      case slrak_mat2: num_components = 4; break;
+      case slrak_mat3: num_components = 9; break;
+      case slrak_mat4: num_components = 16; break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_div(row, exec->exec_chain_reg_, 
@@ -2772,15 +2774,17 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2:
       case slrak_mat3:
       case slrak_mat4: {
+        /* Elements, not columns: a matrix owns 4, 9 or 16 scalar registers,
+         * one per component (sl_reg_alloc_get_cardinality). */
         int num_components = 0;
         switch (left_kind) {
           case slrak_float: num_components = 1; break;
           case slrak_vec2: num_components = 2; break;
           case slrak_vec3: num_components = 3; break;
           case slrak_vec4: num_components = 4; break;
-          case slrak_mat2: num_components = 2; break;
-          case slrak_mat3: num_components = 3; break;
-          case slrak_mat4: num_components = 4; break;
+          case slrak_mat2: num_components = 4; break;
+          case slrak_mat3: num_components = 9; break;
+          case slrak_mat4: num_components = 16; break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_f_add(row, exec->exec_chain_reg_, 
@@ -2817,9 +2821,9 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_vec2: num_components = 2; break;
       case slrak_vec3: num_components = 3; break;
       case slrak_vec4: num_components = 4; break;
-      case slrak_mat2: num_components = 2; break;
-      case slrak_mat3: num_components = 3; break;
-      case slrak_mat4: num_components = 4; break;
+      case slrak_mat2: num_components = 4; break;
+      case slrak_mat3: num_components = 9; break;
+      case slrak_mat4: num_components = 16; break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_add(row, exec->exec_chain_reg_, 
@@ -2834,9 +2838,9 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_vec2: num_components = 2; break;
       case slrak_vec3: num_components = 3; break;
       case slrak_vec4: num_components = 4; break;
-      case slrak_mat2: num_components = 2; break;
-      case slrak_mat3: num_components = 3; break;
-      case slrak_mat4: num_components = 4; break;
+      case slrak_mat2: num_components = 4; break;
+      case slrak_mat3: num_components = 9; break;
+      case slrak_mat4: num_components = 16; break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_add(row, exec->exec_chain_reg_, 
@@ -2889,15 +2893,17 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2:
       case slrak_mat3:
       case slrak_mat4: {
+        /* Elements, not columns: a matrix owns 4, 9 or 16 scalar registers,
+         * one per component (sl_reg_alloc_get_cardinality). */
         int num_components = 0;
         switch (left_kind) {
           case slrak_float: num_components = 1; break;
           case slrak_vec2: num_components = 2; break;
           case slrak_vec3: num_components = 3; break;
           case slrak_vec4: num_components = 4; break;
-          case slrak_mat2: num_components = 2; break;
-          case slrak_mat3: num_components = 3; break;
-          case slrak_mat4: num_components = 4; break;
+          case slrak_mat2: num_components = 4; break;
+          case slrak_mat3: num_components = 9; break;
+          case slrak_mat4: num_components = 16; break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_f_sub(row, exec->exec_chain_reg_, 
@@ -2934,9 +2940,9 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_vec2: num_components = 2; break;
       case slrak_vec3: num_components = 3; break;
       case slrak_vec4: num_components = 4; break;
-      case slrak_mat2: num_components = 2; break;
-      case slrak_mat3: num_components = 3; break;
-      case slrak_mat4: num_components = 4; break;
+      case slrak_mat2: num_components = 4; break;
+      case slrak_mat3: num_components = 9; break;
+      case slrak_mat4: num_components = 16; break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_sub(row, exec->exec_chain_reg_, 
@@ -2951,9 +2957,9 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_vec2: num_components = 2; break;
       case slrak_vec3: num_components = 3; break;
       case slrak_vec4: num_components = 4; break;
-      case slrak_mat2: num_components = 2; break;
-      case slrak_mat3: num_components = 3; break;
-      case slrak_mat4: num_components = 4; break;
+      case slrak_mat2: num_components = 4; break;
+      case slrak_mat3: num_components = 9; break;
+      case slrak_mat4: num_components = 16; break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_sub(row, exec->exec_chain_reg_, 
