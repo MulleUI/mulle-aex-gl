@@ -4900,9 +4900,32 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             break;
           }
 
-          case exop_component_selection:
-            /* exop_component_selection is already pre-assigned into the right registers at compile-time */
+          case exop_component_selection: {
+            /* exop_component_selection is already pre-assigned into the right registers at compile-time, in
+             * that it aliases the registers of the child it selects its components from; there is nothing to
+             * do here then.
+             * Only when an enclosing expression handed over its own registers before the selection was
+             * allocated (an exop_conditional or exop_sequence cloning its result registers into its branches,
+             * see sl_expr_clone_lvalue) does the selection have registers of its own, and that cannot alias
+             * the child when the child is indirect: a matrix column behind a subscript keeps the *numbers*
+             * of the registers holding its components rather than their values. In that case the selected
+             * components have to be copied into place here, one component at a time, exactly as an
+             * exop_constructor does for its arguments. (sl_expr_alloc_register_main_pass leaves such a
+             * selection direct, so the destination is a register holding a value.) */
+            size_t ci;
+            for (ci = 0; ci < eps[epi].v_.expr_->num_components_; ++ci) {
+              struct sl_component_selection *cs = eps[epi].v_.expr_->swizzle_ + ci;
+              struct sl_expr *param;
+              if (cs->parameter_index_ == -1) continue;
+              param = eps[epi].v_.expr_->children_[cs->parameter_index_];
+              if (!param->base_regs_.is_indirect_) continue;
+              if (eps[epi].v_.expr_->base_regs_.v_.regs_[ci] == param->base_regs_.v_.regs_[cs->component_index_]) continue;
+              sl_reg_move_c2c(exec, eps[epi].revisit_chain_,
+                              &param->base_regs_, &param->offset_reg_, cs->component_index_,
+                              &eps[epi].v_.expr_->base_regs_, &eps[epi].v_.expr_->offset_reg_, (int)ci);
+            }
             break;
+          }
           case exop_constructor: {
             size_t ci; 
             if (sl_type_unqualified(eps[epi].v_.expr_->constructor_type_)->kind_ == sltk_struct) {

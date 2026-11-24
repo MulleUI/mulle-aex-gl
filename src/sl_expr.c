@@ -3135,11 +3135,18 @@ static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_r
     if (can_lvalue) {
       /* Clone according to the swizzles; following the checks above we know this should work */
       x->base_regs_.local_frame_ = is_local_frame;
+      size_t num_aliased = 0;
       for (n = 0; n < x->num_components_; ++n) {
         struct sl_component_selection *cs = x->swizzle_ + n;
         
         if (x->base_regs_.v_.regs_[n] == SL_REG_NONE) {
           x->base_regs_.v_.regs_[n] = x->children_[cs->parameter_index_]->base_regs_.v_.regs_[cs->component_index_];
+          ++num_aliased;
+        }
+        else if (x->base_regs_.v_.regs_[n] == x->children_[cs->parameter_index_]->base_regs_.v_.regs_[cs->component_index_]) {
+          /* Pre-assigned, but the register we were handed happens to be the very register the
+           * child keeps this component in, so we're aliasing it after all. */
+          ++num_aliased;
         }
         else {
           /* Component already allocated with a register, making it impossible to clone...
@@ -3155,6 +3162,25 @@ static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_r
            * or produce an lvalue. */
         }
       }
+      /* A component selection over an indirect child (a matrix column behind a subscript:
+       * "m[i].xyz", "m[i].yzw") aliases the register *numbers* of the selected components
+       * rather than their values: the child does not know which registers hold its
+       * components until the column index has been evaluated. Consumers read an indirect
+       * base register through the register number it holds (sl_reg_move), exactly as they
+       * do for the subscript itself, so the selection stays indirect as well - which is
+       * also what makes it usable as an lvalue, "m[i].zw = vec2(0.5, 0.75)".
+       *
+       * That only works while we hold the child's registers, which the pre-assignment
+       * above can take away from us: then we have registers of our own, holding values,
+       * and the components have to be moved into them at execution time (see the
+       * exop_component_selection revisit) - the same treatment an exop_constructor gets.
+       * A pre-assignment hands over all of the enclosing expression's registers at once,
+       * so we're either aliasing everywhere or nowhere; being indirect with only some of
+       * our registers holding register numbers would be unrepresentable. */
+      x->base_regs_.is_indirect_ = (num_aliased == x->num_components_) &&
+                                   x->children_[x->swizzle_->parameter_index_]->base_regs_.is_indirect_;
+      assert((num_aliased == 0) || (num_aliased == x->num_components_) ||
+             !x->children_[x->swizzle_->parameter_index_]->base_regs_.is_indirect_);
       assert(x->num_components_ && "Should have at least one component for swizzle");
       r = r ? r : sl_reg_alloc_clone(&x->offset_reg_, &x->children_[x->swizzle_->parameter_index_]->offset_reg_);
       x->offset_limit_ = x->children_[x->swizzle_->parameter_index_]->offset_limit_;
