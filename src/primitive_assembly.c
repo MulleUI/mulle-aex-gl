@@ -2071,7 +2071,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                 while (0 != (orientation = rasterizer_triangle(ras, fragbuf, 
                                                                rgba, rgba_stride,     // bitmap
                                                                REZF_ALWAYS,
-                                                               zbuf, zbuf_stride, zbuf_step,  // z-buffer
+                                                               zbuf, zbuf_stride, zbuf_step, max_z,  // z-buffer
                                                                stencil_buf, stencil_stride, stencil_step,  // stencil buffer
                                                                norm_scissor_left, norm_scissor_top, 
                                                                norm_scissor_right, norm_scissor_bottom,  // scissor-rect
@@ -2346,7 +2346,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                 while (0 != (orientation = rasterizer_triangle(ras, fragbuf, 
                                                                rgba, rgba_stride,     // bitmap
                                                                early_z_zbuf_func,
-                                                               zbuf, zbuf_stride, zbuf_step,  // z-buffer
+                                                               zbuf, zbuf_stride, zbuf_step, max_z,  // z-buffer
                                                                stencil_buf, stencil_stride, stencil_step,  // stencil buffer
                                                                norm_scissor_left, norm_scissor_top, 
                                                                norm_scissor_right, norm_scissor_bottom,  // scissor-rect

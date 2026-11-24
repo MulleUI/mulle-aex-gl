@@ -60,7 +60,7 @@ struct rasterizer {
 
   int orientation_; /* RASTERIZER_CLOCKWISE or RASTERIZER_COUNTERCLOCKWISE */
 
-  int32_t z_offset_;
+  int64_t z_offset_;
 
   int32_t x0_, y0_;
   int32_t x1_, y1_;
@@ -131,12 +131,15 @@ int64_t rasterizer_compute_D012(int32_t px0, int32_t py0, uint32_t pz0,
  * or RASTERIZER_BOTH (i.e. it is a combination of RASTERIZER_CLOCKWISE and RASTERIZER_COUNTERCLOCKWISE).
  * Returns the orientation, if the fragment buffer is full and needs to be processed, and zero otherwise. If the detected 
  * orientation is not in the permitted_orientations, zero is returned and no fragments are generated.
+ *
+ * max_z is the largest value the attached depth buffer can hold (0xFFFF for a
+ * 16 bit one, 0xFFFFFFFF for 32 bit); the polygon offset is clamped to it.
  */
 int rasterizer_triangle(struct rasterizer *rasterizer,
                         struct fragment_buffer *fragbf,
                         uint8_t *rgba, size_t stride,
                         rasterizer_early_zbuf_func_t early_z_zbuf_func,
-                        uint8_t *zbuf, size_t zstride, size_t zstep,
+                        uint8_t *zbuf, size_t zstride, size_t zstep, uint32_t max_z,
                         uint8_t *stencilbuf, size_t stencil_stride, size_t stencil_step,
                         uint32_t scissor_left, uint32_t scissor_top, uint32_t scissor_right, uint32_t scissor_bottom,
                         int32_t x0, int32_t y0, uint32_t z0,

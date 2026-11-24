@@ -108,10 +108,10 @@ for (py = top; py < bottom; py += 2) {
     // the right of the scissor window, negative otherwise.
     scissor_right_column_mask = ((px + 1) - scissor_right) >> 63;
 
-    TL_Mask = TL_Mask & scissor_top_row_mask    & scissor_left_column_mask  & RASTERIZER_EARLY_Z_CHECK(zbuf_TL, z_x_TL);
-    TR_Mask = TR_Mask & scissor_top_row_mask    & scissor_right_column_mask & RASTERIZER_EARLY_Z_CHECK(zbuf_TR, z_x_TR);
-    BL_Mask = BL_Mask & scissor_bottom_row_mask & scissor_left_column_mask  & RASTERIZER_EARLY_Z_CHECK(zbuf_BL, z_x_BL);
-    BR_Mask = BR_Mask & scissor_bottom_row_mask & scissor_right_column_mask & RASTERIZER_EARLY_Z_CHECK(zbuf_BR, z_x_BR);
+    TL_Mask = TL_Mask & scissor_top_row_mask    & scissor_left_column_mask  & RASTERIZER_EARLY_Z_CHECK(zbuf_TL, rasterizer_apply_z_offset(z_x_TL, z_offset, max_z));
+    TR_Mask = TR_Mask & scissor_top_row_mask    & scissor_right_column_mask & RASTERIZER_EARLY_Z_CHECK(zbuf_TR, rasterizer_apply_z_offset(z_x_TR, z_offset, max_z));
+    BL_Mask = BL_Mask & scissor_bottom_row_mask & scissor_left_column_mask  & RASTERIZER_EARLY_Z_CHECK(zbuf_BL, rasterizer_apply_z_offset(z_x_BL, z_offset, max_z));
+    BR_Mask = BR_Mask & scissor_bottom_row_mask & scissor_right_column_mask & RASTERIZER_EARLY_Z_CHECK(zbuf_BR, rasterizer_apply_z_offset(z_x_BR, z_offset, max_z));
      
     scissor_left_column_mask = ~(uint64_t)0;  /* only relevant for first column */
 
@@ -260,10 +260,10 @@ for (py = top; py < bottom; py += 2) {
       ((int64_t *)fragbf->column_data_[FB_IDX_DP20])[fragbf->num_rows_ + 1] = Dp20_TR;
       ((int64_t *)fragbf->column_data_[FB_IDX_DP20])[fragbf->num_rows_ + 2] = Dp20_BL;
       ((int64_t *)fragbf->column_data_[FB_IDX_DP20])[fragbf->num_rows_ + 3] = Dp20_BR;
-      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 0] = (uint32_t)z_x_TL + z_offset; /* XXX: Should be clamping to z-buffer range */
-      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 1] = (uint32_t)z_x_TR + z_offset;
-      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 2] = (uint32_t)z_x_BL + z_offset;
-      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 3] = (uint32_t)z_x_BR + z_offset;
+      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 0] = (uint32_t)rasterizer_apply_z_offset(z_x_TL, z_offset, max_z);
+      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 1] = (uint32_t)rasterizer_apply_z_offset(z_x_TR, z_offset, max_z);
+      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 2] = (uint32_t)rasterizer_apply_z_offset(z_x_BL, z_offset, max_z);
+      ((uint32_t *)fragbf->column_data_[FB_IDX_ZBUF_VALUE])[fragbf->num_rows_ + 3] = (uint32_t)rasterizer_apply_z_offset(z_x_BR, z_offset, max_z);
       fragbf->num_rows_ += 4;
     }
 

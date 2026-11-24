@@ -464,12 +464,27 @@ int64_t rasterizer_compute_D012(int32_t px0, int32_t py0, uint32_t pz0,
   return D012;
 }
 
+/* Applies the polygon offset to a z-buffer value and clamps the result to the
+ * depth buffer's range. OpenGL ES 2.0 (v2.0.25, 3.5.2) adds the offset to the
+ * depth value, clamps the sum to [0,1] (i.e. to the range of the fixed point
+ * depth buffer here), and only then lets the clamped value take part in the
+ * depth test. Both the early-z test and the value stored for the fragment ops
+ * go through this, so the depth test sees exactly the value that is written -
+ * adding the offset at storage time only made the early-z test compare a
+ * non-offset value against offset z-buffer contents. */
+static int64_t rasterizer_apply_z_offset(int64_t z, int64_t offset, uint32_t max_z) {
+  z += offset;
+  if (z < 0) return 0;
+  if (z >= (int64_t)max_z) return (int64_t)max_z;
+  return z;
+}
+
 /* Returns non-zero if the fragment buffer fragbf is full and needs to be processed, zero otherwise. */
 int rasterizer_triangle(struct rasterizer *rasterizer,
                         struct fragment_buffer *fragbf,
                         uint8_t *rgba, size_t stride,
                         rasterizer_early_zbuf_func_t early_z_zbuf_func,
-                        uint8_t *zbuf, size_t zstride, size_t zstep,
+                        uint8_t *zbuf, size_t zstride, size_t zstep, uint32_t max_z,
                         uint8_t *stencilbuf, size_t stencil_stride, size_t stencil_step,
                         uint32_t scissor_left, uint32_t scissor_top, uint32_t scissor_right, uint32_t scissor_bottom,
                         int32_t px0, int32_t py0, uint32_t pz0,
@@ -481,7 +496,9 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
   int direction_xy_flips;
   int64_t D012;
   int orientation; /* RASTERIZER_CLOCKWISE or RASTERIZER_COUNTERCLOCKWISE */
-  int32_t z_offset;
+  /* Polygon offset in z-buffer units; see where it is computed for why it
+   * needs 64 bits. */
+  int64_t z_offset;
   int32_t x0, y0;
   int32_t x1, y1;
   int32_t x2, y2;
@@ -921,8 +938,9 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
      * positive numbers should round to their next greatest positive number. We check if there is a remainder,
      * and, depending on the sign of the gradient, adopt an increment or decrement. */
     if (Dz_gradient_rem) {
-      /* Dz_gradient here should be well under 32 bits; we ignore Dz_gradient_hi so, while it is accessible
-       * for debugging, for a release build, the compiler can optimize it out. */
+      /* The quotient fits in the low 64 bits (the depth slope times a factor
+       * of a few million), so we ignore Dz_gradient_hi here, which is
+       * accessible for debugging only and optimized out in a release build. */
       if (Dz_gradient_lo < 0) {
         subs128(Dz_gradient_hi, Dz_gradient_lo, 0, 1, &Dz_gradient_hi, &Dz_gradient_lo);
       }
@@ -933,7 +951,13 @@ int rasterizer_triangle(struct rasterizer *rasterizer,
 
     /* Find correction to 8 bit fixed point */
     int64_t Dz_offset = Dz_gradient_lo + offset_units_fixed8;
-    z_offset = (int32_t)((Dz_offset + (1 << 8) - 1) >> 8);
+    /* Not truncated to 32 bits: the depth slope m is up to the largest depth
+     * buffer value it can step per pixel, i.e. up to 2^32-1 for a 32 bit
+     * buffer, and the factor multiplies it before the fixed point shift. The
+     * value is clamped against the depth buffer's range further down, which
+     * is where an oversized offset is supposed to end up (OpenGL ES 2.0
+     * v2.0.25 3.5.2). */
+    z_offset = (Dz_offset + (1 << 8) - 1) >> 8;
 
     /* We have z_s_TL (the top-left fragment of our quadruple fragments), now take 1-pixel steps in X and Y
      * directions to find bottom-left (BL), top-right (TR) and bottom-right (BR) fragment numerators and
