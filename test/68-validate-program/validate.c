@@ -28,9 +28,10 @@
  *   - a program whose link failed reports FALSE and does not set an error.
  *
  * It also covers the neighbouring error cases in the same cluster:
- * ShaderBinary (no binary formats -> INVALID_OPERATION, negative count ->
- * INVALID_VALUE) and LineWidth (zero or negative -> INVALID_VALUE, positive is
- * stored and reported back by GL_LINE_WIDTH).
+ * ShaderBinary (no binary formats -> every format is unsupported ->
+ * INVALID_ENUM, negative count -> INVALID_VALUE) and LineWidth (zero or
+ * negative -> INVALID_VALUE, positive is stored and reported back by
+ * GL_LINE_WIDTH).
  *
  * This runs on the software path only; no GPU backend is installed.
  */
@@ -171,9 +172,12 @@ int   main( int argc, char *argv[])
    aex_gl_es2_GetProgramiv( broken, GL_ES2_VALIDATE_STATUS, &status);
    failed |= check( status == GL_ES2_FALSE, "failed link does not validate");
 
-   /* No shader binary formats: INVALID_OPERATION; a negative count is INVALID_VALUE. */
+   /* No shader binary formats: binaryformat 0 is as unsupported as any other, so
+    * the error is INVALID_ENUM; a negative count is INVALID_VALUE. (dEQP expects
+    * INVALID_ENUM for an unsupported format, and Mesa llvmpipe returns
+    * INVALID_ENUM for format 0 and INVALID_VALUE for a negative count.) */
    aex_gl_es2_ShaderBinary( 0, NULL, 0, NULL, 0);
-   failed |= expect_error( GL_ES2_INVALID_OPERATION, "ShaderBinary without formats");
+   failed |= expect_error( GL_ES2_INVALID_ENUM, "ShaderBinary without formats");
    aex_gl_es2_ShaderBinary( -1, NULL, 0, NULL, 0);
    failed |= expect_error( GL_ES2_INVALID_VALUE, "ShaderBinary with negative count");
 

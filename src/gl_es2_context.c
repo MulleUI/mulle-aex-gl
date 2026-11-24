@@ -671,6 +671,19 @@ void gl_es2_buffer_cleanup(struct gl_es2_buffer *buf) {
   data_buffer_cleanup(&buf->buf_);
 }
 
+/* Programs and shaders share one name pool (gl_es2_context::program_shader_rra_)
+ * but keep separate object tables. The name is looked up in the table for the
+ * type the caller wants, so a name that actually names an object of the other
+ * type comes back NULL. Callers that must tell "wrong object type" from "no
+ * such name" ask for the other type as well. */
+struct gl_es2_program *gl_es2_context_get_program(struct gl_es2_context *c, gl_es2_uint name) {
+  return (struct gl_es2_program *)not_find(&c->program_not_, (uintptr_t)name);
+}
+
+struct gl_es2_shader *gl_es2_context_get_shader(struct gl_es2_context *c, gl_es2_uint name) {
+  return (struct gl_es2_shader *)not_find(&c->shader_not_, (uintptr_t)name);
+}
+
 void gl_es2_program_init(struct gl_es2_program *prog) {
   prog->flagged_for_deletion_ = 0;
   gl_es2_program_shader_attachment_init(prog, &prog->vertex_shader_);
@@ -737,10 +750,9 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c) {
   ref_range_allocator_init(&c->buffer_rra_);
   not_init(&c->buffer_not_);
 
-  ref_range_allocator_init(&c->program_rra_);
+  ref_range_allocator_init(&c->program_shader_rra_);
   not_init(&c->program_not_);
 
-  ref_range_allocator_init(&c->shader_rra_);
   not_init(&c->shader_not_);
 
   attrib_set_init(&c->attribs_);
@@ -910,7 +922,6 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_cleanup(struct gl_es2_context *c) {
     free(buf);
   }
 
-  ref_range_allocator_cleanup(&c->program_rra_);
   while (c->program_not_.seq_) {
     struct gl_es2_program *prog = (struct gl_es2_program *)c->program_not_.seq_;
     not_remove(&c->program_not_, &prog->no_);
@@ -918,13 +929,14 @@ GL_ES2_DECL_SPEC void gl_es2_ctx_cleanup(struct gl_es2_context *c) {
     free(prog);
   }
 
-  ref_range_allocator_cleanup(&c->shader_rra_);
   while (c->shader_not_.seq_) {
     struct gl_es2_shader *shad = (struct gl_es2_shader *)c->shader_not_.seq_;
     not_remove(&c->shader_not_, &shad->no_);
     gl_es2_shader_cleanup(shad);
     free(shad);
   }
+
+  ref_range_allocator_cleanup(&c->program_shader_rra_);
 
   size_t n;
   for (n = 0; n < c->num_active_texture_units_; ++n) {
@@ -957,8 +969,7 @@ GL_ES2_DECL_SPEC int gl_es2_ctx_complete_initialization(struct gl_es2_context *c
   r = r ? r : ref_range_mark_range_allocated(&c->renderbuffer_rra_, 0, 1);
   r = r ? r : ref_range_mark_range_allocated(&c->texture_rra_, 0, 1);
   r = r ? r : ref_range_mark_range_allocated(&c->buffer_rra_, 0, 1);
-  r = r ? r : ref_range_mark_range_allocated(&c->program_rra_, 0, 1);
-  r = r ? r : ref_range_mark_range_allocated(&c->shader_rra_, 0, 1);
+  r = r ? r : ref_range_mark_range_allocated(&c->program_shader_rra_, 0, 1);
 
   return r;
 }

@@ -421,10 +421,16 @@ struct gl_es2_context {
   struct ref_range_allocator buffer_rra_;
   struct named_object_table buffer_not_;
 
-  struct ref_range_allocator program_rra_;
+  /* Programs and shaders draw their names from one pool, as Mesa does: a name
+   * handed out by glCreateProgram() or glCreateShader() names exactly one
+   * object, and passing it to the other namespace is "not a program object" /
+   * "not a shader object" - GL_INVALID_OPERATION - rather than a second,
+   * unrelated object that happens to share the number. The two tables below
+   * are still separate; only the name pool is shared (see
+   * gl_es2_context_get_program() and gl_es2_context_get_shader()). */
+  struct ref_range_allocator program_shader_rra_;
   struct named_object_table program_not_;
 
-  struct ref_range_allocator shader_rra_;
   struct named_object_table shader_not_;
 
   struct attrib_set attribs_;
@@ -692,6 +698,14 @@ void gl_es2_program_shader_attachment_init(struct gl_es2_program *prog, struct g
 void gl_es2_program_shader_attachment_cleanup(struct gl_es2_program_shader_attachment *psa);
 void gl_es2_program_shader_attachment_detach(struct gl_es2_program_shader_attachment *psa);
 void gl_es2_program_shader_attachment_attach(struct gl_es2_program_shader_attachment *psa, struct gl_es2_shader *shad);
+
+/* Looks a name up in the program namespace; NULL if the name is not (or no
+ * longer) a program object. */
+struct gl_es2_program *gl_es2_context_get_program(struct gl_es2_context *c, gl_es2_uint name);
+
+/* Looks a name up in the shader namespace; NULL if the name is not (or no
+ * longer) a shader object. */
+struct gl_es2_shader *gl_es2_context_get_shader(struct gl_es2_context *c, gl_es2_uint name);
 
 void gl_es2_framebuffer_init(struct gl_es2_framebuffer *fb);
 void gl_es2_framebuffer_cleanup(struct gl_es2_framebuffer *fb);
