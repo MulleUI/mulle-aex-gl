@@ -741,10 +741,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(BindRenderbuff
     return;
   }
   else if (r == NOT_DUPLICATE) {
-    /* Common path if is_allocated, strange path we'll just run with if not.
-     * Binding the name of a renderbuffer that was deleted while attached to a
-     * non-bound framebuffer revives it: the pending deletion is cancelled and
-     * the name refers to an object again (see gl_es2_renderbuffer_delete). */
+    /* Already bound or created under this name: reuse the existing object. A
+     * deleted-but-still-attached renderbuffer is no longer in the table, so
+     * this name now names a fresh object rather than reviving the old one. */
     rb->flagged_for_deletion_ = 0;
     c->renderbuffer_ = rb;
   }
@@ -803,9 +802,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(BindTexture)(g
       return;
     }
     else if (r == NOT_DUPLICATE) {
-      /* Common path if is_allocated, strange path we'll just run with if not.
-       * Binding the name of a texture that was deleted while attached to a
-       * non-bound framebuffer revives it; see gl_es2_texture_delete. */
+      /* Already bound or created under this name: reuse the existing object.
+       * A deleted-but-still-attached texture is no longer in the table, so this
+       * name now refers to a fresh object rather than reviving the old one. */
       tex->flagged_for_deletion_ = 0;
     }
     else if (r == NOT_OK) {
@@ -2534,10 +2533,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(DeleteRenderbu
         if (rb) {
           /* renderbuffer was bound & created before. Binding reverts to "no
            * renderbuffer" (name 0), which for renderbuffers is a NULL pointer,
-           * matching BindRenderbuffer(0). The object is freed here, or deferred
-           * while a non-currently-bound framebuffer still refers to it (see
-           * gl_es2_renderbuffer_delete). Only free the name ourselves when there
-           * was no object. */
+           * matching BindRenderbuffer(0). The name is released now and the
+           * object is freed unless a framebuffer other than the currently bound
+           * one still refers to it (see gl_es2_renderbuffer_delete). Only free
+           * the name ourselves when there was no object. */
           if (rb == c->renderbuffer_) {
             c->renderbuffer_ = NULL;
           }
@@ -2607,10 +2606,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(DeleteTextures
         if (tex) {
           /* texture was bound & created before. A unit that had this texture
            * bound reverts to its own default (name 0) texture, which is a
-           * per-unit field and not in texture_not_. The object is freed here,
-           * or deferred while a non-currently-bound framebuffer still refers to
-           * it (see gl_es2_texture_delete). Only free the name ourselves when
-           * there was no object. */
+           * per-unit field and not in texture_not_. The name is released now and
+           * the object is freed unless a framebuffer other than the currently
+           * bound one still refers to it (see gl_es2_texture_delete). Only free
+           * the name ourselves when there was no object. */
           gl_es2_texture_delete(tex);
         }
         else {

@@ -454,12 +454,17 @@ void gl_es2_renderbuffer_cleanup(struct gl_es2_renderbuffer *rb) {
  * it if nothing else refers to it. GLES2 (4.4.4) only detaches a deleted
  * renderbuffer from the *currently bound* framebuffer; an attachment on any
  * other framebuffer keeps referring to this object, so it stays alive (flagged)
- * until its last attachment is gone. A renderbuffer recreated under the same
- * name is this same object, which is how glBindRenderbuffer() ends up
- * restoring that other framebuffer's attachment. */
+ * until its last attachment is gone.
+ *
+ * The *name*, though, is released at once: glIsRenderbuffer() reports it gone
+ * immediately and glGenRenderbuffers() may reuse it for a fresh object, which
+ * then no longer aliases this surviving one. See gl_es2_texture_delete() for the
+ * same reasoning. */
 void gl_es2_renderbuffer_delete(struct gl_es2_renderbuffer *rb) {
   struct gl_es2_context *c = gl_es2_ctx_dont_lock();
   struct gl_es2_framebuffer_attachment *fa;
+  ref_range_mark_range_free(&c->renderbuffer_rra_, rb->no_.name_, rb->no_.name_ + 1);
+  not_remove(&c->renderbuffer_not_, &rb->no_);
   fa = rb->first_framebuffer_attached_to_;
   while (fa) {
     struct gl_es2_framebuffer_attachment *next;
@@ -477,11 +482,7 @@ void gl_es2_renderbuffer_delete_if_unreferenced(struct gl_es2_renderbuffer *rb) 
   if (!rb->flagged_for_deletion_ || rb->first_framebuffer_attached_to_) {
     return;
   }
-  {
-    struct gl_es2_context *c = gl_es2_ctx_dont_lock();
-    ref_range_mark_range_free(&c->renderbuffer_rra_, rb->no_.name_, rb->no_.name_ + 1);
-    not_remove(&c->renderbuffer_not_, &rb->no_);
-  }
+  /* The name was already released in gl_es2_renderbuffer_delete(). */
   gl_es2_renderbuffer_cleanup(rb);
   free(rb);
 }
@@ -586,10 +587,22 @@ void gl_es2_texture_cleanup(struct gl_es2_texture *tex) {
  * framebuffer, then free it if nothing else refers to it. As with
  * renderbuffers, a delete only detaches from the *currently bound* framebuffer;
  * a texture attached to another framebuffer survives (flagged) until that
- * attachment is gone. */
+ * attachment is gone (GLES2 4.4.4, "if a texture object is deleted while its
+ * image is attached to the currently bound framebuffer, it is as if
+ * glFramebufferTexture2D had been called ... with texture 0").
+ *
+ * The *name* is always released right away, even while the object survives as
+ * an attachment: glIsTexture() reports the name gone at once, and a later
+ * glGenTextures() may hand the same name to a brand new object. The surviving
+ * object keeps its former name_ only so that a query of the framebuffer's
+ * attachment can report it. Do not free the name in
+ * gl_es2_texture_delete_if_unreferenced(): by then it may belong to someone
+ * else. */
 void gl_es2_texture_delete(struct gl_es2_texture *tex) {
   struct gl_es2_context *c = gl_es2_ctx_dont_lock();
   size_t m;
+  ref_range_mark_range_free(&c->texture_rra_, tex->no_.name_, tex->no_.name_ + 1);
+  not_remove(&c->texture_not_, &tex->no_);
   for (m = 0; m < c->num_active_texture_units_; ++m) {
     if (c->active_texture_units_[m].texture_2d_ == tex) {
       c->active_texture_units_[m].texture_2d_ = &c->active_texture_units_[m].default_texture_2d_;
@@ -616,11 +629,7 @@ void gl_es2_texture_delete_if_unreferenced(struct gl_es2_texture *tex) {
   if (!tex->flagged_for_deletion_ || tex->first_framebuffer_attached_to_) {
     return;
   }
-  {
-    struct gl_es2_context *c = gl_es2_ctx_dont_lock();
-    ref_range_mark_range_free(&c->texture_rra_, tex->no_.name_, tex->no_.name_ + 1);
-    not_remove(&c->texture_not_, &tex->no_);
-  }
+  /* The name was already released in gl_es2_texture_delete(). */
   gl_es2_texture_cleanup(tex);
   free(tex);
 }

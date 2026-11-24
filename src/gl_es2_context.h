@@ -254,13 +254,14 @@ struct gl_es2_renderbuffer {
 
   struct gl_es2_framebuffer_attachment *first_framebuffer_attached_to_;
 
-  /* Set when glDeleteRenderbuffers() removed the renderbuffer's name while it
-   * was still attached to a framebuffer that was not the currently bound one.
+  /* Set when glDeleteRenderbuffers() removed the renderbuffer while it was
+   * still attached to a framebuffer that was not the currently bound one.
    * GLES2 only detaches a deleted renderbuffer's image from the *currently
    * bound* framebuffer, so attachments on other framebuffers keep referring to
-   * it (a same-named renderbuffer recreated later restorages this very object,
-   * which is what dEQP's reference context does too). The object therefore
-   * survives until its last attachment goes away. */
+   * it and the object survives until its last attachment goes away. Its name is
+   * released immediately, though (see gl_es2_renderbuffer_delete), so this
+   * object lives on unnamed and reachable only through the attachment pointer;
+   * a name that is generated again later names a fresh object. */
   unsigned flagged_for_deletion_:1;
 
   int width_, height_;
