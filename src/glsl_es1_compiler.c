@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: reworked token feeding for the mulle-cpp-engine preprocessor, added macro definition support and per-stage shader flags, and delayed pushing user source until builtins are parsed (2026). */
+/* Modified by Nat: reworked token feeding for the mulle-cpp-engine preprocessor,
+ * added macro definition support and per-stage shader flags, and delayed pushing
+ * user source until the builtins are parsed; also tracked parsing_builtin_ so
+ * the reserved gl_ prefix check does not reject the built-in prologue, replaced
+ * the one fragment float flag with per-kind default precisions, declared only
+ * the stage-tagged builtins that apply to the shader being compiled, and stopped
+ * before the back end when the front end had recorded an error (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

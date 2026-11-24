@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: removed restrict qualifiers from sampler register-bank indirections for compiler compatibility (2026). */
+/* Modified by Nat: removed the restrict qualifiers from the sampler register
+ * bank indirections for compiler compatibility; added a run-based path that
+ * detects a contiguous stretch of set chain rows and moves it with memcpy or a
+ * width-specific helper from sl_reg_move_simd.h instead of walking one row at a
+ * time (the offset paths also collapse a run of equal offsets); indexed the
+ * destination of the indirect-component moves by component rather than always
+ * register 0; and made a copy of a register onto itself a no-op (2026). */
 
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED

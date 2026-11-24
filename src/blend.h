@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added the BLEND_DECL_SPEC export macro so the blend functions can be consumed from the Windows DLL (2026). */
+
 #ifndef BLEND_H
 #define BLEND_H
 

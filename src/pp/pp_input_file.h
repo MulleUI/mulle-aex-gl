@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: reduced the input-file structure to the buffer and callback state required by mulle-cpp-engine (2026). */
+/* Modified by Nat: reduced the input-file structure to the buffer and callback
+ * state required by mulle-cpp-engine, and made its flags unsigned bit-fields
+ * (2026). */
 
 #ifndef PP_INPUT_FILE_H
 #define PP_INPUT_FILE_H

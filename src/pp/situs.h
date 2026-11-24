@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: made the is_substitution_/is_aux_ bit-fields unsigned (2026). */
+
 #ifndef SITUS_H
 #define SITUS_H
 

@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added GL_ES2_FRAMEBUFFER_BINDING and GL_ES2_RENDERBUFFER_BINDING constants for GetIntegerv; moved the declaration specifier macros to gl_es2_impl_types.h (2026). */
+/* Modified by Nat: added GL_ES2_FRAMEBUFFER_BINDING and GL_ES2_RENDERBUFFER_BINDING
+ * constants for GetIntegerv, moved the declaration specifier macros to
+ * gl_es2_impl_types.h, added the constants the glGet* state queries need
+ * (scissor box, depth and colour masks and clear values, stencil masks, blend
+ * equations and factors, texture and buffer bindings), and documented 8 as a
+ * valid stencil bit count (2026). */
 
 #ifndef GL_ES2_IMPL_H
 #define GL_ES2_IMPL_H

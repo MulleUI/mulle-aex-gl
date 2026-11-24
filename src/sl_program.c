@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: recorded linked shaders at link time and used them for uniform loading so detach/relink keeps valid references; completed the circular program ring when a second program attaches the same shader (2026). */
+/* Modified by Nat: recorded linked shaders at link time and used them for
+ * uniform loading so detach/relink keeps valid references; completed the
+ * circular program ring when a second program attaches the same shader; reset
+ * the link-derived uniform, attribute-routing and attribute-binding state on a
+ * relink; rejected a fragment varying that is statically used but not declared
+ * in the vertex shader; compared uniform precision between the two shaders; and
+ * added sl_program_set_builtin_depth_range() (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

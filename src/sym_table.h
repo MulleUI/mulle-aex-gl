@@ -13,6 +13,9 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: made the is_red_ bit-field unsigned, and included situs.h by
+ * its flattened name for the mulle-sde header layout (2026). */
+
 #ifndef SYM_TABLE_H
 #define SYM_TABLE_H
 

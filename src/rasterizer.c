@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: removed unused locals and a stray statement, and reworded the build #error (2026). */
+/* Modified by Nat: removed unused locals and a stray statement, reworded the
+ * build #error, made the polygon offset a 64 bit value that is clamped to the
+ * depth buffer range through rasterizer_apply_z_offset() (also used by
+ * rasterizer_core_inc.h), widened the vertex z values to uint32_t, and fixed
+ * the per-fragment z step to add the fractional carry instead of replacing the
+ * whole-pixel step with it (2026). */
 
 #ifndef STRING_H_INCLUDED
 #define STRING_H_INCLUDED

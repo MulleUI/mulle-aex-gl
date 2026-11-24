@@ -20,16 +20,18 @@
  *
  * What this is, and what it is not:
  *
- *   - one fixed RGBA8 config (32-bit buffer, 32-bit depth, 16-bit stencil),
+ *   - one fixed RGBA8 config (32-bit buffer, 32-bit depth, 8-bit stencil),
  *   - pbuffer surfaces, whose storage is the context's default framebuffer,
  *   - surfaceless contexts (EGL_KHR_surfaceless_context),
- *   - ES2 context creation through EGL_CONTEXT_CLIENT_VERSION,
+ *   - ES2 context creation through EGL_CONTEXT_CLIENT_VERSION, with
+ *     EGL_CONTEXT_FLAGS_KHR accepted only when it is zero,
  *   - a complete eglGetProcAddress table for the 142 GLES2 core entry points,
- *     advertised as EGL_KHR_get_all_proc_addresses.
+ *     advertised as EGL_KHR_get_all_proc_addresses, and as the client-side
+ *     EGL_KHR_client_get_all_proc_addresses before a display exists.
  *
  * There is no window/pixmap presentation, no share group, no multisample or
- * alternate config, and no EGL extension beyond surfaceless. Those are all
- * deliberately absent, in line with the fixed capability table in
+ * alternate config, and no debug, robust-access or forward-compatible context.
+ * Those are all deliberately absent, in line with the fixed capability table in
  * gl_es2_caps.h: this is an adapter for headless test suites (piglit, deqp),
  * not a general EGL implementation.
  *

@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: replaced the single typename-permission flag with per-stage shader flags and fragment precision state, and declared glsl_es1_compiler_define_macro (2026). */
+/* Modified by Nat: replaced the single typename-permission flag with per-stage
+ * shader flags and precision state, declared glsl_es1_compiler_define_macro,
+ * made the flags unsigned bit-fields, added parsing_builtin_ so the reserved
+ * gl_ prefix check does not reject the built-in prologue, and replaced the one
+ * fragment float flag with the default float/int/sampler precisions in effect
+ * (2026). */
 
 #ifndef GLSL_ES1_COMPILER_H
 #define GLSL_ES1_COMPILER_H

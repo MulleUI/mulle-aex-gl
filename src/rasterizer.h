@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added a guarded <stddef.h> include (2026). */
+/* Modified by Nat: added a guarded <stddef.h> include, widened z_offset_ to
+ * int64_t and the vertex z values to uint32_t, and passed max_z to
+ * rasterizer_triangle() so the polygon offset can be clamped to the depth
+ * range (2026). */
 
 #ifndef RASTERIZER_H
 #define RASTERIZER_H

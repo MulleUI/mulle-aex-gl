@@ -13,7 +13,14 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: guarded NULL function-call realization, rejected void variable declarations, and fixed diagnostic format strings (2026). */
+/* Modified by Nat: guarded NULL function-call realization, rejected void variable
+ * declarations, fixed diagnostic format strings, made the matrix constructor's
+ * identity diagonal use the target's column count, let a sole oversized vector
+ * argument truncate, enforced the reserved gl_ prefix, stopped a duplicate
+ * declaration from overwriting a pre-existing symbol, freed an invalid
+ * initializer's statement and lvalue, gave a function definition a parameter
+ * scope around its body, rejected redeclaring a builtin, and kept the prototype
+ * in a definition's overload chain (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

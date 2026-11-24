@@ -12,7 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+/* Modified by Nat: added a guarded <stddef.h> include for size_t, and the
+ * writes_gl_FragColor_/writes_gl_FragData_ flags that enforce GLSL ES 1.00 7.2
+ * and tell the fragment stage where the colour output comes from (2026). */
 #ifndef SL_SHADER_H
 #define SL_SHADER_H
 

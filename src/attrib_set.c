@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: recorded the stride as it was passed to glVertexAttribPointer() in api_stride_, so glGetVertexAttribiv() reports a 0 instead of the expanded element size (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added forward declarations for diags and the register allocator (2026). */
+/* Modified by Nat: added forward declarations for diags and the register
+ * allocator, a cached sl_expr_type() result (type_cache_/type_cached_), and
+ * depth_, the node's depth in the expression tree, which the parser bounds to
+ * GLSL_ES1_MAX_EXPRESSION_DEPTH (2026). */
 
 #ifndef SL_EXPR_H
 #define SL_EXPR_H

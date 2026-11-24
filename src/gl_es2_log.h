@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: declared gl_es2_log_flush() and gl_es2_log_error_event() for the host log and debug callbacks (2026). */
+
 #ifndef GL_ES2_LOG_H
 #define GL_ES2_LOG_H
 

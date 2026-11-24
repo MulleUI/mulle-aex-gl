@@ -12,6 +12,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: reworked the sampler's completeness rules (the NPOT wrap and
+ * filter requirements, the format/type each level was specified with, cube map
+ * completeness across all six faces, and num_chain_maps_ so mipmap selection
+ * ignores levels above the base chain); fixed REPEAT to wrap a negative
+ * coordinate and MIRRORED_REPEAT to clamp; pinned a non-finite level of detail;
+ * made an RGB array read as opaque through read_components_; took a cube map's
+ * level of detail from the derivative of the interpolated direction; fixed the
+ * finite difference that read past the coordinate column and the chain
+ * continuation that masked away its own delta; added a vectorized RGBA8 REPEAT
+ * fast path; zeroed new level storage and freed replaced storage;
+ * AEX_SHOW_ORIGINAL_BUG reproduces the pre-fix wrap and chain behaviour (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

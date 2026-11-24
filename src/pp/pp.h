@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: reduced the preprocessor state to a mulle-cpp-engine adapter and removed the obsolete macro-table and if-section APIs (2026). */
+/* Modified by Nat: reduced the preprocessor state to a mulle-cpp-engine adapter
+ * and removed the obsolete macro-table and if-section APIs, made its flags
+ * unsigned bit-fields, and added a line-offset cache that turns a token's column
+ * into a binary search (2026). */
 
 #ifndef PP_H
 #define PP_H

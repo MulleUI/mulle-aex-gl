@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: removed an unused local from array temporary initialization (2026). */
+/* Modified by Nat: removed an unused local from array temporary initialization,
+ * gave a sampler temporary the void kind so cleanup does not read garbage,
+ * zeroed fresh struct elements before copying into them, copied a struct
+ * temporary's kind, guarded integer division against zero and INT64_MIN / -1,
+ * added bool == bool, compared struct types against the right operand, and made
+ * logical-or use || rather than && (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

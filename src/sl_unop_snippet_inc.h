@@ -13,6 +13,9 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added the UNOP_SNIPPET_OPERATOR_8 hook, so an operator can
+ * supply an explicit wide kernel instead of relying on auto-vectorization (2026). */
+
 /* file is intended to be included at sites where a unary operation snippet
  * is desired, not compiled on its own
  * Prior to including the snippet, you should define:

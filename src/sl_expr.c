@@ -13,7 +13,15 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added a dedicated register-allocation path for struct constructors and removed unused code (2026). */
+/* Modified by Nat: added a dedicated register-allocation path for struct
+ * constructors, removed unused code, treated a const-qualified parameter as
+ * non-constant, accepted matrices in unary minus and ++/--, fixed constant
+ * evaluation (swizzle by component index, bool results, builtin failures,
+ * constant constructor components, bool equality), guarded an untyped operand of
+ * multiply and divide, cached sl_expr_type(), maintained depth_ and the
+ * variable's static-use flag, and retarget an assignment or compound assignment
+ * to the left hand side's registers while keeping a selection over an indirect
+ * child indirect (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: made the have_error_/fatal_error_ bit-fields unsigned (2026). */
+
 #ifndef DIAGS_H
 #define DIAGS_H
 

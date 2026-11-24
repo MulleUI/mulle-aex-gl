@@ -13,7 +13,17 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added round-to-nearest UNORM8 conversion and rewrote stencil operations as per-fragment read-modify-write with correct fail/pass masks (2026). */
+/* Modified by Nat: added round-to-nearest UNORM8 conversion; rewrote stencil
+ * operations as per-fragment read-modify-write with correct fail/pass masks;
+ * load and store the stencil plane as 8 or 16 bits according to its element
+ * size, clamp the glStencilFunc reference and compare it on the left, and mask
+ * every stencil operation to the plane width; read a normalized byte, short and
+ * int attribute as signed; interpolate line varyings and gl_FragCoord.z/w from
+ * the projected weights of the segment rather than from the fraction of the
+ * major axis; flip gl_FragCoord.y to count from the window bottom; set
+ * gl_FrontFacing from the winding; take the fragment colour from
+ * gl_FragData[0] when the shader writes gl_FragData; and pass max_z through for
+ * the polygon offset clamp (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

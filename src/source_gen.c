@@ -13,6 +13,11 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: dropped the +1 from sg_printf()'s vsnprintf() sizing pass. The
+ * length vsnprintf(NULL, 0, ...) returns already excludes the terminator, so the
+ * extra byte advanced the write cursor past the text and left a NUL inside the
+ * generated line buffer (2026). */
+
 #ifndef STDIO_H_INCLUDED
 #define STDIO_H_INCLUDED
 #include <stdio.h>

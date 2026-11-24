@@ -13,6 +13,10 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: free every function in the compilation unit at cleanup,
+ * walking each symbol's overload chain; before that each compiled shader leaked
+ * its functions, their parameter arrays, their bodies and their frames (2026). */
+
 #ifndef SL_COMPILATION_UNIT_H_INCLUDED
 #define SL_COMPILATION_UNIT_H_INCLUDED
 #include "sl_compilation_unit.h"

@@ -13,6 +13,10 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: tagged the stage-restricted builtins. The texture bias and
+ * derivative forms are declared through xx_fragment() and the texture Lod forms
+ * through xx_vertex(), so the other stage's prologue does not offer them (2026). */
+
 /* Prior to including this file, define the xx macro:
  *   #define xx(function_prototype, runtime_function, eval_function)
  * where

@@ -13,7 +13,20 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added struct-constructor execution and removed unused helpers and locals; released the previous register slab when a re-link allocates a new one (2026). */
+/* Modified by Nat: added struct-constructor execution and removed unused
+ * helpers and locals; released the previous register slab when a re-link
+ * allocates a new one; guarded integer division against a zero divisor and
+ * INT64_MIN / -1; compared bools by truthiness so that "(x == y) == true"
+ * holds; folded every component into one bool for == and != on vectors,
+ * matrices and structs (the new sl_exec_*_eq_all and sl_exec_compound_eq_all)
+ * instead of looking at component 0 only; counted matrix elements as 4, 9 and
+ * 16 in the add, sub and div loops; reset row before each component in
+ * sl_exec_load_effective_reg_index; fixed an array literal initializer to
+ * descend into the element descriptor; loaded a const-qualified non-parameter
+ * variable from its compile-time value; copied the indirect components of a
+ * component selection into its destination registers; and made an empty
+ * statement body and a bare "return;" in a void function execute rather than
+ * crash the interpreter (2026). */
 
 #ifndef STDIO_H_INCLUDED
 #define STDIO_H_INCLUDED

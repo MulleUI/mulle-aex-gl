@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: made the pos_is_red_/sz_is_red_ bit-fields unsigned (2026). */
+
 #ifndef REF_RANGE_ALLOCATOR_H
 #define REF_RANGE_ALLOCATOR_H
 

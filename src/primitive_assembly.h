@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added forward declarations needed by the mulle-sde header layout (2026). */
+/* Modified by Nat: added forward declarations needed by the mulle-sde header
+ * layout, and passed front_facing_orientation to
+ * primitive_assembly_draw_elements() for gl_FrontFacing (2026). */
 
 #ifndef PRIMITIVE_ASSEMBLY_H
 #define PRIMITIVE_ASSEMBLY_H

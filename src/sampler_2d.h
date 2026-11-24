@@ -12,7 +12,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+/* Modified by Nat: added a guarded <stddef.h> include for size_t; the
+ * read_components_, specified_internal_format_ and specified_type_ fields that
+ * let an RGB array read as opaque and let completeness compare what was
+ * specified; num_chain_maps_, the levels mipmap selection may sample;
+ * cube_map_faces_ for cube map completeness; the read_format argument of
+ * sampler_2d_set_storage(); and sampler_2d_set_specified_format() (2026). */
 #ifndef SAMPLER_2D_H
 #define SAMPLER_2D_H
 

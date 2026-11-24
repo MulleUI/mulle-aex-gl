@@ -13,7 +13,11 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: removed unused locals from function matching (2026). */
+/* Modified by Nat: removed unused locals from function matching, freed a
+ * variable's name at cleanup, owned and freed each function's parameter_scope_,
+ * compared function signatures ignoring type and parameter qualifiers, checked
+ * the in/out/inout direction and const instead, and made the overload search
+ * prefer a definition over a prototype (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

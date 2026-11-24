@@ -13,6 +13,10 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: added the buffered API log that hands only complete lines to
+ * the host log callback, gl_es2_log_flush() for a partial line, the
+ * debug-callback report of a GL error, and the additional pnames it names (2026). */
+
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
 #include <stdlib.h>

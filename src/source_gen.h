@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: made the inside_comment_ bit-field unsigned (2026). */
+
 #ifndef SOURCE_GEN_H
 #define SOURCE_GEN_H
 

@@ -13,6 +13,10 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: clamped the rescaled window z to 0..1 and did the z-buffer
+ * multiply in double, so a 32 bit z-buffer's max_z of 0xffffffff does not round
+ * up to 2^32 in float and wrap the far plane onto the near plane (2026). */
+
 #ifndef MATH_H_INCLUDED
 #define MATH_H_INCLUDED
 #include <math.h>

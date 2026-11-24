@@ -1,4 +1,6 @@
-/* Modified by Nat: exported sl_exec_offset_dump_strided and added a register-allocator forward declaration (2026). */
+/* Modified by Nat: exported sl_exec_offset_dump_strided, added a
+ * register-allocator forward declaration, and added sampler_2d_cube_lod_, the
+ * per-row cube map level of detail computed by the cube chain split (2026). */
 
 #ifndef SL_EXECUTION_H
 #define SL_EXECUTION_H

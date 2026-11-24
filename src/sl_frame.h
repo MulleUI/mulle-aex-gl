@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added forward declarations for diagnostics and symbol tables (2026). */
+/* Modified by Nat: added forward declarations for diagnostics and symbol
+ * tables, made the bit-fields unsigned, added is_statically_used_ for the
+ * varying link rule, and gave a function definition a parameter_scope_ that
+ * encloses its body scope (2026). */
 
 #ifndef SL_FRAME_H
 #define SL_FRAME_H

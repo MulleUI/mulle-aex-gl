@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added <stdint.h>, disabled unused debug helpers, and removed an empty loop (2026). */
+/* Modified by Nat: added <stdint.h>, disabled unused debug helpers, removed an
+ * empty loop, and silenced the assert-only cycle_counter in release builds
+ * (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

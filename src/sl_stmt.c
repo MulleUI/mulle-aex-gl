@@ -13,6 +13,10 @@
  * limitations under the License.
  */
 
+/* Modified by Nat: fixed two statement-list bugs. Cleanup now frees child
+ * statements instead of only cleaning them (each one leaked), and a condition
+ * declaration is detached from its loop so it is not freed over and over (2026). */
+
 #ifndef ASSERT_H_INCLUDED
 #define ASSERT_H_INCLUDED
 #include <assert.h>

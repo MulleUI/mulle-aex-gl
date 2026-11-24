@@ -13,7 +13,8 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added a forward declaration for struct ireg_registry (2026). */
+/* Modified by Nat: added a forward declaration for struct ireg_registry and
+ * made the alloc_error_ bit-field unsigned (2026). */
 
 #ifndef IR_H
 #define IR_H

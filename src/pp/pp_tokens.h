@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added the precedence field to pptk and forward declarations for the mulle-cpp adapter (2026). */
+/* Modified by Nat: added the precedence field to pptk and forward declarations
+ * for the mulle-cpp adapter, and made the wide_ string flag an unsigned
+ * bit-field (2026). */
 
 #ifndef PPTOKENS_H
 #define PPTOKENS_H

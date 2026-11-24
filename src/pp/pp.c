@@ -13,7 +13,12 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: replaced the bundled preprocessor pipeline with a mulle-cpp-engine adapter while keeping the GLSL keyword/operator tables and token conversion (2026). */
+/* Modified by Nat: replaced the bundled preprocessor pipeline with a
+ * mulle-cpp-engine adapter while keeping the GLSL keyword/operator tables and
+ * token conversion; completed the keywords reserved for future GLSL versions,
+ * added a line-start index so a token's column is a binary search rather than a
+ * scan (linear on minified one-line shaders), and let a string literal reach the
+ * parser as a token so it is rejected (2026). */
 
 #include <stdint.h>
 #include <stdio.h>

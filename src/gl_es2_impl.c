@@ -13,7 +13,36 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: kept linked shaders alive after detach, fixed 32-bit depth clear scaling, made stencil clear test the stencil attachment, added framebuffer/renderbuffer binding queries, removed duplicate main() validation, and made debug frame dumps honour AEX_DRAW_DUMP (2026). */
+/* Modified by Nat: kept linked shaders alive after detach, fixed the 32-bit
+ * depth clear scaling, made the stencil clear test the stencil attachment,
+ * removed duplicate main() validation, and made debug frame dumps honour
+ * AEX_DRAW_DUMP; mapped the clear colour as float onto the framebuffer's 8-bit
+ * channels and discarded instead of reading back a full-screen clear, added
+ * the 8-bit stencil clear, and tracked a framebuffer content generation;
+ * moved the texture, renderbuffer and transfer format tables into
+ * gl_es2_format and the fixed limits, version strings and extension set into
+ * gl_es2_caps, and answered the glGet* capability and state queries from them
+ * (including the *_BINDING queries, the depth and stencil bit counts, the
+ * blend and stencil enum mappings and the fixed-point conversions), with
+ * GL_INVALID_ENUM for an unknown pname; routed every program and shader lookup
+ * through gl_es2_context_get_program / gl_es2_context_get_shader and made both
+ * kinds share one name pool, so a name of the wrong kind reports
+ * GL_INVALID_OPERATION and a name never handed out GL_INVALID_VALUE, and
+ * reported every error to an installed debug callback; normalised each draw
+ * into aex_draw_params and added the backend seam (discard, flush and sync for
+ * clear, readback, finish and flush, with the software rasterizer as the
+ * fallback), setting gl_DepthRange from glDepthRangef and checking framebuffer
+ * completeness before the current program; enforced the document limits on
+ * texture size, mipmap level, non-power-of-two mip levels, renderbuffer size,
+ * line width and the Clear mask, the GenerateMipmap power-of-two and
+ * cube-complete rules, the level bound of glFramebufferTexture2D and the
+ * base-format match of glTexImage2D; fixed the name lengths and counts of
+ * GetAttachedShaders, GetActiveAttrib, GetActiveUniform and
+ * GL_SHADER_SOURCE_LENGTH, the reported attribute stride and the active
+ * attribute and uniform numbers; reused a renderbuffer or texture name that is
+ * bound again, kept an attached renderbuffer or texture alive when its name is
+ * deleted, implemented ValidateProgram and GL_VALIDATE_STATUS, and flushed a
+ * texture's framebuffer before its storage is re-specified (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

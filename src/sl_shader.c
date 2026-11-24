@@ -13,7 +13,14 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: set shader stage flags, defined fragment precision high, and validated the main() signature after compilation (2026). */
+/* Modified by Nat: set the shader stage flags, seeded the stage's predeclared
+ * default precisions (highp float/int in the vertex stage, mediump int and no
+ * float default in the fragment stage), validated the main() signature after
+ * compilation, reset the compilation unit, type base and executable so a shader
+ * can be compiled again, treated a negative source length as null terminated,
+ * derived the built-in limit constants from the capability macros, and analysed
+ * the shader for gl_FragColor/gl_FragData writes to enforce GLSL ES 1.00 7.2
+ * and tell the rasterizer where the fragment colour comes from (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

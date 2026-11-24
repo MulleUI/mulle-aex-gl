@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
+/* Modified by Nat: added a guarded <stddef.h> include for size_t and
+ * api_stride_, the stride exactly as glVertexAttribPointer() received it, for
+ * glGet* (2026). */
 
 #ifndef ATTRIB_SET_H
 #define ATTRIB_SET_H

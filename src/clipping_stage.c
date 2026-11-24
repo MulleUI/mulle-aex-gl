@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: removed unused locals from the triangle and line clipping paths (2026). */
+/* Modified by Nat: removed unused locals from the triangle and line clipping
+ * paths, and fixed the line clipper to emit v0/c01 or c01/v1 in that order, so
+ * a clipped segment keeps its direction for the rasterizer's diamond-exit rule
+ * (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

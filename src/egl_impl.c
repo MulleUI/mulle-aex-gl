@@ -30,7 +30,12 @@
  * framebuffer to the draw surface (or 1x1 when surfaceless) and binds the
  * context into the existing thread-local slot. eglSwapBuffers has nothing to
  * present and is a successful no-op, which is what a pbuffer promises.
- */
+ *
+ * It advertises EGL_KHR_get_all_proc_addresses, and the client-side
+ * EGL_KHR_client_get_all_proc_addresses before a display exists, so deqp does
+ * not fall back to dlopen("libGLESv2.so"); it accepts EGL_CONTEXT_FLAGS_KHR
+ * only as zero, starts the thread error state at EGL_SUCCESS, and advertises an
+ * 8 bit stencil in its one config (2026). */
 
 #include <stddef.h>
 #include <stdint.h>

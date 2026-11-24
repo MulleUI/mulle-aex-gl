@@ -1,4 +1,6 @@
-
+/* Modified by Nat: routed the per-vertex and per-fragment polygon offset
+ * through rasterizer_apply_z_offset(), which clamps the result to the depth
+ * buffer range, instead of adding the offset unclamped (2026). */
 
 for (py = top; py < bottom; py += 2) {
   // Copy row values to be ready for column increments

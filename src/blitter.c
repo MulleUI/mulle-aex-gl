@@ -13,7 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: fixed mask32/mask8 blitting to use the replicated mask value and initialized imask, simplified 565-to-alpha conversion, and removed unused code (2026). */
+/* Modified by Nat: fixed mask32/mask8 blitting to use the replicated mask
+ * value and initialized imask, corrected the edge-word masks of the mask8,
+ * mask4x8, mask16 and mask32 paths, fixed the 5_5_5_1 blue unpack, simplified
+ * 565-to-alpha conversion, and removed unused code (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

@@ -12,6 +12,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+/* Modified by Nat: made is_red_ unsigned, and declared abt_num_active()/abt_active_at(), which expose only the bindings that are active after linking (2026). */
+
 #ifndef ATTRIB_BINDING_TABLE_H
 #define ATTRIB_BINDING_TABLE_H
 

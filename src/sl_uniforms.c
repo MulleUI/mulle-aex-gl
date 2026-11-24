@@ -13,7 +13,13 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: disabled an unused free helper, removed unused locals, and fixed a void-pointer cast (2026). */
+/* Modified by Nat: disabled an unused free helper, removed unused locals, fixed
+ * a void-pointer cast, made the uniform table cleanup free its tail-cyclic
+ * chain, corrected the struct field walk (the field's own allocation, the
+ * field_index increment and the struct/array kind in the name length), added
+ * the active-uniform enumeration for glGetActiveUniform (an array of a simple
+ * type counts once, built-in gl_ uniforms never), and aligned the slab load on
+ * the padded field offset and a 32 bit sampler index (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

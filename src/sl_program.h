@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added linked vertex/fragment/debug shader fields to struct sl_program and a guarded <stddef.h> include for size_t (2026). */
+/* Modified by Nat: added linked vertex/fragment/debug shader fields to struct
+ * sl_program and a guarded <stddef.h> include for size_t, and declared
+ * sl_program_set_builtin_depth_range() (2026). */
 
 #ifndef SL_PROGRAM_H
 #define SL_PROGRAM_H
