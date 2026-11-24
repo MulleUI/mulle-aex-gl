@@ -50,6 +50,19 @@ Upstream implements:
 
 Missing upstream: points and MSAA.
 
+### Headless EGL shim, dEQP verified
+
+An opt-in shim (`-DAEX_EGL=ON`, off by default) builds a `libEGL.so` on top of
+the library, so it can be used as an EGL/GLES2 implementation with no X11,
+Wayland or GPU — which is what the headless MulleUI path needs. It is verified
+against dEQP-GLES2: the complete GLES2 mustpass list
+(`aosp_mustpass/main/gles2-main.txt`, 17165 cases) runs with **0 failures**
+(16668 pass, 494 NotSupported for capabilities the shim does not claim, 3
+CompatibilityWarning). See [test/deqp/README.md](test/deqp/README.md) for how to
+reproduce it. That is the dEQP track; it is not a Khronos conformance
+submission (that would be `KHR-GLES2`, which this shim largely does not
+implement).
+
 ## Build
 
 This is a [mulle-sde](//github.com/mulle-sde) project. mulle-sde combines
