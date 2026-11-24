@@ -4007,10 +4007,15 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             while (pepi) {
               if (eps[pepi].kind_ == SLEPK_EXPR) {
                 if (eps[pepi].v_.expr_->op_ == exop_function_call) {
-                  sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, eps[epi].v_.stmt_->expr_);
-                  sl_exec_move_param(exec, eps[epi].revisit_chain_, 
-                                     exec->execution_frames_ + exec->num_execution_frames_ - 2, &eps[pepi].v_.expr_->base_regs_,
-                                     exec->execution_frames_ + exec->num_execution_frames_ - 1, EXPR_RVALUE(eps[epi].v_.stmt_->expr_));
+                  /* A bare "return;" in a void function carries no value to copy out, but it
+                   * still has to leave the callee: join onto the call's alt chain the same
+                   * way, which pops the function's execution frame and resumes the caller. */
+                  if (eps[epi].v_.stmt_->expr_) {
+                    sl_exec_need_rvalue(exec, eps[epi].revisit_chain_, eps[epi].v_.stmt_->expr_);
+                    sl_exec_move_param(exec, eps[epi].revisit_chain_, 
+                                       exec->execution_frames_ + exec->num_execution_frames_ - 2, &eps[pepi].v_.expr_->base_regs_,
+                                       exec->execution_frames_ + exec->num_execution_frames_ - 1, EXPR_RVALUE(eps[epi].v_.stmt_->expr_));
+                  }
                   eps[pepi].alt_chain_ = sl_exec_join_chains(exec, eps[pepi].alt_chain_, eps[epi].revisit_chain_);
                   break;
                 }
