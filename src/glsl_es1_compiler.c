@@ -268,20 +268,41 @@ enum glsl_es1_compiler_result glsl_es1_compiler_compile_mem(struct glsl_es1_comp
    * in the grammar. Appending the space causes a whitespace token to be latched in the macro-expander, which is harmless and
    * helps flush through the semicolon so the behavior is as expected (we complete parsing the prototype and can rely on it
    * being the last function prototype parsed.) */
-#define xx(proto, runtime_fn, eval_fn) , { proto " ", runtime_fn, eval_fn }
+
+  /* Where a builtin prototype may be declared: in every stage, or only in the
+   * vertex or the fragment stage (see builtins_binding_inc.h). */
+  enum { slbs_any, slbs_vertex, slbs_fragment };
+
+#define xx(proto, runtime_fn, eval_fn) , { proto " ", runtime_fn, eval_fn, slbs_any }
+#define xx_vertex(proto, runtime_fn, eval_fn) , { proto " ", runtime_fn, eval_fn, slbs_vertex }
+#define xx_fragment(proto, runtime_fn, eval_fn) , { proto " ", runtime_fn, eval_fn, slbs_fragment }
   struct {
     const char *prototype_;
     builtin_runtime_fn runtime_fn_;
     builtin_eval_fn eval_fn_;
+    int stage_;
   } proto_snippets[] = {
     { NULL }
 #include "builtins_binding_inc.h"
   };
 #undef xx
+#undef xx_vertex
+#undef xx_fragment
+
+  /* Which stages the shader being compiled may use a builtin from. A prototype
+   * marked slbs_vertex or slbs_fragment is only declared in that stage, so a
+   * call from the other stage finds no declaration and fails overload
+   * resolution (ES 1.00 8.7, 8.10). */
+  int vertex_stage = cc->shader_is_vertex_;
+  int fragment_stage = cc->shader_is_fragment_;
 
   size_t builtin_idx;
   int error_initializing = 0;;
   for (builtin_idx = 1; builtin_idx < (sizeof(proto_snippets)/sizeof(*proto_snippets)); ++builtin_idx) {
+    if ((proto_snippets[builtin_idx].stage_ == slbs_vertex && !vertex_stage) ||
+        (proto_snippets[builtin_idx].stage_ == slbs_fragment && !fragment_stage)) {
+      continue;
+    }
     (void) glsl_es1_compiler_push_input_file_mem_snippet(cc, "(builtins)", proto_snippets[builtin_idx].prototype_, strlen(proto_snippets[builtin_idx].prototype_));
     cr = glsl_es1_compile(cc);
     if (cr != GLSL_ES1_R_OLD_INCLUDE) {

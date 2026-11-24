@@ -19,6 +19,15 @@
  *   function_prototype, is the GLSL function prototype for the builtin.
  *   runtime_function, is the function that executes this builtin during shader execution
  *   eval_function, is the function that executes this builtin during compile time for constant expression evaluation
+ *
+ * A builtin that exists in only one shader stage is declared with xx_vertex()
+ * or xx_fragment() instead. Those have the same three arguments, and the
+ * includer leaves the prototype out of the other stage's prologue: a call to it
+ * in the wrong shader then fails the overload search exactly like a call to any
+ * other function the shader does not have. The GLSL ES 1.00 builtins that are
+ * stage-restricted are the texture bias forms (fragment only, 8.7), the texture
+ * Lod forms (vertex only, 8.7) and the derivative functions (fragment only,
+ * 8.10).
  */
 
 /* Angle and Trigonometry Functions */
@@ -289,36 +298,38 @@ xx("bvec2 not(bvec2 x);", builtin_not_bv2_runtime, builtin_not_bv2_eval)
 xx("bvec3 not(bvec3 x);", builtin_not_bv3_runtime, builtin_not_bv3_eval)
 xx("bvec4 not(bvec4 x);", builtin_not_bv4_runtime, builtin_not_bv4_eval)
 
-/* Texture Lookup Functions */
+/* Texture Lookup Functions. The bias form is fragment only and the Lod form is
+ * vertex only (ES 1.00 8.7); the plain forms and the projective ones exist in
+ * both stages. */
 xx("vec4 texture2D(sampler2D sampler, vec2 coord);",                   builtin_texture2D_runtime, NULL)
-xx("vec4 texture2D(sampler2D sampler, vec2 coord, float bias);",       builtin_texture2D_bias_runtime, NULL)
+xx_fragment("vec4 texture2D(sampler2D sampler, vec2 coord, float bias);",       builtin_texture2D_bias_runtime, NULL)
 
 xx("vec4 texture2DProj(sampler2D sampler, vec3 coord);",               builtin_texture2DProj_v3_runtime, NULL)
-xx("vec4 texture2DProj(sampler2D sampler, vec3 coord, float bias);",   builtin_texture2DProj_v3_bias_runtime, NULL)
+xx_fragment("vec4 texture2DProj(sampler2D sampler, vec3 coord, float bias);",   builtin_texture2DProj_v3_bias_runtime, NULL)
 xx("vec4 texture2DProj(sampler2D sampler, vec4 coord);",               builtin_texture2DProj_v4_runtime, NULL)
-xx("vec4 texture2DProj(sampler2D sampler, vec4 coord, float bias);",   builtin_texture2DProj_v4_bias_runtime, NULL)
+xx_fragment("vec4 texture2DProj(sampler2D sampler, vec4 coord, float bias);",   builtin_texture2DProj_v4_bias_runtime, NULL)
 
-xx("vec4 texture2DLod(sampler2D sampler, vec2 coord, float lod);",     builtin_texture2DLod_v2_runtime, NULL)
+xx_vertex("vec4 texture2DLod(sampler2D sampler, vec2 coord, float lod);",     builtin_texture2DLod_v2_runtime, NULL)
 
-xx("vec4 texture2DProjLod(sampler2D sampler, vec3 coord, float lod);", builtin_texture2DProjLod_v3_runtime, NULL)
-xx("vec4 texture2DProjLod(sampler2D sampler, vec4 coord, float lod);", builtin_texture2DProjLod_v4_runtime, NULL)
+xx_vertex("vec4 texture2DProjLod(sampler2D sampler, vec3 coord, float lod);", builtin_texture2DProjLod_v3_runtime, NULL)
+xx_vertex("vec4 texture2DProjLod(sampler2D sampler, vec4 coord, float lod);", builtin_texture2DProjLod_v4_runtime, NULL)
 
 xx("vec4 textureCube(samplerCube sampler, vec3 coord);",               builtin_textureCube_v3_runtime, NULL)
-xx("vec4 textureCube(samplerCube sampler, vec3 coord, float bias);",   builtin_textureCube_v3_bias_runtime, NULL)
-xx("vec4 textureCubeLod(samplerCube sampler, vec3 coord, float lod);", builtin_textureCubeLod_v3_runtime, NULL)
+xx_fragment("vec4 textureCube(samplerCube sampler, vec3 coord, float bias);",   builtin_textureCube_v3_bias_runtime, NULL)
+xx_vertex("vec4 textureCubeLod(samplerCube sampler, vec3 coord, float lod);", builtin_textureCubeLod_v3_runtime, NULL)
 
-/* Fragment Processing functions */
-xx("float dFdx(float p);", builtin_dFdx_f_runtime, NULL)
-xx("vec2 dFdx(vec2 p);", builtin_dFdx_v2_runtime, NULL)
-xx("vec3 dFdx(vec3 p);", builtin_dFdx_v3_runtime, NULL)
-xx("vec4 dFdx(vec4 p);", builtin_dFdx_v4_runtime, NULL)
+/* Fragment Processing functions; only available in fragment shaders (8.10) */
+xx_fragment("float dFdx(float p);", builtin_dFdx_f_runtime, NULL)
+xx_fragment("vec2 dFdx(vec2 p);", builtin_dFdx_v2_runtime, NULL)
+xx_fragment("vec3 dFdx(vec3 p);", builtin_dFdx_v3_runtime, NULL)
+xx_fragment("vec4 dFdx(vec4 p);", builtin_dFdx_v4_runtime, NULL)
 
-xx("float dFdy(float p);", builtin_dFdy_f_runtime, NULL)
-xx("vec2 dFdy(vec2 p);", builtin_dFdy_v2_runtime, NULL)
-xx("vec3 dFdy(vec3 p);", builtin_dFdy_v3_runtime, NULL)
-xx("vec4 dFdy(vec4 p);", builtin_dFdy_v4_runtime, NULL)
+xx_fragment("float dFdy(float p);", builtin_dFdy_f_runtime, NULL)
+xx_fragment("vec2 dFdy(vec2 p);", builtin_dFdy_v2_runtime, NULL)
+xx_fragment("vec3 dFdy(vec3 p);", builtin_dFdy_v3_runtime, NULL)
+xx_fragment("vec4 dFdy(vec4 p);", builtin_dFdy_v4_runtime, NULL)
 
-xx("float fwidth(float p);", builtin_fwidth_f_runtime, NULL)
-xx("vec2 fwidth(vec2 p);", builtin_fwidth_v2_runtime, NULL)
-xx("vec3 fwidth(vec3 p);", builtin_fwidth_v3_runtime, NULL)
-xx("vec4 fwidth(vec4 p);", builtin_fwidth_v4_runtime, NULL)
+xx_fragment("float fwidth(float p);", builtin_fwidth_f_runtime, NULL)
+xx_fragment("vec2 fwidth(vec2 p);", builtin_fwidth_v2_runtime, NULL)
+xx_fragment("vec3 fwidth(vec3 p);", builtin_fwidth_v3_runtime, NULL)
+xx_fragment("vec4 fwidth(vec4 p);", builtin_fwidth_v4_runtime, NULL)
