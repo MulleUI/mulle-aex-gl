@@ -444,6 +444,23 @@ static struct reject_case   reject_cases[] =
       "}\n"
    },
    {
+      /* GLSL ES 1.00 7.2: "a shader may assign values to either gl_FragColor or
+       * gl_FragData, but not both." A static assignment counts even when run-time
+       * control flow would not reach it, so the gl_FragData write does not have to
+       * be in main() - it is enough that the shader contains it. */
+      "fragcolor-and-fragdata",
+      GL_ES2_FRAGMENT_SHADER,
+      0,
+      0,
+      { "both gl_FragColor and gl_FragData", NULL },
+      "precision mediump float;\n"
+      "void main(void)\n"
+      "{\n"
+      "   gl_FragColor = vec4( 1.0);\n"
+      "   gl_FragData[ 0] = vec4( 0.0);\n"
+      "}\n"
+   },
+   {
       "void-variable",
       GL_ES2_VERTEX_SHADER,
       0,

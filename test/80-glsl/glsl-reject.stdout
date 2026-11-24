@@ -32,6 +32,7 @@ discard-in-vertex: OK
 assign-to-const: OK
 main-with-arguments: OK
 fragcolor-in-vertex: OK
+fragcolor-and-fragdata: OK
 void-variable: OK
 struct-redefinition: OK
 precision-missing-fragment: OK
@@ -42,4 +43,4 @@ missing-return: OK
 array-out-of-bounds: OK
 ternary-type-mismatch: OK
 macro-unmatched-paren: OK
-44/44 shaders rejected, 0 gaps
+45/45 shaders rejected, 0 gaps
