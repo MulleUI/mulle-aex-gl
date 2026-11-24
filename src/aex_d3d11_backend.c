@@ -467,7 +467,7 @@ static int upload_sampler_2d(ID3D11Device *device, struct sampler_2d *s2d,
                          (size_t) (m->height_ - 1 - y) * m->num_bytes_per_bitmap_row_;
     uint8_t *dst = rgba + (size_t) y * m->width_ * 4;
     for (x = 0; x < m->width_; x++) {
-      expand_pixel_rgba(src + (size_t) x * src_bpp, m->components_, dst + (size_t) x * 4);
+      expand_pixel_rgba(src + (size_t) x * src_bpp, m->read_components_, dst + (size_t) x * 4);
     }
   }
 

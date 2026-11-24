@@ -49,12 +49,15 @@ extern "C" {
 #endif
 
 /* One row per internalformat a texture can be stored in. The row ties the
- * three things that must agree: how sampler_2d stores the texels
- * (components_), how the blitter packs them (blit_format_), and how many bytes
- * a texel occupies in storage. */
+ * things that must agree: how sampler_2d stores the texels (components_), how a
+ * texel of the array reads as (read_components_), how the blitter packs them
+ * (blit_format_), and how many bytes a texel occupies in storage. components_
+ * and read_components_ differ for RGB, which is stored as RGBA but has no
+ * alpha. */
 struct gl_es2_format_row {
   gl_es2_enum internalformat_;
   enum s2d_tex_components components_;
+  enum s2d_tex_components read_components_;
   enum blitter_format blit_format_;
   size_t bytes_per_pixel_;
 };

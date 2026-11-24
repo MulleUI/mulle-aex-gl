@@ -64,7 +64,17 @@ struct sampler_2d_map {
   int width_;
   int height_;
   uint32_t repeat_mask_s_, repeat_mask_t_;
+  /* How the texels are laid out in storage, which is what the row loaders index
+   * by. */
   enum s2d_tex_components components_;
+  /* The components a texel of this array reads as. It is normally the same as
+   * components_; RGB is the one exception. gl_es2_format.c stores RGB as RGBA
+   * so that the upload, copy and framebuffer paths all write the same layout,
+   * but an RGB texel has no alpha and reads as (r,g,b,1) (ES 2.0 v2.0.25 3.8.2,
+   * table 3.12), so the alpha byte in storage is ignored. Only the stages that
+   * expand a texel to RGBA -- the filter stages here and the backend uploads --
+   * consult this; the row loaders keep indexing the storage by components_. */
+  enum s2d_tex_components read_components_;
   size_t num_bytes_per_bitmap_row_;
   void *bitmap_;
 
@@ -151,7 +161,8 @@ struct sampler_2d {
 void sampler_2d_init(struct sampler_2d *s2d);
 void sampler_2d_cleanup(struct sampler_2d *s2d);
 
-int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format, int width, int height);
+int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format,
+                           enum s2d_tex_components read_format, int width, int height);
 int sampler_2d_set_specified_format(struct sampler_2d *s2d, int level, uint32_t internal_format, uint32_t type);
 int sampler_2d_set_image(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format, int width, int height,
                          enum blitter_data_type src_datatype, void *src_data);

@@ -526,8 +526,10 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
         (filter == s2d_nearest_mipmap_nearest)) {
       /* ES 2.0 table 3.12 (3.8.2): LUMINANCE expands to (L,L,L,1),
        * LUMINANCE_ALPHA to (L,L,L,A), ALPHA to (0,0,0,A). Same in the three
-       * sibling switches below. */
-      switch (s2dm_levels[0]->components_) {
+       * sibling switches below. The expansion follows the format the array
+       * reads as, not the storage layout, so an RGB array ignores its stored
+       * alpha. */
+      switch (s2dm_levels[0]->read_components_) {
         case s2d_alpha:
           prgba[0] = 0.f;
           prgba[1] = 0.f;
@@ -562,7 +564,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
       }
     }
     else if (filter == s2d_nearest_mipmap_linear) {
-      switch (s2dm_levels[0]->components_) {
+      switch (s2dm_levels[0]->read_components_) {
         case s2d_alpha:
           prgba[0] = 0.f;
           prgba[1] = 0.f;
@@ -809,7 +811,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
     if ((filter == s2d_linear) ||
         (filter == s2d_linear_mipmap_nearest)) {
       /* bilinear mixing means the magnitude is 65536 (see comment above) more */
-      switch (s2dm_levels[0]->components_) {
+      switch (s2dm_levels[0]->read_components_) {
         case s2d_alpha:
           prgba[0] = 0.f;
           prgba[1] = 0.f;
@@ -845,7 +847,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
     }
     else if (filter == s2d_linear_mipmap_linear) {
       /* trilinear mixing means the magnitude is 65336 x 256 = 16777216. */
-      switch (s2dm_levels[0]->components_) {
+      switch (s2dm_levels[0]->read_components_) {
         case s2d_alpha:
           prgba[0] = 0.f;
           prgba[1] = 0.f;
@@ -2715,7 +2717,8 @@ void builtin_textureCubeLod_v3_runtime(struct sl_execution *exec, int exec_chain
   texture_2D_lod_lookup_impl(samplers, red_column, green_column, blue_column, alpha_column, projected_s, projected_t, lod_column);
 }
 
-int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format, int width, int height) {
+int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format,
+                           enum s2d_tex_components read_format, int width, int height) {
   if (s2d->num_maps_ <= level) {
     /* Resize to fit level, within reason for level */
     if (level >= SAMPLER_2D_MAX_NUM_MIPMAPS) return SL_ERR_INVALID_ARG;
@@ -2728,6 +2731,7 @@ int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_compo
       s2dm[n].repeat_mask_s_ = 0;
       s2dm[n].repeat_mask_t_ = 0;
       s2dm[n].components_ = s2d_rgb;
+      s2dm[n].read_components_ = s2d_rgb;
       s2dm[n].num_bytes_per_bitmap_row_ = 0;
       s2dm[n].bitmap_ = NULL;
       s2dm[n].specified_internal_format_ = 0;
@@ -2778,6 +2782,7 @@ int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_compo
   memset(new_bitmap, 0, num_bytes_per_row_8B_aligned * (size_t)alloc_height);
   lvl->bitmap_ = new_bitmap;
   lvl->components_ = internal_format;
+  lvl->read_components_ = read_format;
   lvl->width_ = width;
   lvl->height_ = height;
   lvl->num_bytes_per_bitmap_row_ = num_bytes_per_row_8B_aligned;
@@ -2803,7 +2808,7 @@ int sampler_2d_set_specified_format(struct sampler_2d *s2d, int level, uint32_t 
 int sampler_2d_set_image(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format, int width, int height,
                          enum blitter_data_type src_datatype, void *src_data) {
   int r;
-  r = sampler_2d_set_storage(s2d, level, internal_format, width, height);
+  r = sampler_2d_set_storage(s2d, level, internal_format, internal_format, width, height);
   if (r) return r;
 
   struct sampler_2d_map *lvl = s2d->mipmaps_ + level;
@@ -2869,7 +2874,8 @@ int sampler_2d_generate_mipmaps(struct sampler_2d *s2d) {
     lvl_height = lvl_height / 2;
     if (lvl_height == 0) lvl_height = 1;
 
-    r = sampler_2d_set_storage(s2d, level, s2d->mipmaps_[level-1].components_, lvl_width, lvl_height);
+    r = sampler_2d_set_storage(s2d, level, s2d->mipmaps_[level-1].components_,
+                               s2d->mipmaps_[level-1].read_components_, lvl_width, lvl_height);
     if (r) return r;
 
     /* The derived arrays have the same format, internal format and type as the

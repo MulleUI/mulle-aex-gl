@@ -1964,6 +1964,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
     return;
   }
   enum s2d_tex_components s2d_format = format_row->components_;
+  enum s2d_tex_components s2d_read_format = format_row->read_components_;
   enum blitter_format dst_format = format_row->blit_format_;
 
   if ((width < 0) || (height < 0)) {
@@ -1981,7 +1982,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
   }
 
   gl_es2_flush_before_texture_respecify(c, tex);
-  r = sampler_2d_set_storage(s2d, level, s2d_format, width, height);
+  r = sampler_2d_set_storage(s2d, level, s2d_format, s2d_read_format, width, height);
   if (r == SL_ERR_NO_MEM) {
     set_gl_err(GL_ES2_OUT_OF_MEMORY);
     gl_es2_ctx_release(c);
@@ -6649,6 +6650,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     return;
   }
   enum s2d_tex_components internal_components = internal_format_row->components_;
+  enum s2d_tex_components internal_read_components = internal_format_row->read_components_;
   enum blitter_format internal_blit_format = internal_format_row->blit_format_;
 
   gl_es2_enum transfer_err;
@@ -6700,7 +6702,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
   size_t src_bytes_per_pixel = transfer_row->bytes_per_pixel_;
 
   gl_es2_flush_before_texture_respecify(c, tex);
-  r = sampler_2d_set_storage(s2d, level, internal_components, width, height);
+  r = sampler_2d_set_storage(s2d, level, internal_components, internal_read_components, width, height);
   if (r == SL_ERR_INVALID_ARG) {
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);

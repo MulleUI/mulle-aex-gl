@@ -1172,7 +1172,9 @@ static uint8_t *vk_convert_level_rgba(struct sampler_2d_map *m, int *psrc_bpp) {
     for (x = 0; x < m->width_; x++) {
       const uint8_t *p = src + (size_t) x * src_bpp;
       uint8_t *o = dst + (size_t) x * 4;
-      switch (m->components_) {
+      /* Expand by the format the array reads as, not the storage layout: an
+       * RGB array is stored as RGBA but reads as (r,g,b,1). */
+      switch (m->read_components_) {
         case s2d_rgba: o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = p[3]; break;
         case s2d_rgb: o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = 255; break;
         case s2d_luminance_alpha: o[0] = o[1] = o[2] = p[0]; o[3] = p[1]; break;

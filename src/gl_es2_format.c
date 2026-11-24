@@ -31,19 +31,21 @@
  * table existed; the copy path disagreed and stored RGB as RGB. Keeping the
  * wider storage for both means a texture that is uploaded once and copied once
  * has the same layout, and the blitter never has to convert between two RGB-ish
- * layouts for the same texture. AEX_SHOW_ORIGINAL_BUG restores the narrow
- * 3-byte storage for comparison. */
+ * layouts for the same texture. The alpha byte the wider storage adds is not
+ * part of an RGB texel though: such an array reads as (r,g,b,1), which is what
+ * read_components_ carries. AEX_SHOW_ORIGINAL_BUG restores the narrow 3-byte
+ * storage for comparison. */
 static const struct gl_es2_format_row gl_es2_texture_format_rows_[] = {
-  { GL_ES2_ALPHA,          s2d_alpha,          blit_format_alpha,          1 },
-  { GL_ES2_LUMINANCE,      s2d_luminance,      blit_format_luminance,      1 },
-  { GL_ES2_LUMINANCE_ALPHA, s2d_luminance_alpha, blit_format_luminance_alpha, 2 },
+  { GL_ES2_ALPHA,          s2d_alpha,           s2d_alpha,           blit_format_alpha,           1 },
+  { GL_ES2_LUMINANCE,      s2d_luminance,       s2d_luminance,       blit_format_luminance,       1 },
+  { GL_ES2_LUMINANCE_ALPHA, s2d_luminance_alpha, s2d_luminance_alpha, blit_format_luminance_alpha, 2 },
 #if defined( AEX_SHOW_ORIGINAL_BUG)
-  { GL_ES2_RGB,            s2d_rgb,            blit_format_rgb,            3 },
+  { GL_ES2_RGB,            s2d_rgb,             s2d_rgb,             blit_format_rgb,             3 },
 #else
-  { GL_ES2_RGB,            s2d_rgba,           blit_format_rgba,           4 },
+  { GL_ES2_RGB,            s2d_rgba,            s2d_rgb,             blit_format_rgba,            4 },
 #endif
-  { GL_ES2_RGBA,           s2d_rgba,           blit_format_rgba,           4 },
-  { 0, 0, 0, 0 }
+  { GL_ES2_RGBA,           s2d_rgba,            s2d_rgba,            blit_format_rgba,            4 },
+  { 0, 0, 0, 0, 0 }
 };
 
 /* Legal (format, type) pairs. The upload and readback columns are separate
