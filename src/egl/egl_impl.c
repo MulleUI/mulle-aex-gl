@@ -1,4 +1,6 @@
 /* Copyright 2024 Kinglet B.V.
+ * Copyright (c) 2026 Nat! - Mulle kybernetiK.
+ * All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -471,9 +473,9 @@ EGLAPI const char *EGLAPIENTRY eglQueryString( EGLDisplay dpy, EGLint name)
    switch( name)
    {
       case EGL_VENDOR:
-         return( "mulle-aex-gl");
+         return( "Mulle kybernetiK");
       case EGL_VERSION:
-         return( "1.4 mulle-aex-gl");
+         return( "1.4 Mulle kybernetiK");
       case EGL_EXTENSIONS:
          /* Both are true of this implementation: no surface is needed for a
           * context, and eglGetProcAddress resolves every core GLES2 entry

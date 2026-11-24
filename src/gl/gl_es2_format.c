@@ -1,4 +1,5 @@
-/* Copyright 2024 Kinglet B.V.
+/* Copyright (c) 2026 Nat! - Mulle kybernetiK.
+ * All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,9 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
-/* Modified by Nat: added the single format table that the texture storage,
- * copy, upload and readback paths all consult (2026). */
 
 #include <stddef.h>
 

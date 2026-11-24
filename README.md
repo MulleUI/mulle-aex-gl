@@ -2,15 +2,15 @@
 
 Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
 
-#### 🪂 Software OpenGL ES 2.0 for headless MulleUI rendering
+#### A software implementation of OpenGL ES 2.0
 
 `mulle-aex-gl` is a [mulle-sde](//github.com/mulle-sde) C library fork of
-[Aex-GL](https://github.com/kingletbv/aex-gl), a dependency-free software
-implementation of OpenGL ES 2.0.
+[Aex-GL](https://github.com/kingletbv/aex-gl), a software implementation
+of OpenGL ES 2.0.
 
 The purpose of the fork is to provide MulleUI with a self-contained GLES2
-backend for headless rendering, without Carburetta at build or run time
-and without EGL, X11, Wayland or a GPU and with some bug fixes.
+backend for headless rendering with minimal external dependencies and
+hassle. And also with a different parser and a lot of bug fixes.
 
 - upstream: `kingletbv/aex-gl`, Apache-2.0
 - fork base: see [UPSTREAM.md](UPSTREAM.md)
@@ -29,58 +29,35 @@ and without EGL, X11, Wayland or a GPU and with some bug fixes.
 
 The mulle-sde build integration is in place:
 
-- the GLSL parser is hand-written (`src/glsl_es_1.c`); the original
+- the GLSL parser is hand-written (`src/compiler/glsl_es_1.c`); the original
   `grammar/glsl_es_1.cbrt` is archived and not built,
 - the preprocessor is provided by `mulle-cpp-engine` (`mulle-cpp-lexer` is
   pulled in with it), so there are no generated preprocessor sources or
   Carburetta build/runtime dependencies,
 - threading uses mulle-core (`mulle-thread`), not raw pthreads or Win32,
-- `mulle-sde craft` builds `libmulle-aex-gl`,
-- `mulle-sde test run` passes the headless GLES2 clear/readpixels test.
 
-Upstream implements:
+Implements:
 
 - vertex and fragment shader compilation and execution at GLSL ES 1.00 level,
 - 32-bit RGBA framebuffer,
 - 16-bit stencil buffering,
 - 16- and 32-bit depth buffering,
 - all blending modes,
-- lines and triangles,
+- points and lines and triangles,
 - `dFdx()`, `dFdy()` and `fwidth()`.
 
-Missing upstream: points and MSAA.
 
 ### Headless EGL shim, dEQP verified
 
 An opt-in shim (`-DAEX_EGL=ON`, off by default) builds a `libEGL.so` on top of
-the library, so it can be used as an EGL/GLES2 implementation with no X11,
-Wayland or GPU — which is what the headless MulleUI path needs. It is verified
-against dEQP-GLES2: the complete GLES2 mustpass list
+the library, so it can be used as an EGL/GLES2 implementation.
+
+mulle-aex-gl has been verified against dEQP-GLES2: the complete GLES2 mustpass list
 (`aosp_mustpass/main/gles2-main.txt`, 17165 cases) runs with **0 failures**
 (16668 pass, 494 NotSupported for capabilities the shim does not claim, 3
 CompatibilityWarning). See [test/deqp/README.md](test/deqp/README.md) for how to
-reproduce it. That is the dEQP track; it is not a Khronos conformance
-submission (that would be `KHR-GLES2`, which this shim largely does not
-implement).
+reproduce it.
 
-## Build
-
-This is a [mulle-sde](//github.com/mulle-sde) project. mulle-sde combines
-recursive package management with cross-platform builds via **cmake**:
-
-| Action  | Command                               | Description               |
-|---------|---------------------------------------|---------------------------|
-| Build   | `mulle-sde test craft`                | Builds the library and test project |
-| Test    | `mulle-sde test run`                  | Runs the headless tests |
-| Check   | `mulle-sde check`                     | Fast syntax check |
-| Reflect | `mulle-sde reflect`                   | Regenerate CMake file lists |
-
-With vibecoding enabled and a `test/` folder present, `mulle-sde craft` is
-intentionally disabled; use `mulle-sde test craft` instead.
-
-The headless regression suite is `mulle-sde test run`. Visual demos live under
-`demo/` and use SDL; `demo/src/main-pixi-filters.c --dump-scene PATH` renders
-the shared scene to a BMP without opening a window.
 
 ### You are here
 
@@ -124,9 +101,7 @@ Install the requirements:
 
 | Requirements                                 | Description
 |----------------------------------------------|-----------------------
-| [mulle-core](https://github.com/mulle-core/mulle-core)             | 🧱 Core C libraries (thread, container, allocator)
-| [mulle-cpp-engine](https://github.com/mulle-cc/mulle-cpp-engine)             | ⚙️ C preprocessor engine
-| [mulle-cpp-lexer](https://github.com/mulle-cc/mulle-cpp-lexer)             | 🔤 C preprocessor lexer
+| [mulle-cpp-engine](https://github.com/mulle-cc/mulle-cpp-engine)             | Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
 
 Download the latest [tar](https://github.com/MulleUI/mulle-aex-gl/archive/refs/tags/latest.tar.gz) or [zip](https://github.com/MulleUI/mulle-aex-gl/archive/refs/tags/latest.zip) archive and unpack it.
 

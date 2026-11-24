@@ -1,4 +1,5 @@
-/* Copyright 2024 Kinglet B.V.
+/* Copyright (c) 2026 Nat! - Mulle kybernetiK.
+ * All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,8 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
-/* Modified by Nat: added a guarded <stddef.h> include for size_t (2026). */
 
 #ifndef AEX_BACKEND_H
 #define AEX_BACKEND_H

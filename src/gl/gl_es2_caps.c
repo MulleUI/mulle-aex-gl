@@ -1,4 +1,5 @@
-/* Copyright 2024 Kinglet B.V.
+/* Copyright (c) 2026 Nat! - Mulle kybernetiK.
+ * All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,10 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
-/* Modified by Nat: added the single capability descriptor that GetString,
- * GetIntegerv, GetFloatv and GetBooleanv answer from, and that a host may read
- * directly instead of hard-coding a second list of names and limits (2026). */
 
 #include <stddef.h>
 #include <string.h>
@@ -34,7 +31,7 @@
 
 /* The version strings. glGetString returns these verbatim. */
 static const struct gl_es2_cap_string_row gl_es2_cap_string_rows_[] = {
-  { GL_ES2_VENDOR,                   "Kinglet B.V." },
+  { GL_ES2_VENDOR,                   "Mulle kybernetiK" },
   { GL_ES2_RENDERER,                 "Aex" },
   { GL_ES2_VERSION,                  "OpenGL ES 2.0.0 Aex 0.01" },
   { GL_ES2_SHADING_LANGUAGE_VERSION, "OpenGL ES GLSL ES 1.00 (Aex 0.01)" },

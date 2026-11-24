@@ -1,7 +1,7 @@
 {
    project =
    {
-      description="🪂 Software OpenGL ES 2.0 for headless MulleUI rendering";
+      description="A software implementation of OpenGL ES 2.0";
       domain="github";
       language="c";
       dialect="c";
@@ -14,27 +14,11 @@
    dependencies =
    (
       {
-         description="🧱 Core C libraries (thread, container, allocator)";
-         domain="github";
-         name="mulle-core";
-         repo="mulle-core";
-         url="https://github.com/mulle-core/mulle-core";
-         user="mulle-core";
-      },
-      {
-         description="⚙️ C preprocessor engine";
-         domain="github";
+         description="Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.";
+         domain="";
          name="mulle-cpp-engine";
          repo="mulle-cpp-engine";
          url="https://github.com/mulle-cc/mulle-cpp-engine";
-         user="mulle-cc";
-      },
-      {
-         description="🔤 C preprocessor lexer";
-         domain="github";
-         name="mulle-cpp-lexer";
-         repo="mulle-cpp-lexer";
-         url="https://github.com/mulle-cc/mulle-cpp-lexer";
          user="mulle-cc";
       }
    );
