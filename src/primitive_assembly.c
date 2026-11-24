@@ -1334,6 +1334,49 @@ static void primitive_assembly_expand_point_rows(struct primitive_assembly *pa,
   pa->num_rows_ = num_points * 6;
 }
 
+/* The weights of the segment's starting (w0) and ending endpoint (w1) for one
+ * fragment's interpolated values, in the units the segment's varyings are
+ * scaled to (see the line case of primitive_assembly_process_primitives).
+ *
+ * The interpolation parameter t of a fragment (ES 2.0 3.4.1, equation 3.1) is
+ * the projection of the fragment center pr onto the segment:
+ *
+ *   t = (pr - pa).(pb - pa) / |pb - pa|^2
+ *
+ * - not the fraction of the major axis covered by pr, which is the "projected"
+ * approximation and produces different values. With the direction and the
+ * squared length of the segment in subpixel units, "len_squared - numerator"
+ * and "numerator" are the integer weights of the starting and ending endpoint
+ * times |pb - pa|^2.
+ *
+ * The weights are recomputed here, per fragment, rather than once before the
+ * segment's triangles are rasterized, because the fragment buffer
+ * full/orientation-mismatch path resumes at continue_from_lineseg_fragments,
+ * which is past that setup: only sx0/sy0/sx1/sy1 (and the already scaled
+ * varyings) survive a resume.
+ *
+ * The fragment is sampled at its center, half a pixel past the integer
+ * coordinate at subpixel resolution - the same pen position the rasterizer
+ * uses (see rasterizer.c), in the same top-down subpixel space as sx0/sy0
+ * (see viewport_transformation). "SUBPIXEL_BITS/2" would not be a half pixel,
+ * it is a few subpixels (the pixel corner), which is where the line's varyings
+ * used to be evaluated rather than at the center of the pixel. */
+static void primitive_assembly_line_weights( int64_t sx0, int64_t sy0,
+                                             int64_t sx1, int64_t sy1,
+                                             const struct fragment_buffer *fragbuf,
+                                             size_t frag_row,
+                                             int64_t *w0, int64_t *w1) {
+  const int64_t subpixel_center = 1 << (RASTERIZER_SUBPIXEL_BITS - 1);
+  const int64_t dir_x = sx1 - sx0;
+  const int64_t dir_y = sy1 - sy0;
+  const int64_t len_squared = (dir_x * dir_x) + (dir_y * dir_y);
+  const int64_t rel_x = ((((int64_t) ((const int32_t *) fragbuf->column_data_[FB_IDX_X_COORD])[frag_row]) << RASTERIZER_SUBPIXEL_BITS) + subpixel_center) - sx0;
+  const int64_t rel_y = ((((int64_t) ((const int32_t *) fragbuf->column_data_[FB_IDX_Y_COORD])[frag_row]) << RASTERIZER_SUBPIXEL_BITS) + subpixel_center) - sy0;
+
+  *w1 = (rel_x * dir_x) + (rel_y * dir_y);
+  *w0 = len_squared - *w1;
+}
+
 int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                                           struct attrib_set *as,
                                           struct sl_shader *vertex_shader,
@@ -2050,13 +2093,21 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                 }
               }
 
-              float one_over_weight;
-              if (line_dimension) {
-                one_over_weight = 1.f / (float)(sy1 - sy0);
-              }
-              else {
-                one_over_weight = 1.f / (float)(sx1 - sx0);
-              }
+              /* Scale the segment's varyings so that the integer weights from
+               * primitive_assembly_line_weights() - which cover the whole
+               * segment instead of ranging from 0 to 1 - can interpolate
+               * them; the triangle path scales its varyings to its
+               * barycentrics the same way below.
+               *
+               * The scale is 1/|pb - pa|^2, not 1/(extent along the major
+               * axis): the interpolation parameter is the projection of the
+               * fragment center onto the segment (ES 2.0 3.4.1, equation
+               * 3.1), not the fraction of the major axis the fragment covers,
+               * which is the "projected" approximation and produces different
+               * values. */
+              const int64_t line_dir_x = (int64_t)sx1 - (int64_t)sx0;
+              const int64_t line_dir_y = (int64_t)sy1 - (int64_t)sy0;
+              float one_over_weight = 1.f / (float)((line_dir_x * line_dir_x) + (line_dir_y * line_dir_y));
 
               size_t attrib_index;
               for (attrib_index = CLIPPING_STAGE_IDX_X; attrib_index < cs->num_varyings_; ++attrib_index) {
@@ -2114,23 +2165,12 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                       }
                     }
                   }
-                  int primary_coord;
-                  int32_t sp0, sp1;
-                  if (line_dimension) {
-                    primary_coord = FB_IDX_Y_COORD;
-                    sp0 = sy0; sp1 = sy1;
-                  }
-                  else {
-                    primary_coord = FB_IDX_X_COORD;
-                    sp0 = sx0; sp1 = sx1;
-                  }
                   if (frag_coord_z_reg != SL_REG_NONE) {
                     float * restrict z = fragment_shader->exec_.float_regs_[frag_coord_z_reg];
                     for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
-                      int32_t frag_primary_coord = ((((int32_t *)fragbuf->column_data_[primary_coord])[frag_row]) << RASTERIZER_SUBPIXEL_BITS) + RASTERIZER_SUBPIXEL_BITS/2;
-                      int32_t w0 = sp1 - frag_primary_coord;
-                      int32_t w1 = frag_primary_coord - sp0;
+                      int64_t w0, w1;
 
+                      primitive_assembly_line_weights(sx0, sy0, sx1, sy1, fragbuf, frag_row, &w0, &w1);
                       z[frag_row] = (w0 * v0[CLIPPING_STAGE_IDX_Z]) + (w1 * v1[CLIPPING_STAGE_IDX_Z]);
                     }
                   }
@@ -2138,10 +2178,9 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                     /* w reg will contain "one-over-w" */
                     float * restrict oow = fragment_shader->exec_.float_regs_[frag_coord_w_reg];
                     for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
-                      int32_t frag_primary_coord = ((((int32_t *)fragbuf->column_data_[primary_coord])[frag_row]) << RASTERIZER_SUBPIXEL_BITS) + RASTERIZER_SUBPIXEL_BITS/2;
-                      int32_t w0 = sp1 - frag_primary_coord;
-                      int32_t w1 = frag_primary_coord - sp0;
+                      int64_t w0, w1;
 
+                      primitive_assembly_line_weights(sx0, sy0, sx1, sy1, fragbuf, frag_row, &w0, &w1);
                       oow[frag_row] = (w0 * v0[CLIPPING_STAGE_IDX_W]) + (w1 * v1[CLIPPING_STAGE_IDX_W]);
                     }
                   }
@@ -2159,9 +2198,9 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                       float fv0 = v0[CLIPPING_STAGE_IDX_GENERIC + attrib_route_index];
                       float fv1 = v1[CLIPPING_STAGE_IDX_GENERIC + attrib_route_index];
                       for (frag_row = prior_num_rows_in_fragbuf; frag_row < fragbuf->num_rows_; ++frag_row) {
-                        int32_t frag_primary_coord = ((((int32_t *)fragbuf->column_data_[primary_coord])[frag_row]) << RASTERIZER_SUBPIXEL_BITS) + RASTERIZER_SUBPIXEL_BITS/2;
-                        int32_t w0 = sp1 - frag_primary_coord;
-                        int32_t w1 = frag_primary_coord - sp0;
+                        int64_t w0, w1;
+
+                        primitive_assembly_line_weights(sx0, sy0, sx1, sy1, fragbuf, frag_row, &w0, &w1);
                         tgt[frag_row] = w0 * fv0 * actual_w[frag_row]
                                       + w1 * fv1 * actual_w[frag_row];
                       }
