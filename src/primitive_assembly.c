@@ -2582,6 +2582,7 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
                                           int dbg_overrule_rgb, uint8_t dbg_red, uint8_t dbg_grn, uint8_t dbg_blu) {
   struct sl_function *fmain = sl_compilation_unit_find_function(&fragment_shader->cu_, "main");
   struct sl_variable *fgl_FragColor = sl_compilation_unit_find_variable(&fragment_shader->cu_, "gl_FragColor");
+  struct sl_variable *fgl_FragData = sl_compilation_unit_find_variable(&fragment_shader->cu_, "gl_FragData");
   size_t frag_row;
   int orientation = fragbuf->fragment_orientation_;
 
@@ -2620,10 +2621,21 @@ void primitive_assembly_process_fragments(struct primitive_assembly *pa,
   row = fragment_shader->exec_.execution_points_[0].post_chain_;
   if (row != SL_EXEC_NO_CHAIN) {
     uint8_t delta;
-    float * restrict red_channel = fragment_shader->exec_.float_regs_[fgl_FragColor->reg_alloc_.v_.regs_[0] ];
-    float * restrict green_channel = fragment_shader->exec_.float_regs_[fgl_FragColor->reg_alloc_.v_.regs_[1] ];
-    float * restrict blue_channel = fragment_shader->exec_.float_regs_[fgl_FragColor->reg_alloc_.v_.regs_[2] ];
-    float * restrict alpha_channel = fragment_shader->exec_.float_regs_[fgl_FragColor->reg_alloc_.v_.regs_[3] ];
+    /* The color the shader produced lives in gl_FragData[0] if the shader writes
+     * gl_FragData, and in gl_FragColor otherwise. The two cannot both be written
+     * (rejected at compile time, see sl_shader_compile()), so there is no
+     * ambiguity about which one holds it. gl_MaxDrawBuffers is 1, so gl_FragData
+     * has a single element and only element 0 can be the color output. An array's
+     * registers are laid out with element 0 first, one register per element per
+     * component, so element 0's components are head_->regs_[0..3]. */
+    struct sl_reg_alloc *color_out = &fgl_FragColor->reg_alloc_;
+    if (fragment_shader->writes_gl_FragData_ && fgl_FragData) {
+      color_out = fgl_FragData->reg_alloc_.v_.array_.head_;
+    }
+    float * restrict red_channel = fragment_shader->exec_.float_regs_[color_out->v_.regs_[0] ];
+    float * restrict green_channel = fragment_shader->exec_.float_regs_[color_out->v_.regs_[1] ];
+    float * restrict blue_channel = fragment_shader->exec_.float_regs_[color_out->v_.regs_[2] ];
+    float * restrict alpha_channel = fragment_shader->exec_.float_regs_[color_out->v_.regs_[3] ];
 
     do {
       delta = fragment_shader->exec_.exec_chain_reg_[row];
