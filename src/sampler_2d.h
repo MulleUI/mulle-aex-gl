@@ -67,6 +67,18 @@ struct sampler_2d_map {
   enum s2d_tex_components components_;
   size_t num_bytes_per_bitmap_row_;
   void *bitmap_;
+
+  /* The format the array was specified with, as the application asked for it.
+   * Completeness wants every array of a texture to have been specified with the
+   * same format, internal format and type (ES 2.0 v2.0.25 3.7.10), and RGB and
+   * RGBA arrays are stored the same way (components_ == s2d_rgba), so an RGB
+   * level next to an RGBA level can only be told apart by what was asked for.
+   * glTexImage2D requires <internalformat> to equal <format>, so one GL enum
+   * covers both. A 0 means the array's format was not specified through the GL
+   * layer (glCopyTexImage2D takes its array from the framebuffer, which has no
+   * <format> and <type> of its own) and then matches any other format. */
+  uint32_t specified_internal_format_;
+  uint32_t specified_type_;
 };
 
 struct sampler_2d {
@@ -82,6 +94,9 @@ struct sampler_2d {
    * If min_filter_ does not imply mip-mapping, then we should have a map
    * in mipmaps_[0] and it should be valid (positive dimensions, and have
    * bitmap_ specified.)
+   * One of the six faces of a cube map is only complete when the cube map as a
+   * whole is cube complete (all six faces agree on level zero), so for a face
+   * this is a verdict about the whole texture.
    * See 3.7.10 Texture Completeness. */
   unsigned is_complete_:1;
 
@@ -99,6 +114,23 @@ struct sampler_2d {
 
   int num_maps_;
   struct sampler_2d_map *mipmaps_;
+
+  /* Number of mipmap levels, counted from level 0, that this sampler may
+   * sample. Only the levels of the base mipmap chain take part in mipmap
+   * selection: at most log2(max(width, height)) + 1 of them (ES 2.0 v2.0.25
+   * 3.8.2). An application may specify images for levels above that without
+   * the sampler being incomplete, and it may leave gaps between level 0 and
+   * such an extra level, so num_maps_ is not a usable upper bound: the level
+   * in the gap has no bitmap_.
+   * 0 while the sampler is incomplete, 1 when the filter does not mipmap. */
+  int num_chain_maps_;
+
+  /* For a sampler that is one of the six faces of a cube map, the first of the
+   * six face samplers of that cube map (all faces of a texture share one
+   * array), NULL for a 2D sampler. A cube map is only usable when all six of
+   * its faces together form a cube complete texture (ES 2.0 v2.0.25 3.7.10),
+   * so a face cannot decide on its own whether it is complete. */
+  struct sampler_2d *cube_map_faces_;
 
   /* Bumped whenever the pixel content of any mipmap level changes in place
    * (TexImage2D, TexSubImage2D, generate_mipmaps, ...). GPU backends that
@@ -120,6 +152,7 @@ void sampler_2d_init(struct sampler_2d *s2d);
 void sampler_2d_cleanup(struct sampler_2d *s2d);
 
 int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format, int width, int height);
+int sampler_2d_set_specified_format(struct sampler_2d *s2d, int level, uint32_t internal_format, uint32_t type);
 int sampler_2d_set_image(struct sampler_2d *s2d, int level, enum s2d_tex_components internal_format, int width, int height,
                          enum blitter_data_type src_datatype, void *src_data);
 int sampler_2d_generate_mipmaps(struct sampler_2d *s2d);

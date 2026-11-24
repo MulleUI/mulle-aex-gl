@@ -1,7 +1,7 @@
 /* Format table test.
  *
  * C4 folded the per-entry-point format switches into one table in
- * gl_es2_format.c. This test walks every row of that table and checks three
+ * gl_es2_format.c. This test walks every row of that table and checks four
  * things:
  *
  *   1. The table is internally consistent: lookups agree with iteration, each
@@ -15,7 +15,13 @@
  *      and every transfer row's (format, type) pair produces exactly the error
  *      the flags predict in glTexImage2D and glReadPixels.
  *
- *   3. The storage unification that motivated the table actually holds: an RGB
+ *   3. The entry points refuse what the table does not list: GL_RGB8 and
+ *      GL_RGBA8 are renderbuffer formats only (GL_OES_rgb8_rgba8 does not make
+ *      them texture internalformats, that needs GL_OES_required_internalformat),
+ *      an unaccepted internalformat is GL_INVALID_VALUE, and a <format> that
+ *      does not match the internalformat is GL_INVALID_OPERATION.
+ *
+ *   4. The storage unification that motivated the table actually holds: an RGB
  *      texture uploaded through glTexImage2D and one filled through
  *      glCopyTexImage2D read back the same pixels. Before the table the upload
  *      path stored RGB as RGBA and the copy path stored it as RGB, so the two
@@ -71,25 +77,6 @@ static void   expect_error( const char *what, gl_es2_enum expected)
                what, (unsigned int) expected);
       ++g_failures;
    }
-}
-
-
-/* The internalformat a texture row stores, mapped to the format the caller
- * would use to upload it. Kept here rather than in the library because it is
- * the caller's choice, not a property of the storage. */
-static gl_es2_enum   upload_format_for( gl_es2_enum internalformat)
-{
-   switch( internalformat)
-   {
-      case GL_ES2_ALPHA:           return( GL_ES2_ALPHA);
-      case GL_ES2_LUMINANCE:       return( GL_ES2_LUMINANCE);
-      case GL_ES2_LUMINANCE_ALPHA: return( GL_ES2_LUMINANCE_ALPHA);
-      case GL_ES2_RGB:
-      case GL_ES2_RGB8:            return( GL_ES2_RGB);
-      case GL_ES2_RGBA:
-      case GL_ES2_RGBA8:           return( GL_ES2_RGBA);
-   }
-   return( 0);
 }
 
 
@@ -335,14 +322,9 @@ static void   check_entry_point_acceptance( void)
    for( i = 0; i < n; ++i)
    {
       row = gl_es2_format_texture_row_at( i);
-      format = upload_format_for( row->internalformat_);
-      if( ! format)
-      {
-         fprintf( stderr, "texture row %u has no upload format\n",
-                  (unsigned int) i);
-         ++g_failures;
-         continue;
-      }
+      /* <format> must match <internalformat> on upload (3.7.1), so the row's
+       * internalformat is also the format it is fed through the entry points. */
+      format = row->internalformat_;
 
       aex_gl_es2_GenTextures( 1, &texture);
       aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
@@ -404,6 +386,47 @@ static void   check_transfer_entry_points( void)
       else
          expect_error( "ReadPixels illegal transfer row", GL_ES2_INVALID_OPERATION);
    }
+}
+
+
+/* The other half of the table contract: an internalformat a texture cannot
+ * store, and a <format> that does not match the internalformat, are refused
+ * instead of silently accepted.
+ *
+ * GL_RGB8 / GL_RGBA8 are renderbuffer formats (GL_OES_rgb8_rgba8); as texture
+ * internalformats they need GL_OES_required_internalformat, which is not
+ * advertised, so they are not texture rows and both texture entry points reject
+ * them. 3.7.1 makes an unaccepted internalformat GL_INVALID_VALUE for
+ * glTexImage2D; glCopyTexImage2D's wording allows GL_INVALID_ENUM or
+ * GL_INVALID_VALUE and the shim keeps GL_INVALID_ENUM there. */
+static void   check_texture_internalformat_rejection( void)
+{
+   gl_es2_uint   texture;
+
+   aex_gl_es2_GenTextures( 1, &texture);
+   aex_gl_es2_BindTexture( GL_ES2_TEXTURE_2D, texture);
+
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGB8, W, H, 0,
+                          GL_ES2_RGB, GL_ES2_UNSIGNED_BYTE, NULL);
+   expect_error( "TexImage2D GL_RGB8 internalformat", GL_ES2_INVALID_VALUE);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGBA8, W, H, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   expect_error( "TexImage2D GL_RGBA8 internalformat", GL_ES2_INVALID_VALUE);
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, 0, W, H, 0,
+                          GL_ES2_RGB, GL_ES2_UNSIGNED_BYTE, NULL);
+   expect_error( "TexImage2D unknown internalformat", GL_ES2_INVALID_VALUE);
+
+   /* No conversion between formats, so the base internal format has to match
+    * <format>; this used to be waved through for the RGB/RGBA names. */
+   aex_gl_es2_TexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGB, W, H, 0,
+                          GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE, NULL);
+   expect_error( "TexImage2D RGB internalformat with RGBA format",
+                 GL_ES2_INVALID_OPERATION);
+
+   aex_gl_es2_CopyTexImage2D( GL_ES2_TEXTURE_2D, 0, GL_ES2_RGB8, 0, 0, W, H, 0);
+   expect_error( "CopyTexImage2D GL_RGB8 internalformat", GL_ES2_INVALID_ENUM);
+
+   aex_gl_es2_DeleteTextures( 1, &texture);
 }
 
 
@@ -500,6 +523,72 @@ static void   check_rgb_storage( gl_es2_uint color_buffer)
 }
 
 
+/* Acceptance by glRenderbufferStorage() does not make a format renderable:
+ * GL_DEPTH24_STENCIL8 is accepted but is never a complete attachment, because
+ * a renderbuffer has one plane and its stencil half is absent, and
+ * GL_OES_packed_depth_stencil is not advertised. For every internalformat the
+ * table names, attach it to the point it belongs to and check the status. */
+static void   check_renderbuffer_renderability( gl_es2_uint caller_framebuffer)
+{
+   static const struct
+   {
+      gl_es2_enum   internalformat;
+      gl_es2_enum   attachment;
+      int           complete;
+   } cases[] =
+   {
+      { GL_ES2_RGB8,              GL_ES2_COLOR_ATTACHMENT0, 1 },
+      { GL_ES2_RGBA8,             GL_ES2_COLOR_ATTACHMENT0, 1 },
+      { GL_ES2_RGBA4,             GL_ES2_COLOR_ATTACHMENT0, 1 },
+      { GL_ES2_RGB565,            GL_ES2_COLOR_ATTACHMENT0, 1 },
+      { GL_ES2_RGBA5_A1,          GL_ES2_COLOR_ATTACHMENT0, 1 },
+      { GL_ES2_DEPTH_COMPONENT16, GL_ES2_DEPTH_ATTACHMENT,   1 },
+      { GL_ES2_DEPTH_COMPONENT24, GL_ES2_DEPTH_ATTACHMENT,   1 },
+      { GL_ES2_DEPTH_COMPONENT32, GL_ES2_DEPTH_ATTACHMENT,   1 },
+      { GL_ES2_DEPTH24_STENCIL8,  GL_ES2_DEPTH_ATTACHMENT,   0 },
+      { GL_ES2_STENCIL_INDEX8,    GL_ES2_STENCIL_ATTACHMENT, 1 },
+   };
+   gl_es2_uint   framebuffer;
+   gl_es2_uint   renderbuffer;
+   gl_es2_enum   status;
+   size_t        i;
+
+   aex_gl_es2_GenFramebuffers( 1, &framebuffer);
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, framebuffer);
+
+   for( i = 0; i < sizeof( cases) / sizeof( cases[ 0]); ++i)
+   {
+      aex_gl_es2_GenRenderbuffers( 1, &renderbuffer);
+      aex_gl_es2_BindRenderbuffer( GL_ES2_RENDERBUFFER, renderbuffer);
+      aex_gl_es2_RenderbufferStorage( GL_ES2_RENDERBUFFER, cases[ i].internalformat,
+                                      W, H);
+      expect_clean( "RenderbufferStorage for renderability case");
+
+      aex_gl_es2_FramebufferRenderbuffer( GL_ES2_FRAMEBUFFER, cases[ i].attachment,
+                                          GL_ES2_RENDERBUFFER, renderbuffer);
+      status = aex_gl_es2_CheckFramebufferStatus( GL_ES2_FRAMEBUFFER);
+      if( cases[ i].complete ? (status != GL_ES2_FRAMEBUFFER_COMPLETE)
+                             : (status == GL_ES2_FRAMEBUFFER_COMPLETE))
+      {
+         fprintf( stderr, "internalformat 0x%04x at 0x%04x: expected %s, got 0x%04x\n",
+                  (unsigned int) cases[ i].internalformat,
+                  (unsigned int) cases[ i].attachment,
+                  cases[ i].complete ? "complete" : "incomplete",
+                  (unsigned int) status);
+         ++g_failures;
+      }
+
+      aex_gl_es2_FramebufferRenderbuffer( GL_ES2_FRAMEBUFFER, cases[ i].attachment,
+                                          GL_ES2_RENDERBUFFER, 0);
+      aex_gl_es2_DeleteRenderbuffers( 1, &renderbuffer);
+   }
+
+   aex_gl_es2_DeleteFramebuffers( 1, &framebuffer);
+   /* Restore the caller's framebuffer, the later checks read from it. */
+   aex_gl_es2_BindFramebuffer( GL_ES2_FRAMEBUFFER, caller_framebuffer);
+}
+
+
 int   main( int argc, char *argv[])
 {
    gl_es2_uint   framebuffer;
@@ -533,7 +622,9 @@ int   main( int argc, char *argv[])
    check_transfer_table();
    check_renderbuffer_table();
    check_entry_point_acceptance();
+   check_texture_internalformat_rejection();
    check_transfer_entry_points();
+   check_renderbuffer_renderability( framebuffer);
    check_rgb_storage( color_buffer);
 
    if( g_failures)

@@ -64,6 +64,27 @@ static int   check_equal( const char *what,
 }
 
 
+static int   check_color( const char *what,
+                          const unsigned char *value,
+                          int r,
+                          int g,
+                          int b)
+{
+   if( value[ 0] == r && value[ 1] == g && value[ 2] == b)
+      return( 0);
+
+   fprintf( stderr, "%s gave %u,%u,%u but %u,%u,%u\n",
+            what,
+            (unsigned int) value[ 0],
+            (unsigned int) value[ 1],
+            (unsigned int) value[ 2],
+            (unsigned int) r,
+            (unsigned int) g,
+            (unsigned int) b);
+   return( 1);
+}
+
+
 int   main( int argc, char *argv[])
 {
    static const char   *vertex_source =
@@ -94,6 +115,11 @@ int   main( int argc, char *argv[])
    static const float   uvs_negative[ 16] =
       { -0.5f, -0.5f,  -0.5f, -0.5f,  -0.5f, -0.5f,  -0.5f, -0.5f,
          0.5f,  0.5f,   0.5f,  0.5f,   0.5f,  0.5f,   0.5f,  0.5f };
+   /* All four vertices share the coordinate, so every fragment of the covering
+    * quad interpolates to exactly 1.0 -- the texture edge. */
+   static const float   uvs_unit[ 16] =
+      { 1.0f, 1.0f,   1.0f, 1.0f,   1.0f, 1.0f,   1.0f, 1.0f,
+        1.0f, 1.0f,   1.0f, 1.0f,   1.0f, 1.0f,   1.0f, 1.0f };
    static const unsigned char   level0[ 2 * 2 * 3] =
       { 255, 0, 0,     0, 255, 0,
           0, 0, 255,   255, 255, 255 };
@@ -223,6 +249,56 @@ int   main( int argc, char *argv[])
    aex_gl_es2_ReadPixels( 12, 8, 1, 1, GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE,
                            right);
    if( check_equal( "negative uv with nearest filter", left, right))
+      return( 1);
+
+   /* A coordinate of exactly 1.0 mirrors onto 1.0 itself, which the spec then
+    * clamps like CLAMP_TO_EDGE (3.7.6). Without that clamp the texel index
+    * comes out one past the last texel of the row and the sampler reads past
+    * the texture. Clamped, it lands on the last texel: s = 1 is the rightmost
+    * column and t = 1 the last row of the data, which is its all-white corner
+    * texel. */
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D,
+                             GL_ES2_TEXTURE_WRAP_S,
+                             GL_ES2_MIRRORED_REPEAT);
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D,
+                             GL_ES2_TEXTURE_WRAP_T,
+                             GL_ES2_MIRRORED_REPEAT);
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D,
+                             GL_ES2_TEXTURE_MIN_FILTER,
+                             GL_ES2_LINEAR);
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D,
+                             GL_ES2_TEXTURE_MAG_FILTER,
+                             GL_ES2_LINEAR);
+   aex_gl_es2_VertexAttribPointer( 1,
+                                   2,
+                                   GL_ES2_FLOAT,
+                                   GL_ES2_FALSE,
+                                   0,
+                                   uvs_unit);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLE_STRIP, 0, 4);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLE_STRIP, 4, 4);
+
+   aex_gl_es2_ReadPixels( 4, 8, 1, 1, GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE,
+                           left);
+   if( check_color( "mirrored repeat at uv 1.0 with linear filter",
+                    left, 255, 255, 255))
+      return( 1);
+
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D,
+                             GL_ES2_TEXTURE_MIN_FILTER,
+                             GL_ES2_NEAREST);
+   aex_gl_es2_TexParameteri( GL_ES2_TEXTURE_2D,
+                             GL_ES2_TEXTURE_MAG_FILTER,
+                             GL_ES2_NEAREST);
+   aex_gl_es2_Clear( GL_ES2_COLOR_BUFFER_BIT);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLE_STRIP, 0, 4);
+   aex_gl_es2_DrawArrays( GL_ES2_TRIANGLE_STRIP, 4, 4);
+
+   aex_gl_es2_ReadPixels( 4, 8, 1, 1, GL_ES2_RGBA, GL_ES2_UNSIGNED_BYTE,
+                           left);
+   if( check_color( "mirrored repeat at uv 1.0 with nearest filter",
+                    left, 255, 255, 255))
       return( 1);
 
    if( aex_gl_es2_GetError() != GL_ES2_NO_ERROR)

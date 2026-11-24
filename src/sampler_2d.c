@@ -84,6 +84,8 @@ void sampler_2d_init(struct sampler_2d *s2d) {
   s2d->mag_filter_ = s2d_linear;
   s2d->max_mipmap_level_ = 1000;
   s2d->num_maps_ = 0;
+  s2d->num_chain_maps_ = 0;
+  s2d->cube_map_faces_ = NULL;
   s2d->mipmaps_ = NULL;
   s2d->is_complete_ = 0;
   s2d->is_power_of_two_ = 0;
@@ -153,10 +155,55 @@ void sampler_2d_update_level_repetition_masks(struct sampler_2d *s2d) {
   }
 }
 
-void sampler_2d_update_completeness(struct sampler_2d *s2d) {
+/* True if both arrays were specified with the same format, internal format and
+ * type, which is what completeness asks for (ES 2.0 v2.0.25 3.7.10). The
+ * format and internal format are one and the same to glTexImage2D (it insists
+ * <format> equals <internalformat>). A 0 in either array means it was not
+ * specified through the GL layer -- glCopyTexImage2D takes its array from the
+ * framebuffer and has no <format> and <type> of its own -- and matches. */
+static int sampler_2d_specified_formats_match(const struct sampler_2d_map *a,
+                                              const struct sampler_2d_map *b) {
+  if (a->specified_internal_format_ && b->specified_internal_format_ &&
+      (a->specified_internal_format_ != b->specified_internal_format_)) return 0;
+  if (a->specified_type_ && b->specified_type_ &&
+      (a->specified_type_ != b->specified_type_)) return 0;
+  return 1;
+}
+
+/* ES 2.0 v2.0.25 3.7.10: a cube map is cube complete when the level zero arrays
+ * of all six of its faces have identical, positive, square dimensions and were
+ * specified with the same format, internal format and type. An incomplete cube
+ * map is not sampled at all, on any of its faces, so each face has to consult
+ * the other five before it can call itself complete. */
+static int sampler_2d_cube_map_is_cube_complete(struct sampler_2d *s2d) {
+  struct sampler_2d *faces = s2d->cube_map_faces_;
+  const struct sampler_2d_map *face_0_l0 = NULL;
+  int face;
+  for (face = 0; face < 6; ++face) {
+    struct sampler_2d *face_s2d = faces + face;
+    const struct sampler_2d_map *l0;
+    if (!face_s2d->num_maps_) return 0;
+    l0 = face_s2d->mipmaps_;
+    if ((l0->width_ <= 0) || (l0->width_ != l0->height_)) return 0;
+    if (!face) {
+      face_0_l0 = l0;
+    }
+    else if ((l0->width_ != face_0_l0->width_) ||
+             !sampler_2d_specified_formats_match(l0, face_0_l0)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* The number of mipmap levels this face may sample on its own account, or 0
+ * when the face by itself is not complete (ES 2.0 v2.0.25 3.7.10). A cube map
+ * face has to meet the cube map wide conditions on top of this, which is what
+ * sampler_2d_update_completeness() adds. This deliberately consults no cached
+ * completeness, so that it can be asked about another face of the cube map. */
+static int sampler_2d_face_completeness(struct sampler_2d *s2d) {
   if (s2d->num_maps_ == 0) {
-    s2d->is_complete_ = 0;
-    return;
+    return 0;
   }
   s2d->is_power_of_two_ = is_power_of_two((uint32_t)s2d->mipmaps_[0].width_) &&
                           is_power_of_two((uint32_t)s2d->mipmaps_[0].height_);
@@ -171,42 +218,36 @@ void sampler_2d_update_completeness(struct sampler_2d *s2d) {
         (s2d->wrap_t_ != s2d_clamp_to_edge) ||
         ((s2d->min_filter_ != s2d_nearest) &&
          (s2d->min_filter_ != s2d_linear))) {
-      s2d->is_complete_ = 0;
-      return;
+      return 0;
     }
   }
 
   if ((s2d->min_filter_ == s2d_nearest) ||
       (s2d->min_filter_ == s2d_linear)) {
     if ((s2d->mipmaps_[0].width_ > 0) &&
-        (s2d->mipmaps_[0].height_ > 0)) {
-      s2d->is_complete_ = 1;
-      return;
+        (s2d->mipmaps_[0].height_ > 0) &&
+        (s2d->mipmaps_[0].bitmap_ != NULL)) {
+      /* A filter without mipmapping only ever samples level zero. */
+      return 1;
     }
-    s2d->is_complete_ = 0;
-    return;
+    return 0;
   }
   else if ((s2d->min_filter_ == s2d_nearest_mipmap_nearest) ||
            (s2d->min_filter_ == s2d_nearest_mipmap_linear) ||
            (s2d->min_filter_ == s2d_linear_mipmap_nearest) ||
            (s2d->min_filter_ == s2d_linear_mipmap_linear)) {
     size_t n;
-    if (s2d->num_maps_ == 0) {
-      s2d->is_complete_ = 0;
-      return;
-    }
     int current_width, current_height;
     current_width = s2d->mipmaps_[0].width_;
     current_height = s2d->mipmaps_[0].height_;
-    if ((current_width <= 0) || (current_height <= 0)) {
-      s2d->is_complete_ = 0;
-      return;
+    if ((current_width <= 0) || (current_height <= 0) ||
+        (s2d->mipmaps_[0].bitmap_ == NULL)) {
+      return 0;
     }
     int maxwh = (current_width > current_height) ? current_width : current_height;
     float flg2_maxwh = floorf(log2f((float)maxwh));
     if (flg2_maxwh > (float)INT_MAX) {
-      s2d->is_complete_ = 0;
-      return;
+      return 0;
     }
     int lg2_maxwh = (int)flg2_maxwh;
     int num_mipmaps_needed = lg2_maxwh + 1;
@@ -216,8 +257,7 @@ void sampler_2d_update_completeness(struct sampler_2d *s2d) {
     }
 
     if (num_mipmaps_needed > s2d->num_maps_) {
-      s2d->is_complete_ = 0;
-      return;
+      return 0;
     }
 
     for (n = 1; n < num_mipmaps_needed; ++n) {
@@ -225,26 +265,126 @@ void sampler_2d_update_completeness(struct sampler_2d *s2d) {
       current_height = (1 > current_height / 2) ? 1 : (current_height / 2);
       if ((s2d->mipmaps_[n].width_ != current_width) ||
           (s2d->mipmaps_[n].height_ != current_height)) {
-        s2d->is_complete_ = 0;
-        return;
+        return 0;
       }
       if (s2d->mipmaps_[n].components_ != s2d->mipmaps_[0].components_) {
-        s2d->is_complete_ = 0;
-        return;
+        return 0;
+      }
+      if (!sampler_2d_specified_formats_match(s2d->mipmaps_ + n, s2d->mipmaps_)) {
+        return 0;
+      }
+      if (s2d->mipmaps_[n].bitmap_ == NULL) {
+        return 0;
       }
     }
 
-    s2d->is_complete_ = 1;
-    return;
+    /* The levels that were just checked form the base mipmap chain and are the
+     * only ones mipmap selection may sample. Levels at or above
+     * num_mipmaps_needed are extras the application may have supplied; between
+     * the chain and such an extra level there can be a level that was never
+     * specified at all (dEQP's texture.completeness.cube.extra_level). */
+    return num_mipmaps_needed;
   }
+
+  /* Not a filter that can be used to sample at all. */
+  return 0;
 }
 
+void sampler_2d_update_completeness(struct sampler_2d *s2d) {
+  int num_chain_maps = sampler_2d_face_completeness(s2d);
+  if (num_chain_maps && s2d->cube_map_faces_) {
+    /* ES 2.0 v2.0.25 3.7.10: the cube map is usable when it is cube complete
+     * and every one of its six faces is complete. An incomplete cube map is not
+     * sampled on any of its faces, so each face has to look at the other five
+     * to know whether it may be sampled. */
+    int face;
+    if (sampler_2d_cube_map_is_cube_complete(s2d)) {
+      for (face = 0; face < 6; ++face) {
+        if (!sampler_2d_face_completeness(s2d->cube_map_faces_ + face)) {
+          num_chain_maps = 0;
+          break;
+        }
+      }
+    }
+    else {
+      num_chain_maps = 0;
+    }
+  }
+  /* The levels of the base mipmap chain, see the field's comment in
+   * sampler_2d.h. */
+  s2d->num_chain_maps_ = num_chain_maps;
+  s2d->is_complete_ = (num_chain_maps != 0);
+}
+
+
+/* Texel-space sample position in 8.8 fixed point for a coordinate that has
+ * already been wrapped. A texel centre sits at u * size, so the half texel
+ * offset puts the first and last sample half a texel inside the image
+ * (ES 2.0 v2.0.25 3.7.7).
+ *
+ * A negative result is a position below the first texel centre. With wrap mode
+ * REPEAT the image is periodic, so that position belongs to the last texel of
+ * the row, one period further along in the image -- not to the first texel. The
+ * repeat mask cannot recover this, because it is applied to the texel index and
+ * not to the negative fixed point value, and converting the negative float to
+ * an unsigned integer is undefined behaviour. CLAMP_TO_EDGE and MIRRORED_REPEAT
+ * both clamp their coordinate inside the image, so the only negative that can
+ * still appear there is a rounding artefact, and saturating it to the first
+ * texel is what the clamp asks for. */
+static uint32_t sampler_2d_texel_position_fp8(enum s2d_wrap wrap, float c, int size) {
+  float fp8 = c * (float) size * 256.f - 128.f;
+
+  if (fp8 < 0.f) {
+    fp8 = (wrap == s2d_repeat) ? fp8 + (float) size * 256.f : 0.f;
+  }
+  return (uint32_t) fp8;
+}
+
+/* Mirrors a texture coordinate about the texel grid and clamps the result the
+ * way CLAMP_TO_EDGE does, which is what ES 2.0 v2.0.25 3.7.6 prescribes for
+ * wrap mode MIRRORED_REPEAT ("the mirrored coordinate is then clamped as
+ * described above for wrap mode CLAMP_TO_EDGE"). The clamp is not optional: a
+ * coordinate at or past the far edge of the texture mirrors onto exactly 1.0,
+ * from which the texel index floor(c * size) comes out as size -- one past the
+ * last texel of the row. The repeat mask cannot fold that back because it is
+ * only a Mersenne mask for wrap mode REPEAT. */
+static float sampler_2d_mirrored_coordinate(float c, int size) {
+  float floared = floorf(c);
+  float fract = c - floared;
+  float min = 1.f / (2.f * (float) size);
+  float max = 1.f - min;
+
+  c = (1 & (int64_t) floared) ? (1.f - fract) : fract;
+  return (c < min) ? min : ((c > max) ? max : c);
+}
+
+/* The highest mipmap level that may be sampled. Levels above the base mipmap
+ * chain are ignored by mipmap selection even when they hold an image, and
+ * num_maps_ - 1 can point at a level that was never specified at all when such
+ * an extra level exists (see num_chain_maps_ in sampler_2d.h). */
+static int sampler_2d_last_sampled_level(struct sampler_2d *s2d) {
+  return (s2d->num_chain_maps_ > 0) ? s2d->num_chain_maps_ - 1 : 0;
+}
 
 static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, float lg2) {
   if (!s2d->is_complete_ || !s2d->num_maps_) {
     prgba[0] = prgba[1] = prgba[2] = 0.f;
     prgba[3] = 1.f;
     return;
+  }
+  /* The level of detail is a per-quad derivative estimate, so it can come out
+   * infinite or NaN when the texture coordinates are not finite or when the
+   * neighbouring fragment data is unusable. The mipmap selection below turns it
+   * into an int, which is undefined for those values and can index a mipmap
+   * that does not exist, so pin it down to a finite level first. A detail of
+   * zero or less means magnification (level 0) and an absurdly large one means
+   * the coarsest level, which is what the two comparisons pick for the
+   * infinities anyway. */
+  if (!(lg2 > 0.f)) {
+    lg2 = 0.f;
+  }
+  else if (lg2 > (float)SAMPLER_2D_MAX_NUM_MIPMAPS) {
+    lg2 = (float)SAMPLER_2D_MAX_NUM_MIPMAPS;
   }
   /* c as meant in section 3.7.8 texture magnification (OpenGL ES 2.0 full spec v2.0.25 page 82) */
   float c;
@@ -281,15 +421,13 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
       num_levels = 1;
     }
     else if (filter == s2d_nearest_mipmap_nearest) {
-      int last_mipmap = s2d->num_maps_ - 1;
-      if (last_mipmap > s2d->max_mipmap_level_) last_mipmap = s2d->max_mipmap_level_;
+      int last_mipmap = sampler_2d_last_sampled_level(s2d);
       int nearest_mipmap = (lg2 <= 0.5f) ? 0 : (lg2 > (0.5f + (float)last_mipmap)) ? last_mipmap : ((int)(ceilf(lg2 + 0.5f)) - 1);
       s2dm_levels[0] = s2d->mipmaps_ + nearest_mipmap;
       num_levels = 1;
     }
     else if (filter == s2d_nearest_mipmap_linear) {
-      int last_mipmap = s2d->num_maps_ - 1;
-      if (last_mipmap > s2d->max_mipmap_level_) last_mipmap = s2d->max_mipmap_level_;
+      int last_mipmap = sampler_2d_last_sampled_level(s2d);
       float ffloor_lg2 = floorf(lg2);
       float ffract_lg2 = lg2 - ffloor_lg2;
       int floor_lg2 = (int)ffloor_lg2;
@@ -327,9 +465,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
           break;
         }
         case s2d_mirrored_repeat: {
-          float floared = floorf(sm);
-          float fract = sm - floared;
-          sm = (1 & (int64_t)floared) ? (1.f - fract) : fract;
+          sm = sampler_2d_mirrored_coordinate(sm, s2dm->width_);
           break;
         }
       }
@@ -347,9 +483,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
           break;
         }
         case s2d_mirrored_repeat: {
-          float floared = floorf(tm);
-          float fract = tm - floared;
-          tm = (1 & (int64_t)floared) ? (1.f - fract) : fract;
+          tm = sampler_2d_mirrored_coordinate(tm, s2dm->height_);
           break;
         }
       }
@@ -477,15 +611,13 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
       num_levels = 1;
     }
     if (filter == s2d_linear_mipmap_nearest) {
-      int last_mipmap = s2d->num_maps_ - 1;
-      if (last_mipmap > s2d->max_mipmap_level_) last_mipmap = s2d->max_mipmap_level_;
+      int last_mipmap = sampler_2d_last_sampled_level(s2d);
       int nearest_mipmap = (lg2 <= 0.5f) ? 0 : (lg2 > (0.5f + (float)last_mipmap)) ? last_mipmap : ((int)(ceilf(lg2 + 0.5f)) - 1);
       s2dm_levels[0] = s2d->mipmaps_ + nearest_mipmap;
       num_levels = 1;
     }
     else if (filter == s2d_linear_mipmap_linear) {
-      int last_mipmap = s2d->num_maps_ - 1;
-      if (last_mipmap > s2d->max_mipmap_level_) last_mipmap = s2d->max_mipmap_level_;
+      int last_mipmap = sampler_2d_last_sampled_level(s2d);
       float ffloor_lg2 = floorf(lg2);
       float ffract_lg2 = lg2 - ffloor_lg2;
       int floor_lg2 = (int)ffloor_lg2;
@@ -516,15 +648,13 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
         case s2d_repeat: {
           /* Wrap negative values into [0,1) before the fp8 conversion. The
            * repeat mask is applied afterwards and only folds non-negative
-           * indices; a negative s_fp8 would otherwise clamp to the first
-           * column. */
+           * indices, and converting a negative float to an unsigned integer is
+           * undefined behaviour. */
           sm = sm - floorf( sm);
           break;
         }
         case s2d_mirrored_repeat: {
-          float floared = floorf(sm);
-          float fract = sm - floared;
-          sm = (1 & (int64_t)floared) ? (1.f - fract) : fract;
+          sm = sampler_2d_mirrored_coordinate(sm, s2dm->width_);
           break;
         }
       }
@@ -532,10 +662,7 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
        * to offset it to (0,0) so we can range the linear interpolation from
        * 0 to 1 in terms of sub-texel coordinates; this is not the case for
        * the nearest filter, only linear. Same for t coordinate. */
-      /* Saturate: the clamp puts sm at the first texel centre at best, and float
-       * rounding lands a step under it, so the -128 would wrap to ~0. */
-      float s_fp8 = sm * (float)s2dm->width_ * 256.f - 128.f;
-      uint32_t tex_s_fp8 = (uint32_t)((s_fp8 < 0.f) ? 0.f : s_fp8);
+      uint32_t tex_s_fp8 = sampler_2d_texel_position_fp8(s2d->wrap_s_, sm, s2dm->width_);
       uint32_t tex_s0 = (tex_s_fp8 >> 8) & s2dm->repeat_mask_s_;
       uint32_t tex_s1 = (tex_s0 + 1) & s2dm->repeat_mask_s_;
       uint32_t tex_s1_fract = tex_s_fp8 & 255;
@@ -560,16 +687,13 @@ static void texture2D(float *prgba, struct sampler_2d *s2d, float s, float t, fl
           break;
         }
         case s2d_mirrored_repeat: {
-          float floared = floorf(tm);
-          float fract = tm - floared;
-          tm = (1 & (int64_t)floared) ? (1.f - fract) : fract;
+          tm = sampler_2d_mirrored_coordinate(tm, s2dm->height_);
           break;
         }
       }
 
       /* Flip Y axis as we do this */
-      float t_fp8 = (1.f - tm) * (float)s2dm->height_ * 256.f - 128.f;
-      uint32_t tex_t_fp8 = (uint32_t)((t_fp8 < 0.f) ? 0.f : t_fp8);
+      uint32_t tex_t_fp8 = sampler_2d_texel_position_fp8(s2d->wrap_t_, 1.f - tm, s2dm->height_);
       uint32_t tex_t0 = (tex_t_fp8 >> 8) & s2dm->repeat_mask_t_;
       uint32_t tex_t1 = (tex_t0 + 1) & s2dm->repeat_mask_t_;
       uint32_t tex_t1_fract = tex_t_fp8 & 255;
@@ -1143,10 +1267,15 @@ static void texture_2D_lookup_impl(struct sampler_2d *sampler_chain,
                  * "undefined" as to what happens here; just try and do something reasonable. */
                 const float *restrict r_s = coord_column_s + row;
                 const float *restrict r_t = coord_column_t + row;
-                float fdsdx = (r_s[row | 1] - r_s[row & ~1]) * l0_width;
-                float fdtdx = (r_t[row | 1] - r_t[row & ~1]) * l0_height;
-                float fdsdy = (r_s[row | 2] - r_s[row & ~2]) * l0_width;
-                float fdtdy = (r_t[row | 2] - r_t[row & ~2]) * l0_height;
+                /* r_s and r_t are already advanced to this row, so the
+                 * neighbouring fragments are at the relative offsets 1 (dx) and
+                 * 2 (dy). Indexing them with the absolute row again read far
+                 * past the column and turned the derivative estimate into an
+                 * infinity. */
+                float fdsdx = (r_s[1] - r_s[0]) * l0_width;
+                float fdtdx = (r_t[1] - r_t[0]) * l0_height;
+                float fdsdy = (r_s[2] - r_s[0]) * l0_width;
+                float fdtdy = (r_t[2] - r_t[0]) * l0_height;
                 float fdstdx_squared_len = fdsdx * fdsdx + fdtdx * fdtdx;
                 float fdstdy_squared_len = fdsdy * fdsdy + fdtdy * fdtdy;
                 float dmax_squared_len = (fdstdx_squared_len > fdstdy_squared_len) ? fdstdx_squared_len : fdstdy_squared_len;
@@ -1549,10 +1678,12 @@ static void texture_2D_bias_lookup_impl(struct sampler_2d *sampler_chain,
                 const float *restrict r_s = coord_column_s + row;
                 const float *restrict r_t = coord_column_t + row;
                 const float *restrict r_bias = bias_column + row;
-                float fdsdx = (r_s[row | 1] - r_s[row & ~1]) * l0_width;
-                float fdtdx = (r_t[row | 1] - r_t[row & ~1]) * l0_height;
-                float fdsdy = (r_s[row | 2] - r_s[row & ~2]) * l0_width;
-                float fdtdy = (r_t[row | 2] - r_t[row & ~2]) * l0_height;
+                /* As above: these pointers are relative to row, so the
+                 * neighbouring fragments are at the offsets 1 and 2. */
+                float fdsdx = (r_s[1] - r_s[0]) * l0_width;
+                float fdtdx = (r_t[1] - r_t[0]) * l0_height;
+                float fdsdy = (r_s[2] - r_s[0]) * l0_width;
+                float fdtdy = (r_t[2] - r_t[0]) * l0_height;
                 float fdstdx_squared_len = fdsdx * fdsdx + fdtdx * fdtdx;
                 float fdstdy_squared_len = fdsdy * fdsdy + fdtdy * fdtdy;
                 float dmax_squared_len = (fdstdx_squared_len > fdstdy_squared_len) ? fdstdx_squared_len : fdstdy_squared_len;
@@ -2458,6 +2589,8 @@ int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_compo
       s2dm[n].components_ = s2d_rgb;
       s2dm[n].num_bytes_per_bitmap_row_ = 0;
       s2dm[n].bitmap_ = NULL;
+      s2dm[n].specified_internal_format_ = 0;
+      s2dm[n].specified_type_ = 0;
     }
     s2d->mipmaps_ = s2dm;
     s2d->num_maps_ = level + 1;
@@ -2510,6 +2643,19 @@ int sampler_2d_set_storage(struct sampler_2d *s2d, int level, enum s2d_tex_compo
   sampler_2d_update_level_repetition_masks(s2d);
   sampler_2d_update_completeness(s2d);
 
+  return SL_ERR_OK;
+}
+
+/* Records the format, internal format and type an array was specified with.
+ * Completeness asks for the same three in every array of a texture, and the
+ * storage cannot tell an RGB array from an RGBA one, so the storage components
+ * are not enough to compare (ES 2.0 v2.0.25 3.7.10). <type> is 0 for an array
+ * that glCopyTexImage2D took from the framebuffer. */
+int sampler_2d_set_specified_format(struct sampler_2d *s2d, int level, uint32_t internal_format, uint32_t type) {
+  if ((level < 0) || ((size_t) level >= (size_t) s2d->num_maps_)) return SL_ERR_INVALID_ARG;
+  s2d->mipmaps_[level].specified_internal_format_ = internal_format;
+  s2d->mipmaps_[level].specified_type_ = type;
+  sampler_2d_update_completeness(s2d);
   return SL_ERR_OK;
 }
 
@@ -2584,6 +2730,12 @@ int sampler_2d_generate_mipmaps(struct sampler_2d *s2d) {
 
     r = sampler_2d_set_storage(s2d, level, s2d->mipmaps_[level-1].components_, lvl_width, lvl_height);
     if (r) return r;
+
+    /* The derived arrays have the same format, internal format and type as the
+     * level zero array (ES 2.0 v2.0.25 3.7.11), otherwise generating mipmaps
+     * for a texture would make it incomplete. */
+    sampler_2d_set_specified_format(s2d, level, s2d->mipmaps_[0].specified_internal_format_,
+                                    s2d->mipmaps_[0].specified_type_);
 
     size_t bytes_per_pixel = 0;
     switch (s2d->mipmaps_[level].components_) {

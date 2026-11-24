@@ -1966,6 +1966,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
     gl_es2_ctx_release(c);
     return;
   }
+  /* The array comes out of the framebuffer, so it has no <format> and <type> of
+   * its own; they are recorded as 0, which matches any type (3.7.10). */
+  sampler_2d_set_specified_format(s2d, level, (uint32_t) internalformat, 0);
+  gl_es2_texture_update_completeness(tex);
   void *src_ptr;
   size_t src_stride;
 
@@ -3374,6 +3378,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GenerateMipmap
         return;
     }
     s2d->content_revision_++;
+    /* Generating one face's mipmaps can make the cube map complete or reveal
+     * that it is not, and that is a verdict about all six faces. */
+    gl_es2_texture_update_completeness(tex);
   }
   gl_es2_ctx_release(c);
 }
@@ -6539,6 +6546,21 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     }
   }
 
+  /* The internalformat must be one a texture can actually store, which is the
+   * set in gl_es2_format.c -- the sized GL_RGB8 / GL_RGBA8 are renderbuffer
+   * formats and land here too. 3.7.1 makes an unaccepted internalformat
+   * GL_INVALID_VALUE, and it is checked before <format> is, because <format>
+   * then has to match it. */
+  const struct gl_es2_format_row *internal_format_row;
+  internal_format_row = gl_es2_format_for_internalformat(internalformat);
+  if (!internal_format_row) {
+    set_gl_err(GL_ES2_INVALID_VALUE);
+    gl_es2_ctx_release(c);
+    return;
+  }
+  enum s2d_tex_components internal_components = internal_format_row->components_;
+  enum blitter_format internal_blit_format = internal_format_row->blit_format_;
+
   gl_es2_enum transfer_err;
   transfer_err = gl_es2_format_transfer_error(format, type);
   if (transfer_err != GL_ES2_NO_ERROR) {
@@ -6548,15 +6570,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
   }
 
   if (internalformat != format) {
-    if (((format == GL_ES2_RGB) || (format == GL_ES2_RGB8) || (format == GL_ES2_RGBA) || (format == GL_ES2_RGBA8)) &&
-        ((internalformat == GL_ES2_RGB) || (internalformat == GL_ES2_RGB8) || (internalformat == GL_ES2_RGBA) || (internalformat == GL_ES2_RGBA8))) {
-      /* Passing through, these are ok */
-    }
-    else {
-      set_gl_err(GL_ES2_INVALID_OPERATION);
-      gl_es2_ctx_release(c);
-      return;
-    }
+    /* No conversion between formats, the base internal format has to match
+     * <format>: GL_RGB data into a GL_RGBA texture is an error too. */
+    set_gl_err(GL_ES2_INVALID_OPERATION);
+    gl_es2_ctx_release(c);
+    return;
   }
 
   if ((width < 0) || (height < 0)) {
@@ -6576,16 +6594,6 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     gl_es2_ctx_release(c);
     return;
   }
-
-  const struct gl_es2_format_row *internal_format_row;
-  internal_format_row = gl_es2_format_for_internalformat(internalformat);
-  if (!internal_format_row) {
-    set_gl_err(GL_ES2_INVALID_ENUM);
-    gl_es2_ctx_release(c);
-    return;
-  }
-  enum s2d_tex_components internal_components = internal_format_row->components_;
-  enum blitter_format internal_blit_format = internal_format_row->blit_format_;
 
   const struct gl_es2_transfer_row *transfer_row;
   transfer_row = gl_es2_format_for_transfer(format, type);
@@ -6615,6 +6623,11 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     gl_es2_ctx_release(c);
     return;
   }
+  /* Completeness wants the format, internal format and type of every array of
+   * a texture to be the same (3.7.10); store what the application asked for,
+   * because RGB and RGBA arrays are kept the same way internally. */
+  sampler_2d_set_specified_format(s2d, level, (uint32_t) internalformat, (uint32_t) type);
+  gl_es2_texture_update_completeness(tex);
 
   size_t src_stride = (src_bytes_per_pixel * width + c->unpack_alignment_ - 1) & ~(size_t)(c->unpack_alignment_ - 1);
   /* Invert the stride so it goes down the bitmap, and not up */

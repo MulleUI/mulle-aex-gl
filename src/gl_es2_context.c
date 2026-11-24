@@ -508,6 +508,22 @@ void gl_es2_texture_init(struct gl_es2_texture *tex) {
   size_t n;
   for (n = 0; n < 6; ++n) {
     sampler_2d_init(&tex->texture_cube_maps_[n]);
+    /* Every face needs to see the other five: whether a cube map may be sampled
+     * at all depends on all six faces together (see sampler_2d.h). The array
+     * lives in the texture object and does not move. */
+    tex->texture_cube_maps_[n].cube_map_faces_ = tex->texture_cube_maps_;
+  }
+}
+
+/* Recomputes completeness for the texture's 2D image and all six cube map
+ * faces. A face cannot be judged on its own, so specifying the image of one
+ * face can change the verdict for the other five, and the GL layer changes
+ * storage one face at a time. */
+void gl_es2_texture_update_completeness(struct gl_es2_texture *tex) {
+  size_t n;
+  sampler_2d_update_completeness(&tex->texture_2d_);
+  for (n = 0; n < 6; ++n) {
+    sampler_2d_update_completeness(&tex->texture_cube_maps_[n]);
   }
 }
 

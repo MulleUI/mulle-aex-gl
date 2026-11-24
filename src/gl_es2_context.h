@@ -698,6 +698,7 @@ void gl_es2_renderbuffer_delete_if_unreferenced(struct gl_es2_renderbuffer *rb);
 int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_renderbuffer_format format, uint32_t width, uint32_t height);
 
 void gl_es2_texture_init(struct gl_es2_texture *tex);
+void gl_es2_texture_update_completeness(struct gl_es2_texture *tex);
 void gl_es2_texture_cleanup(struct gl_es2_texture *tex);
 void gl_es2_texture_delete(struct gl_es2_texture *tex);
 void gl_es2_texture_delete_if_unreferenced(struct gl_es2_texture *tex);
