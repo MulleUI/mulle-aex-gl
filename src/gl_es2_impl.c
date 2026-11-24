@@ -2040,12 +2040,12 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexSubImag
     case GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_Z:
       tex = tu->texture_cube_map_;
       if (tex->kind_ != gl_es2_texture_cube_map) break;
-      if (width != height) {
-        /* target is one of the six cube map 2D image targets and the width and height parameters are not equal. */
-        set_gl_err(GL_ES2_INVALID_VALUE);
-        gl_es2_ctx_release(c);
-        return;
-      }
+      /* No width == height test here. Unlike CopyTexImage2D, whose width and
+       * height define a whole new cube face and must be equal (3.7.2),
+       * CopyTexSubImage2D only respecifies a subregion of an existing array:
+       * the sole constraints on its rectangle are x >= 0, y >= 0,
+       * x + width <= wt and y + height <= ht (3.7.5). The squareness of the
+       * face was enforced when it was created. */
       switch (target) {
         case GL_ES2_TEXTURE_CUBE_MAP_POSITIVE_X: s2d = &tex->texture_cube_maps_[gl_es2_texture_cube_map_positive_x]; break;
         case GL_ES2_TEXTURE_CUBE_MAP_NEGATIVE_X: s2d = &tex->texture_cube_maps_[gl_es2_texture_cube_map_negative_x]; break;
