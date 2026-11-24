@@ -5111,7 +5111,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f_indir_offset_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5126,7 +5126,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2i_indir_offset_to_indir(exec,
                                                       row,
-                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                       k,
                                                       from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                       from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5141,7 +5141,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2b_indir_offset_to_indir(exec,
                                                       row,
-                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                       k,
                                                       from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                       from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5156,7 +5156,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2f_indir_offset_to_indir(exec,
                                                       row,
-                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                       k,
                                                       from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                       from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5171,7 +5171,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i_indir_offset_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5186,7 +5186,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2b_indir_offset_to_indir(exec,
                                                       row,
-                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                       k,
                                                       from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                       from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5201,7 +5201,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2f_indir_offset_to_indir(exec,
                                                       row,
-                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                       k,
                                                       from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                       from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5216,7 +5216,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2i_indir_offset_to_indir(exec,
                                                       row,
-                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                      to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                       k,
                                                       from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                       from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5231,7 +5231,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b_indir_offset_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5251,7 +5251,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f_indir_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                              k);
@@ -5264,7 +5264,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2i_indir_to_indir(exec,
                                                row,
-                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                k,
                                                from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                k);
@@ -5277,7 +5277,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2b_indir_to_indir(exec,
                                                row,
-                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                k,
                                                from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                k);
@@ -5290,7 +5290,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2f_indir_to_indir(exec,
                                                row,
-                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                k,
                                                from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                k);
@@ -5303,7 +5303,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i_indir_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                              k);
@@ -5316,7 +5316,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2b_indir_to_indir(exec,
                                                row,
-                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                k,
                                                from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                k);
@@ -5329,7 +5329,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2f_indir_to_indir(exec,
                                                row,
-                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                k,
                                                from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                k);
@@ -5342,7 +5342,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2i_indir_to_indir(exec,
                                                row,
-                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                               to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                k,
                                                from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                                k);
@@ -5355,7 +5355,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b_indir_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] : from_ra->v_.regs_[n],
                                              k);
@@ -5671,7 +5671,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f_offset_reg_to_indir(exec,
                                                   row,
-                                                  to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                  to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                   k,
                                                   from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_float_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                   from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5686,7 +5686,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2i_offset_reg_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_float_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5701,7 +5701,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2b_offset_reg_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_float_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5716,7 +5716,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2f_offset_reg_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5731,7 +5731,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i_offset_reg_to_indir(exec,
                                                   row,
-                                                  to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                  to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                   k,
                                                   from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                   from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5746,7 +5746,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2b_offset_reg_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5761,7 +5761,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2f_offset_reg_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_bool_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5776,7 +5776,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2i_offset_reg_to_indir(exec,
                                                     row,
-                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                    to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                     k,
                                                     from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_bool_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                     from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5791,7 +5791,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b_offset_reg_to_indir(exec,
                                                   row,
-                                                  to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                                  to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                                   k,
                                                   from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_bool_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k,
                                                   from_ra_offset->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra_offset->v_.regs_[0] : from_ra_offset->v_.regs_[0],
@@ -5811,7 +5811,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f_reg_to_indir(exec,
                                            row,
-                                           to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                           to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                            k,
                                            from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_float_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5823,7 +5823,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2i_reg_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_float_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5835,7 +5835,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_f2b_reg_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_float_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5847,7 +5847,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2f_reg_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5859,7 +5859,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i_reg_to_indir(exec,
                                            row,
-                                           to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                           to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                            k,
                                            from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5871,7 +5871,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_i2b_reg_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_int_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5883,7 +5883,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2f_reg_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_bool_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5895,7 +5895,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b2i_reg_to_indir(exec,
                                              row,
-                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                             to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                              k,
                                              from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_bool_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
@@ -5907,7 +5907,7 @@ if (to_ra->is_indirect_) {
               for (n = 0; n < num_components; ++n) {
                 sl_reg_move_b_reg_to_indir(exec,
                                            row,
-                                           to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[0] : to_ra->v_.regs_[0],
+                                           to_ra->local_frame_ ? exec->execution_frames_[to_frame].local_int_offset_ + to_ra->v_.regs_[n] : to_ra->v_.regs_[n],
                                            k,
                                            from_ra->local_frame_ ? exec->execution_frames_[from_frame].local_bool_offset_ + from_ra->v_.regs_[n] + k : from_ra->v_.regs_[n] + k);
               } /* end for n components */
