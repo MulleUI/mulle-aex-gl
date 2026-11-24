@@ -278,6 +278,32 @@ int sl_function_post_process_parameters(struct sl_type_base *tb, struct sl_funct
   return 0;
 }
 
+/* Compare two types, ignoring type and parameter qualifiers (precision,
+ * in/out/inout, const, attribute/varying/uniform). None of these contribute to
+ * a function's signature in GLSL ES 1.00 (6.1), so "func(float)" and
+ * "func(in mediump float)" name the same function and declaring both is a
+ * redefinition. Qualifiers can sit on the outside (parameter qualifiers wrap
+ * the whole type) or inside an array type (a precision qualifier wraps the
+ * element type), hence the recursion. */
+static int sl_type_same_ignoring_qualifiers(struct sl_type *ta, struct sl_type *tb) {
+  while (ta && (ta->kind_ == sltk_qualifier)) ta = ta->derived_type_;
+  while (tb && (tb->kind_ == sltk_qualifier)) tb = tb->derived_type_;
+  if (ta == tb) {
+    return 1;
+  }
+  if (!ta || !tb) {
+    return 0;
+  }
+  if (ta->kind_ != tb->kind_) {
+    return 0;
+  }
+  if (ta->kind_ == sltk_array) {
+    return (ta->array_size_ == tb->array_size_) &&
+           sl_type_same_ignoring_qualifiers(ta->derived_type_, tb->derived_type_);
+  }
+  return 0;
+}
+
 int sl_function_match(struct sl_function *fa, struct sl_function *fb) {
   if (fa->num_parameters_ != fb->num_parameters_) {
     return 0;
@@ -286,7 +312,7 @@ int sl_function_match(struct sl_function *fa, struct sl_function *fb) {
   for (n = 0; n < fa->num_parameters_; ++n) {
     struct sl_parameter *pa = fa->parameters_ + n;
     struct sl_parameter *pb = fb->parameters_ + n;
-    if (pa->type_ != pb->type_) {
+    if (!sl_type_same_ignoring_qualifiers(pa->type_, pb->type_)) {
       return 0;
     }
   }
@@ -320,14 +346,23 @@ int sl_function_match_validation(struct diags *dx, struct sl_function *fnew, str
     return -1;
   }
 
-  /* Functions match, they should not have different parameter (in/out/inout) qualifiers */
+  /* Functions match, so their parameter qualifiers must be consistent. The
+   * in/out/inout direction is explicit and must agree ("in" is the default, so
+   * an omitted direction means "in"), and const must agree. Precision
+   * qualifiers are not part of the signature and may differ (OpenGL ES 2.0
+   * 6.1). */
   size_t n;
   for (n = 0; n < fnew->num_parameters_; ++n) {
     struct sl_parameter *pnew = fnew->parameters_ + n;
     struct sl_parameter *pexisting = fexisting->parameters_ + n;
     int qualifiers_new = sl_type_qualifiers(pnew->type_);
     int qualifiers_existing = sl_type_qualifiers(pexisting->type_);
-    if ((qualifiers_new ^ qualifiers_existing) & SL_PARAMETER_QUALIFIER_MASK) {
+    int direction_new = qualifiers_new & SL_PARAMETER_QUALIFIER_MASK;
+    int direction_existing = qualifiers_existing & SL_PARAMETER_QUALIFIER_MASK;
+    if (!direction_new) direction_new = SL_PARAMETER_QUALIFIER_IN;
+    if (!direction_existing) direction_existing = SL_PARAMETER_QUALIFIER_IN;
+    if ((direction_new != direction_existing) ||
+        ((qualifiers_new ^ qualifiers_existing) & SL_TYPE_QUALIFIER_CONST)) {
       dx_error_loc(dx, &pnew->location_, "parameter \"%s\" of function \"%s\" does not match previous declaration (see line %d)", pnew->name_, fnew->name_, aex_situs_line(&pexisting->location_));
       return -1;
     }
@@ -365,19 +400,35 @@ void sl_function_search(struct sym_table *current_scope, struct sl_function *f,
     if (s) {
       if (s->kind_ == SK_FUNCTION) {
         struct sl_function *cf = s->v_.function_;
+        struct sl_function *match = NULL;
         if (cf) {
           do {
             cf = cf->overload_chain_;
 
             if (sl_function_match(f, cf)) {
-              /* Found a match */
-              if (ppst_found_at) *ppst_found_at = st;
-              if (ppsym_found_at) *ppsym_found_at = s;
-              if (ppfunc_found) *ppfunc_found = cf;
-              return;
+              /* Prefer a matching definition over a prototype. When a
+               * function is being defined, an existing definition means a
+               * redefinition, but if the chain head happened to be the
+               * prototype we would return that instead and let a second
+               * definition slip through (deqp's
+               * functions.invalid.duplicate_function). Mirrors
+               * sl_function_call_search(). */
+              if (cf->body_) {
+                match = cf;
+                break;
+              }
+              if (!match)
+                match = cf;
             }
 
           } while (cf != s->v_.function_);
+        }
+        if (match) {
+          /* Found a match */
+          if (ppst_found_at) *ppst_found_at = st;
+          if (ppsym_found_at) *ppsym_found_at = s;
+          if (ppfunc_found) *ppfunc_found = match;
+          return;
         }
       }
       else {

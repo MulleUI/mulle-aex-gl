@@ -1097,6 +1097,12 @@ int glsl_es1_process_function_prototype(struct glsl_es1_compiler *cc, struct sl_
           free(previous_return_type);
           return -1;
         }
+        /* Arguments and return type match; make sure the parameter qualifiers
+         * are consistent too (in/out/inout direction and const must agree,
+         * precision is not part of the signature). */
+        if (sl_function_match_validation(cc->dx_, f, existing_fn)) {
+          return -1;
+        }
         /* Function already declared, now we start a definition for it */
         int r = glsl_es1_start_function_definition(cc, f);
         if (r) return r;
