@@ -210,7 +210,10 @@ static int   run_workload( struct aex_backend *backend, const char *label)
 
    fprintf( stderr, "%-10s %d draws in %.3f s  (%.1f draws/s)\n",
             label, DRAW_COUNT, t1 - t0, (double) DRAW_COUNT / (t1 - t0));
-   printf( "BENCH %s %.6f\n", label, t1 - t0);
+   /* Machine-readable line, on stderr: the timings are not reproducible, so
+    * stdout has to stay empty for mulle-test (a test without a .stdout golden
+    * must not write to stdout). */
+   fprintf( stderr, "BENCH %s %.6f\n", label, t1 - t0);
    return( 0);
 }
 
