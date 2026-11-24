@@ -1835,6 +1835,13 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CompressedTexS
   gl_es2_ctx_release(c);
 }
 
+/* A mipmap level's width or height is only usable for mipmap generation when
+ * it is a power of two; 0 means the level has no image at all. Also the
+ * power of two test of ES 2.0 v2.0.25 3.7.1 for image arrays above level zero. */
+static int is_power_of_two_dimension(int dimension) {
+  return (dimension > 0) && ((dimension & (dimension - 1)) == 0);
+}
+
 /* A GPU backend keeps a raw pointer to the framebuffer's colour bitmap and
  * copies its results back into that bitmap when it flushes. Re-specifying the
  * storage of a texture that is attached to a framebuffer frees that bitmap, so
@@ -1853,11 +1860,22 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
   gl_es2_log_CopyTexImage2D(c, target, level, internalformat, x, y, width, height, border);
   struct gl_es2_texture *tex = NULL;
   struct sampler_2d *s2d = NULL;;
-  if ((level < 0) || (level >= SAMPLER_2D_MAX_NUM_MIPMAPS)) {
-    /* level is not in range */
+  if ((level < 0) || (level > GL_ES2_IMPL_MAX_TEXTURE_LEVEL)) {
+    /* ES 2.0 v2.0.25 3.7.2: level is greater than log_2( maxtexturesize) */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;
+  }
+  if (level > 0) {
+    /* ES 2.0 v2.0.25 3.7.2: CopyTexImage2D defines a texture array in exactly
+     * the manner of TexImage2D, and the constraints on width and height are
+     * exactly those of the equivalent TexImage2D arguments, so the
+     * non-power-of-two mipmap level rule of 3.7.1 applies here too. */
+    if (!is_power_of_two_dimension(width) || !is_power_of_two_dimension(height)) {
+      set_gl_err(GL_ES2_INVALID_VALUE);
+      gl_es2_ctx_release(c);
+      return;
+    }
   }
   if (border) {
     /* border is not 0 */
@@ -1954,6 +1972,14 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexImage2D
     return;
   }
 
+  if ((width > GL_ES2_IMPL_MAX_TEXTURE_SIZE) || (height > GL_ES2_IMPL_MAX_TEXTURE_SIZE)) {
+    /* ES 2.0 v2.0.25 3.7.2: width or height is greater than maxtexturesize.
+     * This is checked before anything is allocated or respecified. */
+    set_gl_err(GL_ES2_INVALID_VALUE);
+    gl_es2_ctx_release(c);
+    return;
+  }
+
   gl_es2_flush_before_texture_respecify(c, tex);
   r = sampler_2d_set_storage(s2d, level, s2d_format, width, height);
   if (r == SL_ERR_NO_MEM) {
@@ -2024,8 +2050,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(CopyTexSubImag
   struct gl_es2_texture *tex = NULL;
   struct sampler_2d *s2d = NULL;;
   struct gl_es2_texture_unit *tu = &c->active_texture_units_[c->current_active_texture_unit_];
-  if ((level < 0) || (level >= SAMPLER_2D_MAX_NUM_MIPMAPS)) {
-    /* level is not in range */
+  if ((level < 0) || (level > GL_ES2_IMPL_MAX_TEXTURE_LEVEL)) {
+    /* ES 2.0 v2.0.25 3.7.5: level is greater than log_2( maxtexturesize) */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;
@@ -3351,6 +3377,54 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GenerateMipmap
   }
 
   size_t n;
+  /* 3.7.11 Mipmap Generation refuses a texture whose level 0 array is not a
+   * power of two, because building that mip chain needs GL_OES_texture_npot,
+   * which the fixed capability table does not advertise. A cube map texture
+   * must also be cube complete (3.7.10), i.e. have all six faces defined at
+   * level 0 with identical, positive and square dimensions. Every face is
+   * checked before the first one is generated, so a bad cube map does not end
+   * up with half of a new mip chain. */
+  int base_width = 0;
+  int base_height = 0;
+  for (n = 0; n < num_targets; ++n) {
+    struct gl_es2_texture *tex = NULL;
+    struct sampler_2d *s2d = NULL;
+    int width = 0;
+    int height = 0;
+
+    if (!get_active_tex_target(targets[n], &tex, &s2d)) {
+      gl_es2_ctx_release(c);
+      return;
+    }
+    if (s2d->num_maps_) {
+      width = s2d->mipmaps_[0].width_;
+      height = s2d->mipmaps_[0].height_;
+    }
+    if (!is_power_of_two_dimension(width) ||
+        !is_power_of_two_dimension(height)) {
+      /* no level 0 image, or a non-power-of-two one */
+      set_gl_err(GL_ES2_INVALID_OPERATION);
+      gl_es2_ctx_release(c);
+      return;
+    }
+    if ((target == GL_ES2_TEXTURE_CUBE_MAP) && (width != height)) {
+      /* a cube map face that is not square is not cube complete */
+      set_gl_err(GL_ES2_INVALID_OPERATION);
+      gl_es2_ctx_release(c);
+      return;
+    }
+    if (n == 0) {
+      base_width = width;
+      base_height = height;
+    }
+    else if ((width != base_width) || (height != base_height)) {
+      /* the six cube map faces are not all of one size */
+      set_gl_err(GL_ES2_INVALID_OPERATION);
+      gl_es2_ctx_release(c);
+      return;
+    }
+  }
+
   for (n = 0; n < num_targets; ++n) {
     struct gl_es2_texture *tex = NULL;
     struct sampler_2d *s2d = NULL;
@@ -6224,7 +6298,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(RenderbufferSt
     return;
   }
 
-  if ((width >= GL_ES2_IMPL_MAX_VIEWPORT_DIMS) || (height >= GL_ES2_IMPL_MAX_VIEWPORT_DIMS)) {
+  if ((width > GL_ES2_IMPL_MAX_RENDERBUFFER_SIZE) || (height > GL_ES2_IMPL_MAX_RENDERBUFFER_SIZE)) {
+    /* ES 2.0 v2.0.25 4.4.3: width or height is greater than the value of
+     * GL_MAX_RENDERBUFFER_SIZE. The bound is exclusive. */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;
@@ -6518,10 +6594,24 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(StencilOpSepar
 GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl_es2_enum target, gl_es2_int level, gl_es2_int internalformat, gl_es2_sizei width, gl_es2_sizei height, gl_es2_int border, gl_es2_enum format, gl_es2_enum type, const void *pixels) {
   struct gl_es2_context *c = gl_es2_ctx();
   gl_es2_log_TexImage2D(c, target, level, internalformat, width, height, border, format, type, pixels);
-  if (level < 0) {
+  if ((level < 0) || (level > GL_ES2_IMPL_MAX_TEXTURE_LEVEL)) {
+    /* ES 2.0 v2.0.25 3.7.1: level is greater than log_2( maxtexturesize) */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;
+  }
+  if (level > 0) {
+    /* ES 2.0 v2.0.25 3.7.1 page 69: "If level is greater than zero, and either
+     * width or height is not a power of two, the error INVALID_VALUE is
+     * generated." A texture with a non-power-of-two array cannot be mipmap
+     * complete without GL_OES_texture_npot, which the fixed capability table
+     * does not advertise, so such an array can never be used and is refused
+     * right away. The level zero array may be a non-power-of-two size. */
+    if (!is_power_of_two_dimension(width) || !is_power_of_two_dimension(height)) {
+      set_gl_err(GL_ES2_INVALID_VALUE);
+      gl_es2_ctx_release(c);
+      return;
+    }
   }
   int r;
   struct gl_es2_texture *tex = NULL;
@@ -6583,7 +6673,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexImage2D)(gl
     return;
   }
 
-  if ((width >= GL_ES2_IMPL_MAX_VIEWPORT_DIMS) || (height >= GL_ES2_IMPL_MAX_VIEWPORT_DIMS)) {
+  if ((width > GL_ES2_IMPL_MAX_TEXTURE_SIZE) || (height > GL_ES2_IMPL_MAX_TEXTURE_SIZE)) {
+    /* ES 2.0 v2.0.25 3.7.1: width or height is greater than maxtexturesize.
+     * The bound is exclusive, GL_MAX_TEXTURE_SIZE itself is a legal size, and
+     * a cube map face uses the same number. */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;
@@ -7202,8 +7295,8 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(TexSubImage2D)
     return;
   }
 
-  if ((level < 0) || (level >= SAMPLER_2D_MAX_NUM_MIPMAPS)) {
-    /* level is not in range */
+  if ((level < 0) || (level > GL_ES2_IMPL_MAX_TEXTURE_LEVEL)) {
+    /* ES 2.0 v2.0.25 3.7.4: level is greater than log_2( maxtexturesize) */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_ctx_release(c);
     return;

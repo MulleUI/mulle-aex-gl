@@ -112,6 +112,13 @@
 #define GL_ES2_IMPL_MAX_CUBE_MAP_TEXTURE_SIZE GL_ES2_IMPL_MAX_DIMENSION
 #define GL_ES2_IMPL_MAX_RENDERBUFFER_SIZE     GL_ES2_IMPL_MAX_DIMENSION
 
+/* The highest mipmap level a texture image can be specified for:
+ * floor(log2(GL_ES2_IMPL_MAX_DIMENSION)), which is 21. glTexImage2D() and the
+ * other image specification entry points generate GL_INVALID_VALUE for a level
+ * greater than log2(GL_MAX_TEXTURE_SIZE), and that is the same number for a
+ * cube map face, as both sizes are the one dimension above. */
+#define GL_ES2_IMPL_MAX_TEXTURE_LEVEL 21
+
 /* glGet(GL_ALIASED_LINE_WIDTH_RANGE); can pick any line width you want, as long as it is 1 */
 #define GL_ES2_IMPL_MIN_LINE_WIDTH 1
 #define GL_ES2_IMPL_MAX_LINE_WIDTH 1
