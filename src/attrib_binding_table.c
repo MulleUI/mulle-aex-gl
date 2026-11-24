@@ -510,6 +510,32 @@ struct attrib_binding *abt_find(struct attrib_binding_table *abt, const char *na
   return NULL; /* not found */
 }
 
+size_t abt_num_active(struct attrib_binding_table *abt) {
+  size_t num_active = 0;
+  struct attrib_binding *ab = abt->seq_;
+  if (ab) {
+    do {
+      if (ab->var_) num_active++;
+      ab = ab->next_;
+    } while (ab != abt->seq_);
+  }
+  return num_active;
+}
+
+struct attrib_binding *abt_active_at(struct attrib_binding_table *abt, size_t index) {
+  struct attrib_binding *ab = abt->seq_;
+  if (ab) {
+    do {
+      if (ab->var_) {
+        if (!index) return ab;
+        index--;
+      }
+      ab = ab->next_;
+    } while (ab != abt->seq_);
+  }
+  return NULL;
+}
+
 struct attrib_binding *abt_alloc_attrib_binding(struct attrib_binding_table *abt, const char *name, size_t name_len) {
   struct attrib_binding *ab = (struct attrib_binding *)malloc(sizeof(struct attrib_binding) + name_len + 1 /* null terminator */);
   if (!ab) return NULL;

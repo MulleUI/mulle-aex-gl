@@ -3583,22 +3583,17 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetActiveAttri
     gl_es2_ctx_release(c);
     return;
   }
-  if (((size_t)index) >= prog->program_.abt_.num_attrib_bindings_) {
+  struct attrib_binding *ab = abt_active_at(&prog->program_.abt_, (size_t)index);
+  if (!ab) {
+    /* An index past the last active attribute. Bound-but-absent names are not
+     * active attributes, so they do not count here. */
     set_gl_err(GL_ES2_INVALID_VALUE);
     gl_es2_log_GetActiveAttrib(c, program, index, bufsize, length, size, type, name);
     gl_es2_ctx_release(c);
     return;
   }
-  struct attrib_binding *ab = prog->program_.abt_.attrib_bindings_[index];
 
-  if (!ab->var_) {
-    /* Attribute binding with no variable.. we'll assume the link failed though 
-     * this could also be a glBindAttribLocation() that later did not link / was
-     * not found in the program. */
-    if (size) *size = 0;
-    if (type) *type = GL_ES2_FLOAT;
-  }
-  else {
+  {
     struct sl_type *t = sl_type_unqualified(ab->var_->type_);
     uint64_t num_elements_in_array = 1;
     if (t->kind_ == sltk_array) {
@@ -3829,8 +3824,9 @@ GL_ES2_DECL_SPEC gl_es2_int GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetAttri
 
   struct attrib_binding *ab = abt_find(&prog->program_.abt_, name, strlen(name));
 
-  if (!ab) {
-    /* Not a name we could find */
+  if (!ab || !ab->var_) {
+    /* Not a name we could find, or a name that was bound but does not name an
+     * active attribute of this program: both report -1 (OpenGL ES 2.0 2.10.4). */
     gl_es2_log_GetAttribLocation(c, program, name, -1);
     gl_es2_ctx_release(c);
     return -1;
@@ -4769,7 +4765,9 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetProgramiv)(
       break;
     }
     case GL_ES2_ACTIVE_ATTRIBUTES: {
-      *params = (gl_es2_int)prog->program_.abt_.num_attrib_bindings_;
+      /* Only attributes that survived linking are active; glBindAttribLocation()
+       * bindings for names the program does not use are not counted. */
+      *params = (gl_es2_int)abt_num_active(&prog->program_.abt_);
       break;
     }
     case GL_ES2_ACTIVE_ATTRIBUTE_MAX_LENGTH: {
@@ -4777,8 +4775,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetProgramiv)(
       size_t max_length = 1;
       if (ab) {
         do {
-          size_t len = ab->name_len_;
-          if ((len + 1) > max_length) max_length = len + 1;
+          if (ab->var_) {
+            size_t len = ab->name_len_;
+            if ((len + 1) > max_length) max_length = len + 1;
+          }
 
           ab = ab->next_;
         } while (ab != prog->program_.abt_.seq_);

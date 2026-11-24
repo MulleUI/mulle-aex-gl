@@ -273,11 +273,26 @@ int sl_program_link(struct sl_program *prog) {
   attrib_routing_cleanup(&prog->ar_);
   attrib_routing_init(&prog->ar_);
 
-  struct ref_range_allocator rra;
-  ref_range_allocator_init(&rra);
-
+  /* The binding table outlives the link, but the link-derived state in it does
+   * not: var_ points into the vertex shader's compilation unit (the shaders
+   * may since have been detached, and their names deleted), and active_index_
+   * is only correct for the program that was just linked. Clearing both makes
+   * "var_ != NULL" mean "active attribute of the current link", and keeps
+   * glGetAttribLocation() from reporting a stale location for an attribute that
+   * is no longer in the program. The application's bound_index_ is untouched. */
   struct sl_variable *v, *fv;
   struct attrib_binding *ab;
+  ab = prog->abt_.seq_;
+  if (ab) {
+    do {
+      ab->var_ = NULL;
+      ab->active_index_ = -1;
+      ab = ab->next_;
+    } while (ab != prog->abt_.seq_);
+  }
+
+  struct ref_range_allocator rra;
+  ref_range_allocator_init(&rra);
 
   /* First run through all manually bound attributes and lock their ranges */
   if (prog->vertex_shader_ && prog->fragment_shader_) {

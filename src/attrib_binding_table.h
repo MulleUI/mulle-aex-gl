@@ -71,4 +71,11 @@ struct attrib_binding *abt_find(struct attrib_binding_table *abt, const char *na
 attrib_binding_table_result_t abt_find_or_insert(struct attrib_binding_table *abt, const char *name, size_t name_len, struct attrib_binding **new_ab);
 void abt_remove(struct attrib_binding_table *abt, struct attrib_binding *ab);
 
+/* A binding is "active" when linking found a vertex attribute for it
+ * (attrib_binding::var_ is set). Bindings created by glBindAttribLocation() for
+ * names that never made it into the linked program stay in the table - the
+ * binding has to survive a relink - but they are not active attributes. */
+size_t abt_num_active(struct attrib_binding_table *abt);
+struct attrib_binding *abt_active_at(struct attrib_binding_table *abt, size_t index);
+
 #endif /* ATTRIB_BINDING_TABLE_H */
