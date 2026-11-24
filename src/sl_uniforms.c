@@ -112,7 +112,13 @@ static int sl_uniform_get_reg_alloc_num_indices(struct sl_reg_alloc *ra, size_t 
     num_counted = 0;
     for (n = 0; n < ra->v_.comp_.num_fields_; ++n) {
       size_t num_per_field;
-      r = sl_uniform_get_reg_alloc_num_indices(ra->v_.array_.head_, &num_per_field);
+      /* The field's own allocation, not v_.array_.head_. Both unions alias at
+       * this offset, so head_ reads the first field, and the loop then counted
+       * that first field once per field: a struct of k one-location fields came
+       * out right by accident, but a struct with a nested struct or an array
+       * member was short (uniform struct s { float a; T b; int c; } counted 3
+       * instead of 4), which shifted the location of every later uniform. */
+      r = sl_uniform_get_reg_alloc_num_indices(ra->v_.comp_.fields_ + n, &num_per_field);
       if (r) return r;
 
       num_counted += num_per_field;
@@ -612,6 +618,15 @@ static int sl_uniform_get_ra_named_location(struct sl_reg_alloc *ra, const char 
         if (r) return r;
         location_field_offset += num_locations_for_field;
         if (location_field_offset < num_locations_for_field) return SL_ERR_INVALID_ARG; /* overflow */
+
+        /* tf is walked one chain step per iteration and so lands on
+         * fields_[field_index] (see the identical walk in
+         * sl_uniform_get_ra_location_info); field_index has to follow it, or
+         * every field is matched and sized against fields_[0] and the second
+         * and later fields of a struct resolve wrongly -- a nested struct
+         * member (uniform S s { float a; T b; int c; }, "s.b.a") recursed into
+         * the wrong field and returned no location at all. */
+        ++field_index;
 
       } while (tf != ra->v_.comp_.struct_type_->fields_);
     }
