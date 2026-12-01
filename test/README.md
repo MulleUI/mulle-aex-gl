@@ -66,6 +66,27 @@ is a cache — so delete `libEGL.so*` from `dependency/<config>/lib` if you need
 the default state to be clean. See `ANALYSIS-EGL-SHIM.md` for what the shim does
 and does not implement.
 
+### Proc-table coverage
+
+`113-egl-proc-table/egl-proc-table.c` guards the shim against drift. `100-egl`
+resolves a hand-copied list of the 142 `gl*` names in `src/GLES2/gl2.h`, so an
+entry point added to the header and to the library but not to the shim's
+`aex_egl_procs_` table would leave that copy green. This test instead reads
+`#define gl<Name> aex_gl_es2_<Name>` straight out of `src/GLES2/gl2.h` at run
+time and demands that `eglGetProcAddress` resolve every one, so the header is
+the source of truth and the list cannot go stale.
+
+Like `100-egl` it skips cleanly when the shim is compiled out, and it is skipped
+on Windows (`egl-proc-table.skip.windows`). The path to `gl2.h` is found
+relative to the test's working directory; set the `AEX_GL2_H` environment
+variable to override it for an unusual layout.
+
+``` sh
+cd test
+mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
+mulle-sde test run 113-egl-proc-table/egl-proc-table.c
+```
+
 ## Running dEQP-GLES2 against the shim
 
 `test/deqp/` builds Khronos's `deqp-gles2` from VK-GL-CTS and runs it against
