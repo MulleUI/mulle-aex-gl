@@ -17,6 +17,7 @@ src
 ../src/reflect
 ../src/GLES2
 ../src/backend
+../src/backend/metal
 ../src/compiler
 ../src/compiler/pp
 ../src/egl
@@ -77,12 +78,15 @@ set( PUBLIC_HEADERS
 ../src/backend/aex_d3d11_backend.h
 ../src/backend/aex_draw_params.h
 ../src/backend/aex_hlsl_emitter.h
+../src/backend/aex_metal_backend.h
+../src/backend/aex_msl_emitter.h
 ../src/backend/aex_simd_alpha.h
 ../src/backend/aex_simd_math.h
 ../src/backend/aex_simd_sample.h
 ../src/backend/aex_spirv_emitter.h
 ../src/backend/aex_uniform_pack.h
 ../src/backend/aex_vulkan_backend.h
+../src/backend/metal/aex_metal_adapter.h
 ../src/compiler/glsl_es1_assist.h
 ../src/compiler/glsl_es1_compiler.h
 ../src/compiler/glsl_es_1.h

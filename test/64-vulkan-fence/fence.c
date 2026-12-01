@@ -90,13 +90,17 @@ static int   counting_sync( struct aex_backend *b)
 
 
 static void   counting_discard( struct aex_backend *b, void *rgba, size_t stride,
-                                unsigned int width, unsigned int height)
+                                unsigned int width, unsigned int height,
+                                unsigned int mask, float clear_depth,
+                                unsigned int clear_stencil,
+                                unsigned long generation)
 {
    struct counting_backend   *cb = (struct counting_backend *) b->data_;
 
    cb->discard_calls++;
    if( cb->real->discard_)
-      cb->real->discard_( cb->real, rgba, stride, width, height);
+      cb->real->discard_( cb->real, rgba, stride, width, height,
+                          mask, clear_depth, clear_stencil, generation);
 }
 
 

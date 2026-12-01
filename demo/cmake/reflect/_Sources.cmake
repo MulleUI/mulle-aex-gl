@@ -15,6 +15,8 @@ set( SOURCES
 ../src/backend/aex_d3d11_backend.c
 ../src/backend/aex_draw_params.c
 ../src/backend/aex_hlsl_emitter.c
+../src/backend/aex_metal_backend.c
+../src/backend/aex_msl_emitter.c
 ../src/backend/aex_spirv_emitter.c
 ../src/backend/aex_uniform_pack.c
 ../src/backend/aex_vulkan_backend.c
@@ -57,6 +59,7 @@ src/main-coverage.c
 src/main-lines.c
 src/main-mipmap.c
 src/main-nanovg.c
+src/main-nanovg-window.c
 src/main-pixi-filters.c
 src/main-regressions.c
 src/main-sdl3-triangle.c

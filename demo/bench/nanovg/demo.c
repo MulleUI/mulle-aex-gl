@@ -938,7 +938,6 @@ void drawParagraph(NVGcontext* vg, float x, float y, float width, float height, 
 	const char* hoverText = "Hover your mouse over the text to see calculated caret position.";
 	float gx,gy;
 	int gutter = 0;
-	const char* boxText = "Testing\nsome multiline\ntext.";
 	NVG_NOTUSED(height);
 
 	nvgSave(vg);
@@ -1192,6 +1191,8 @@ void renderDemo(NVGcontext* vg, float mx, float my, float width, float height,
 	nvgRestore(vg);
 }
 
+/* Screenshot helpers; only used by the disabled saveScreenShot() below. */
+#if 0
 static int mini(int a, int b) { return a < b ? a : b; }
 
 static void unpremultiplyAlpha(unsigned char* image, int w, int h, int stride)
@@ -1279,7 +1280,6 @@ static void flipHorizontal(unsigned char* image, int w, int h, int stride)
 	}
 }
 
-#if 0
 void saveScreenShot(int w, int h, int premult, const char* name)
 {
 	unsigned char* image = (unsigned char*)malloc(w*h*4);

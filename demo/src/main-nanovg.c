@@ -9,6 +9,7 @@
 #include "aex_backend.h"
 #include "aex_vulkan_backend.h"
 #include "aex_d3d11_backend.h"
+#include "aex_metal_backend.h"
 #undef MULLE__AEX__GL_BUILD
 
 /* We compile the nanovg implementation into this executable, so its API is a
@@ -61,8 +62,8 @@ static void   usage( const char *name)
 {
    fprintf( stderr,
             "usage: %s [--frames N] [--warmup N] [--width N] [--height N] "
-            "[--backend software|vulkan|d3d11] [--tiles COLS ROWS] "
-            "[--target-ms MS] [--dump FILE.ppm]\n",
+            "[--backend software|vulkan|d3d11|metal] [--tiles COLS ROWS] "
+            "[--dump FILE.ppm]\n",
             name);
 }
 
@@ -87,8 +88,6 @@ int   main( int argc, char *argv[])
    const char   *dump_path;
    const char   *backend_name;
    struct aex_backend *backend;
-   double       target_ms;
-   double       last_ms;
    int          show_fps;
    int          tiles_cols;
    int          tiles_rows;
@@ -106,8 +105,6 @@ int   main( int argc, char *argv[])
    dump_path = NULL;
    backend_name = "software";
    backend = NULL;
-   target_ms = 0.0;
-   last_ms = 0.0;
    show_fps = 1;
    tiles_cols = 1;
    tiles_rows = 1;
@@ -133,8 +130,6 @@ int   main( int argc, char *argv[])
          tiles_cols = atoi( argv[ ++i]);
          tiles_rows = atoi( argv[ ++i]);
       }
-      else if( ! strcmp( argv[ i], "--target-ms") && i + 1 < argc)
-         target_ms = atof( argv[ ++i]);
       else if( ! strcmp( argv[ i], "--no-fps"))
          show_fps = 0;
       else if( ! strcmp( argv[ i], "--help") || ! strcmp( argv[ i], "-h"))
@@ -177,6 +172,15 @@ int   main( int argc, char *argv[])
       if( ! backend)
       {
          fprintf( stderr, "d3d11 backend unavailable\n");
+         return( 1);
+      }
+   }
+   else if( ! strcmp( backend_name, "metal"))
+   {
+      backend = aex_metal_backend_create();
+      if( ! backend)
+      {
+         fprintf( stderr, "metal backend unavailable\n");
          return( 1);
       }
    }
@@ -267,7 +271,6 @@ int   main( int argc, char *argv[])
       aex_gl_es2_Finish();
 
       stop = now_seconds();
-      last_ms = ( stop - start) * 1000.0;
       updateGraph( &fps, (float) ( stop - start));
 
       if( frame >= warmup)

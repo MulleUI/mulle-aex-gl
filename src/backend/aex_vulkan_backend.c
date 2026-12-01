@@ -75,7 +75,6 @@ struct vk_uniform_plan_entry {
 
 struct vk_sampler_plan_entry {
   const uint32_t *unit_;
-  size_t location_;
 };
 
 struct vk_uniform_plan {
@@ -122,6 +121,7 @@ struct aex_vulkan_backend {
   int device_type_;
   uint32_t api_version_;
   char device_name_[256];
+  VkFormat ds_format_;             /* device-supported depth-stencil format */
 
   /* Draw path */
   struct aex_vulkan_pipeline *pipelines_;
@@ -386,9 +386,10 @@ static int vk_create_image(struct aex_vulkan_backend *b, unsigned int w, unsigne
   vci.format = fmt;
   vci.subresourceRange.aspectMask = (fmt == VK_FORMAT_D32_SFLOAT)
                                       ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                      : (fmt == VK_FORMAT_D24_UNORM_S8_UINT)
-                                        ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
-                                        : VK_IMAGE_ASPECT_COLOR_BIT;
+                                      : ((fmt == VK_FORMAT_D24_UNORM_S8_UINT ||
+                                          fmt == VK_FORMAT_D32_SFLOAT_S8_UINT)
+                                         ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                                         : VK_IMAGE_ASPECT_COLOR_BIT);
   vci.subresourceRange.levelCount = mip_levels ? mip_levels : 1;
   vci.subresourceRange.layerCount = 1;
   if (vkCreateImageView(b->device_, &vci, NULL, pview) != VK_SUCCESS) return -1;
@@ -431,7 +432,7 @@ static int vk_create_render_pass(struct aex_vulkan_backend *b, int has_depth, Vk
   color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
   natt++;
   if (has_depth) {
-    att[natt].format = VK_FORMAT_D24_UNORM_S8_UINT;
+    att[natt].format = b->ds_format_;
     att[natt].samples = VK_SAMPLE_COUNT_1_BIT;
     att[natt].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     att[natt].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -489,7 +490,7 @@ static int vk_ensure_target(struct aex_vulkan_backend *b, unsigned int width, un
                       VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                       &t->color_, &t->color_mem_, &t->color_view_)) return -1;
   if (want_depth) {
-    if (vk_create_image(b, width, height, 1, VK_FORMAT_D24_UNORM_S8_UINT,
+    if (vk_create_image(b, width, height, 1, b->ds_format_,
                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                         &t->depth_, &t->depth_mem_, &t->depth_view_)) return -1;
@@ -719,7 +720,6 @@ static int vk_build_uniform_plan(struct sl_uniform_table *ut, struct vk_uniform_
     if (!strncmp(name_buf, "gl_", 3)) continue;
     if (kind == slrak_sampler2D) {
       plan->samplers_[plan->num_samplers_].unit_ = (const uint32_t *) slab;
-      plan->samplers_[plan->num_samplers_].location_ = loc;
       plan->num_samplers_++;
       continue;
     }
@@ -810,6 +810,24 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
   if (aex_spirv_emit_shader(vs_sh, aex_spirv_stage_vertex, params->uniforms_, &vs_words, &vs_n)) goto done;
   if (aex_spirv_emit_shader(fs_sh, aex_spirv_stage_fragment, params->uniforms_, &fs_words, &fs_n)) goto done;
 
+  /* AEX_VK_DUMP=DIR writes each emitted module pair for offline inspection
+   * (spirv-val / spirv-dis / spirv-cross), indexed in emission order. */
+  {
+    const char *dump = getenv("AEX_VK_DUMP");
+    if (dump) {
+      static int dump_index;
+      char path[1024];
+      FILE *f;
+      snprintf(path, sizeof(path), "%s/aex-%03d-vs.spv", dump, dump_index);
+      f = fopen(path, "wb");
+      if (f) { fwrite(vs_words, 4, (size_t) vs_n, f); fclose(f); }
+      snprintf(path, sizeof(path), "%s/aex-%03d-fs.spv", dump, dump_index);
+      f = fopen(path, "wb");
+      if (f) { fwrite(fs_words, 4, (size_t) fs_n, f); fclose(f); }
+      dump_index++;
+    }
+  }
+
   p = (struct aex_vulkan_pipeline *) calloc(1, sizeof(*p));
   if (!p) goto done;
   p->vs_sh_ = vs_sh;
@@ -821,10 +839,10 @@ static struct aex_vulkan_pipeline *vk_get_pipeline(struct aex_vulkan_backend *b,
 
   /* Descriptor set layout: binding 0 = uniform block, bindings 1..16 = combined
    * image samplers. The binding model is fixed (set 0, binding 0 = uniform
-   * block, binding 1 + location = sampler), so the layout is built once on the
-   * backend. All 16 sampler bindings are declared even when the first program
-   * uses fewer: a program compiled later may use a sampler at a location the
-   * first program did not, and a descriptor set written against a layout
+   * block, binding 1 + sampler index = sampler), so the layout is built once on
+   * the backend. All 16 sampler bindings are declared even when the first
+   * program uses fewer: a program compiled later may use a sampler at an index
+   * the first program did not, and a descriptor set written against a layout
    * without that binding would leave the sampler unbound. */
   if (!b->dsl_) {
     uint32_t nb = 0;
@@ -1813,7 +1831,7 @@ static int vk_draw(struct aex_backend *backend, struct aex_draw_params *params) 
                                           ? b->sampler_linear_ : b->sampler_nearest_;
       writes[num_writes].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       writes[num_writes].dstSet = dset;
-      writes[num_writes].dstBinding = 1 + (uint32_t) se->location_;
+      writes[num_writes].dstBinding = 1 + (uint32_t) si;
       writes[num_writes].descriptorCount = 1;
       writes[num_writes].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
       writes[num_writes].pImageInfo = &img_infos[num_samplers];
@@ -1894,11 +1912,16 @@ static int vk_sync(struct aex_backend *backend) {
 /* Drop deferred GPU output because the CPU-side framebuffer is about to be
  * overwritten by a full-screen clear. This avoids both submitting stale draws
  * and reading the old target back only to discard it. If the clear is for a
- * different target than the resident one, preserve the resident target first. */
+ * different target than the resident one, preserve the resident target first.
+ * Depth/stencil always start each Vulkan batch with a GPU clear (see
+ * vk_frame_begin), so the depth/stencil clear bits need no special handling. */
 static void vk_discard(struct aex_backend *backend, void *rgba, size_t stride,
-                       unsigned int width, unsigned int height) {
+                       unsigned int width, unsigned int height,
+                       unsigned int mask, float clear_depth,
+                       unsigned int clear_stencil, unsigned long generation) {
   struct aex_vulkan_backend *b = vk_data(backend);
   if (!b) return;
+  (void) mask; (void) clear_depth; (void) clear_stencil; (void) generation;
   if (b->rb_rgba_ != rgba || b->rb_rgba_stride_ != stride ||
       b->rb_width_ != width || b->rb_height_ != height) {
     vk_flush(backend);
@@ -2024,6 +2047,7 @@ struct aex_backend *aex_vulkan_backend_create(void) {
   VkQueue queue = VK_NULL_HANDLE;
   struct aex_vulkan_backend *b;
   struct aex_backend *backend;
+  const char *inst_exts[1];
 
   memset(&app, 0, sizeof(app));
   app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -2037,6 +2061,39 @@ struct aex_backend *aex_vulkan_backend_create(void) {
   memset(&ici, 0, sizeof(ici));
   ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
   ici.pApplicationInfo = &app;
+  /* A portability driver (MoltenVK) only exposes its devices when the instance
+   * requests VK_KHR_portability_enumeration and sets the enumerate-portability
+   * flag. Add both only when the loader advertises the extension, so a normal
+   * Linux driver is unaffected. */
+  {
+    uint32_t ext_count = 0;
+    int have_portability = 0;
+    if (vkEnumerateInstanceExtensionProperties(NULL, &ext_count, NULL) == VK_SUCCESS && ext_count) {
+      VkExtensionProperties *props = (VkExtensionProperties *) malloc(ext_count * sizeof(*props));
+      if (props) {
+        uint32_t i;
+        if (vkEnumerateInstanceExtensionProperties(NULL, &ext_count, props) == VK_SUCCESS) {
+          for (i = 0; i < ext_count; i++) {
+            if (!strcmp(props[i].extensionName, "VK_KHR_portability_enumeration")) {
+              have_portability = 1;
+              break;
+            }
+          }
+        }
+        free(props);
+      }
+    }
+    if (have_portability) {
+      inst_exts[0] = "VK_KHR_portability_enumeration";
+      ici.enabledExtensionCount = 1;
+      ici.ppEnabledExtensionNames = inst_exts;
+#ifdef VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
+      ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+#else
+      ici.flags |= 0x00000001u;
+#endif
+    }
+  }
   if (vkCreateInstance(&ici, NULL, &inst) != VK_SUCCESS) return NULL;
 
   if (vk_pick_physical(inst, &phys, &family)) {
@@ -2081,6 +2138,18 @@ struct aex_backend *aex_vulkan_backend_create(void) {
     b->device_type_ = (int) props.deviceType;
     b->api_version_ = props.apiVersion;
     snprintf(b->device_name_, sizeof(b->device_name_), "%s", props.deviceName);
+  }
+  /* Pick a depth-stencil format the device really supports. Prefer the
+   * combined D32_SFLOAT_S8_UINT (what MoltenVK maps to); fall back to
+   * D24_UNORM_S8_UINT. Asking for an unsupported one makes a portability driver
+   * substitute it and log the substitution as an error on every frame. */
+  {
+    VkFormatProperties fp;
+    vkGetPhysicalDeviceFormatProperties(phys, VK_FORMAT_D32_SFLOAT_S8_UINT, &fp);
+    if (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
+      b->ds_format_ = VK_FORMAT_D32_SFLOAT_S8_UINT;
+    else
+      b->ds_format_ = VK_FORMAT_D24_UNORM_S8_UINT;
   }
 
   backend = (struct aex_backend *) calloc(1, sizeof(*backend));

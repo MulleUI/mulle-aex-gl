@@ -1634,15 +1634,40 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
       !(mask & GL_ES2_STENCIL_BUFFER_BIT)) {
     clear_covers_all = 0;
   }
+
+  /* A plain GPU clear ignores the write masks, so the depth/stencil attachments
+   * can only be cleared that way when their masks are full. Otherwise the
+   * software clear (which honours them) is needed. Colour is re-seeded from the
+   * CPU buffer either way, so its masks do not matter here. The depth-stencil
+   * texture is stencil8, so a full stencil mask is 0xFF. */
+  int clear_gpu_safe = 1;
+  if ((mask & GL_ES2_DEPTH_BUFFER_BIT) && !c->depth_mask_) {
+    clear_gpu_safe = 0;
+  }
+  if ((mask & GL_ES2_STENCIL_BUFFER_BIT) &&
+      ((uint8_t) c->stencil_writemask_) != 0xFF) {
+    clear_gpu_safe = 0;
+  }
+
+  /* Bump the generation before the backend runs, so a backend that defers a
+   * clear can tag it with the generation the next draw will carry. */
+  c->framebuffer_->content_generation_++;
   if (c->backend_) {
-    if (clear_covers_all && c->backend_->discard_) {
+    if (clear_covers_all && clear_gpu_safe && c->backend_->discard_) {
+      unsigned int clear_mask = aex_clear_color; /* clear_covers_all implies colour */
+      if (mask & GL_ES2_DEPTH_BUFFER_BIT)
+        clear_mask |= aex_clear_depth;
+      if (mask & GL_ES2_STENCIL_BUFFER_BIT)
+        clear_mask |= aex_clear_stencil;
       c->backend_->discard_(c->backend_, clear_color_ptr, clear_color_stride,
-                            (unsigned int) fb_width, (unsigned int) fb_height);
+                            (unsigned int) fb_width, (unsigned int) fb_height,
+                            clear_mask, c->clear_depth_,
+                            (unsigned int) c->clear_stencil_,
+                            c->framebuffer_->content_generation_);
     } else if (c->backend_->flush_) {
       c->backend_->flush_(c->backend_);
     }
   }
-  c->framebuffer_->content_generation_++;
 
   if (mask & GL_ES2_COLOR_BUFFER_BIT) {
     void *bitmap;
@@ -1665,6 +1690,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
                                        clear_rect_left, clear_rect_top, 
                                        clear_rect_width, clear_rect_height);
             break;
+          default: break;
         }
       }
       else if (c->framebuffer_->color_attachment0_.kind_ == gl_es2_faot_texture) {
@@ -1700,6 +1726,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
                                        clear_rect_left, clear_rect_top, 
                                        clear_rect_width, clear_rect_height);
             break;
+          default: break;
         }
       }
       else {
@@ -1747,6 +1774,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
                                       clear_rect_width, clear_rect_height);
             break;
           }
+          default: break;
         }
       }
       else if (c->framebuffer_->depth_attachment_.kind_ == gl_es2_faot_texture) {
@@ -1793,6 +1821,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(Clear)(gl_es2_
 
             break;
           }
+          default: break;
         }
       }
 #if defined( AEX_SHOW_ORIGINAL_BUG)
@@ -2849,6 +2878,13 @@ static void perform_draw(primitive_assembly_mode_t mode,
     return;
   }
 
+  /* A zero-element draw rasterizes nothing. Skipping it here stops a backend
+   * from being asked to handle it (and declining), which would otherwise force
+   * a full framebuffer flush and re-seed for no output. */
+  if (num_elements == 0) {
+    return;
+  }
+
   int width, height;
   gl_es2_framebuffer_get_dims(c->framebuffer_, &width, &height);
 
@@ -2889,6 +2925,7 @@ static void perform_draw(primitive_assembly_mode_t mode,
           max_z = 0xFFFFFFFF;
           zbuf_step = 4;
           break;
+        default: break;
       }
     }
   }
@@ -2909,6 +2946,7 @@ static void perform_draw(primitive_assembly_mode_t mode,
         case gl_es2_renderbuffer_format_stencil16:
           stencil_step = 2;
           break;
+        default: break;
       }
     }
   }
@@ -5494,6 +5532,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetUniformfv)(
       *params = (gl_es2_float)*(int32_t *)mem;
       break;
     }
+    default: break;
   }
   gl_es2_log_GetUniformfv(c, program, location, params);
   gl_es2_ctx_release(c);
@@ -5633,6 +5672,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(GetUniformiv)(
       *params = (gl_es2_int)*(int32_t *)mem;
       break;
     }
+    default: break;
   }
   gl_es2_log_GetUniformiv(c, program, location, params);
   gl_es2_ctx_release(c);
@@ -6203,6 +6243,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
           case gl_es2_renderbuffer_format_depth32:
             num_src_bytes = 4;
             break;
+          default: break;
         }
         break;
       case gl_es2_faot_texture: {
@@ -6214,6 +6255,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
           case gl_es2_texture_cube_map:
             s2d = c->framebuffer_->depth_attachment_.v_.tex_->texture_cube_maps_ + c->framebuffer_->depth_attachment_.cube_map_face_;
             break;
+          default: break;
         }
         if (!s2d || (c->framebuffer_->depth_attachment_.level_ >= s2d->num_maps_)) {
           set_gl_err(GL_ES2_INVALID_OPERATION);
@@ -6228,6 +6270,7 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
         num_src_bytes = (int) gl_es2_format_bytes_for_components(s2d->mipmaps_[c->framebuffer_->depth_attachment_.level_].components_);
         break;
       }
+      default: break;
     }
     switch (type) {
       case GL_ES2_UNSIGNED_BYTE:

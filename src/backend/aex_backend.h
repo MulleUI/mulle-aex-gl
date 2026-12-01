@@ -28,6 +28,14 @@ extern "C" {
 
 #include "aex_draw_params.h"
 
+/* Attachment bits for aex_backend::discard_. A value of 0 means no attachment
+ * was cleared (the caller never does that; colour is always among them). */
+enum {
+  aex_clear_color   = 1u,
+  aex_clear_depth   = 2u,
+  aex_clear_stencil = 4u
+};
+
 /* The seam between GL state and a rasterizer.
  *
  * gl_es2_context holds one of these (backend_). When it is NULL the context uses
@@ -71,10 +79,20 @@ struct aex_backend {
   /* Discard any deferred GPU output that the CPU-side framebuffer is about to
    * overwrite wholesale (a full-screen clear). The next draw must treat its
    * resident target as stale. `rgba`/`stride`/dimensions identify the target
-   * being cleared; a backend must preserve output for any other target. May be
-   * NULL; callers then use flush_. */
+   * being cleared; a backend must preserve output for any other target.
+   *
+   * `mask` names the attachments the clear actually covers (aex_clear_* bits);
+   * attachments not in it must keep their contents. For the depth/stencil bits
+   * the backend may satisfy the clear on the GPU with `clear_depth`/
+   * `clear_stencil` instead of re-uploading the CPU buffers. `generation` is the
+   * framebuffer generation the next draw will carry, so a backend that defers
+   * such a clear can tell whether the CPU depth/stencil changed in between (a
+   * software draw bumps it) and fall back to a CPU seed. May be NULL; callers
+   * then use flush_. */
   void (*discard_)(struct aex_backend *backend, void *rgba, size_t stride,
-                   unsigned int width, unsigned int height);
+                   unsigned int width, unsigned int height,
+                   unsigned int mask, float clear_depth,
+                   unsigned int clear_stencil, unsigned long generation);
 };
 
 #ifdef __cplusplus

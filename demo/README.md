@@ -1,9 +1,11 @@
 # mulle-aex-gl SDL3 demos
 
 GLES2 scenes rendered entirely by `mulle-aex-gl` and presented through an SDL3
-software window surface. There is no GL, EGL, or GPU context:
-`aex_gl_es2_context_init` owns the framebuffer, `glReadPixels` copies it out,
-and SDL converts/blob-copies the RGBA pixels into the window surface.
+software window surface. There is no GL, EGL, or window-system rendering
+context: `aex_gl_es2_context_init` owns the framebuffer, `glReadPixels` copies
+it out, and SDL converts/blob-copies the RGBA pixels into the window surface.
+The one exception is `nanovg`, a headless benchmark that can also hand its
+draws to a GPU backend (see [Choosing a backend](#choosing-a-backend)).
 
 The demos are a `mulle-project-demo` project. It compiles the parent library
 sources directly, so changes in `mulle-aex-gl/src` are picked up without
@@ -29,6 +31,7 @@ Available scenes:
 | `mipmap`        | `src/main-mipmap.c`          | Trilinear mipmapped smiley triangle        |
 | `world`         | `src/main-world.c`           | Rotating “World is Yours” line globe       |
 | `pixi-filters`  | `src/main-pixi-filters.c`    | CRT, glitch, zoom blur, shockwave, ASCII   |
+| `nanovg`        | `src/main-nanovg.c`          | NanoVG benchmark (software or GPU)         |
 | `regressions`   | `src/main-regressions.c`     | Pass/fail checks for the fixed GLES bugs   |
 
 `regressions` runs one check per reviewed fix and prints a PASS/FAIL line for
@@ -36,6 +39,67 @@ each. The same checks are shared with `test/88-regressions` through
 `src/regression-checks-private.h`; pass `--exit` to run them without waiting
 for the window to close. On a pre-fix tree the scene reports the original
 failures.
+
+## Choosing a backend
+
+Every scene but `nanovg` renders through the software rasterizer, which is the
+default and needs nothing extra. `nanovg` has no window and takes the renderer
+on the command line, so the same scene can run on the software path or on a GPU
+backend:
+
+``` sh
+mulle-sde -d demo run nanovg --backend software   # default
+mulle-sde -d demo run nanovg --backend vulkan     # Linux; or macOS via MoltenVK
+mulle-sde -d demo run nanovg --backend d3d11      # Windows, or Wine
+mulle-sde -d demo run nanovg --backend metal      # macOS, with the Metal framework
+```
+
+`vulkan`, `d3d11` and `metal` exit with `backend unavailable` when the machine
+cannot provide one, so `software` always works. Each run prints a
+`RESULT backend=... tiles=... median_ms=... checksum=...` line: the median and
+p95 times are what you compare across backends. The checksum marks regressions
+within one backend, not between backends, because the GPU paths differ from the
+software rasterizer on exact triangle edges. `--tiles COLS ROWS` multiplies the
+scene into a grid to put more work on the GPU, and `--dump FILE.ppm` writes the
+read-back framebuffer. The library API behind the switch, and which draws a
+backend will take, are in the Backends section of the
+[main README](../README.md#backends).
+
+### Vulkan on macOS
+
+Vulkan is a first-class backend on Linux. On macOS it also works through
+[MoltenVK](https://github.com/KhronosGroup/MoltenVK), but it is **opt-in**
+(`-DAEX_VULKAN=ON`, default OFF): build with
+
+```sh
+mulle-sde -d demo -DCMAKEFLAGS='-DAEX_VULKAN=ON' craft
+```
+
+and the demo (and the library) find the installed LunarG loader
+(`/usr/local/lib/libvulkan.dylib`) and enable the backend. A stock macOS build
+keeps the Linux-only stub, so `--backend vulkan` reports `backend unavailable`.
+The backend requests `VK_KHR_portability_enumeration` (guarded on the loader
+advertising it), which MoltenVK needs before it will enumerate its physical
+device.
+
+Vulkan-on-Metal is a translation layer. Headless `nanovg` on the reference
+machine (2018 Mac, Intel UHD 630 iGPU, 1000x600) reports ~11.0 ms for `vulkan`
+and ~11.1 ms for `metal` — at parity, as expected when both are Metal
+underneath. An earlier reading had `metal` at ~13.1 ms; that was **not** Vulkan
+beating native Metal. The two scale identically with draw count, the scene is
+CPU-bound (~10 ms CPU vs ~2.6 ms GPU), and the gap was a per-frame CPU cost in
+the Metal adapter: `seed_ds` re-converted the whole depth+stencil buffer on the
+CPU after each clear. It now clears depth/stencil on the GPU (via the clear
+info passed to the backend's `discard_` hook), and the gap is gone. See
+[`METAL-VULKAN.md`](../METAL-VULKAN.md) for the full breakdown.
+`AEX_METAL_TIMING=1` prints the per-frame GPU time and seed cost.
+
+The `metal` path currently has a pre-existing artefact: some NanoVG gradient
+and image draws sample the wrong values (magenta patches, e.g. over the demo's
+"eyes" and panel shadow), so treat the `vulkan` render as the correct one to
+compare pixels against. `AEX_VK_DUMP=DIR`
+writes each emitted SPIR-V module pair (`aex-NNN-vs.spv` / `aex-NNN-fs.spv`) to
+`DIR` for inspection with `spirv-val`/`spirv-dis`/`spirv-cross`.
 
 ## Showing the original bugs
 
@@ -84,6 +148,48 @@ under the MIT license; see `LICENSES/PixiJS-Filters.txt`. The glitch filter
 uses a `keep` multiplier for transparent fill instead of `discard` or an early
 `return`; the AEX shader path mishandles those inside this branch and produces
 black scanlines.
+
+## Presentation and frame pacing
+
+Everything is drawn into a CPU framebuffer by `mulle-aex-gl` and presented
+through SDL's **software window surface** — there is no GL/EGL context. Each
+windowed frame therefore does a full `glReadPixels` copy-out, a vertical flip
+(GL's origin is bottom-left), an `SDL_BlitSurface` into the window surface, and
+`SDL_UpdateWindowSurface`.
+
+Frame pacing is **vsync**, not a fixed sleep: `demo_present` calls
+`SDL_SetWindowSurfaceVSync(window, 1)` once (the window-surface path defaults to
+vsync disabled). vsync quantizes the frame period to the smallest whole number
+of refresh intervals that covers the frame's work: on a 60 Hz display that is
+60 fps while the work fits in 16.7 ms, and 30 fps once it needs more (the wait
+then lands on 33.3 ms).
+
+The NanoVG window sits right on that boundary, which is why it reads a *hard*
+30. Measured with `AEX_FPS=1` at 800x500 on the reference machine (metal):
+
+```
+vsync ON   30.0 fps   render=14.5ms  readback=2.9ms  present=15.6ms
+vsync OFF  52.0 fps   render=12.4ms  readback=3.0ms  present= 3.6ms
+```
+
+The real work is render + readback + blit ≈ 19 ms — a couple of ms over the
+16.7 ms of a 60 Hz interval — so every frame misses the vblank and the presenter
+blocks until the *next* one. That `present=15.6ms` is almost entirely that wait
+(with vsync off the same blit is ~3.6 ms). It is also why the CPU looks idle:
+the thread spends roughly half of each 33 ms frame blocked in the vsync wait
+rather than working. So 30 fps here is a presentation artifact, not a slow
+backend; `AEX_NO_VSYNC=1` disables the pacing and shows the uncapped ~52 fps.
+
+For backend throughput, use the headless `nanovg` benchmark — no window, no
+presentation, frames rendered back-to-back, timing reported in its `RESULT`
+line. Compare backends there.
+
+`AEX_FPS=1` prints the frame rate and the render/readback/present breakdown to
+stderr once per second (handy when there is no visible window), and
+`AEX_NO_VSYNC=1` turns the pacing off for that measurement. `AEX_DEMO_DUMP=DIR`
+writes the presented frame (`present-N.bmp`) and the window surface
+(`window-N.bmp`) for each frame, and `AEX_DEMO_DUMP_RAW=1` additionally writes
+the RGBA window surface.
 
 ## Original PixiJS comparison
 

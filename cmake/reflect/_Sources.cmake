@@ -15,6 +15,8 @@ src/backend/aex_attrib_fetch.c
 src/backend/aex_d3d11_backend.c
 src/backend/aex_draw_params.c
 src/backend/aex_hlsl_emitter.c
+src/backend/aex_metal_backend.c
+src/backend/aex_msl_emitter.c
 src/backend/aex_spirv_emitter.c
 src/backend/aex_uniform_pack.c
 src/backend/aex_vulkan_backend.c

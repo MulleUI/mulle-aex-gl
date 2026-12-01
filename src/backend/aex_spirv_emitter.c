@@ -44,7 +44,9 @@
  * Binding model (matches the D3D11 backend, so the CPU side is shared):
  *  - Uniforms: one block, set 0 binding 0; members in uniform-table location
  *    order, Offset = slot*16 (the analogue of cbuffer b0).
- *  - Samplers: combined image samplers, set 0 binding 1 + location.
+ *  - Samplers: combined image samplers, set 0 binding 1 + sampler index (the
+ *    index among the program's samplers in location order, matching the MSL
+ *    emitter's texture slot).
  *  - Attributes (vertex in) and varyings (vertex out / frag in): Location =
  *    declaration order.
  *  - gl_Position: BuiltIn Position output; gl_FragColor: Location 0 output.
@@ -511,7 +513,7 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
         uint32_t id = spv_id(c);
         spv_emit(&c->types_, OpVariable, (uint32_t[]){ptr, id, StorageClassUniformConstant}, 3);
         spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationDescriptorSet, 0}, 3);
-        spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationBinding, 1 + (uint32_t) location}, 3);
+        spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationBinding, 1 + (uint32_t) si}, 3);
         spv_name(&c->debug_, id, name_buf);
         if (si < SPV_MAX_IO) {
           c->samplers_[si].v = NULL;
@@ -602,7 +604,6 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
   } else {
     /* Standalone: uniform globals in declaration order. */
     struct sl_variable *v = cu->global_frame_.variables_;
-    int idx = 0;
     size_t slot = 0;
     if (v) {
       do {
@@ -618,7 +619,7 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
           uint32_t id = spv_id(c);
           spv_emit(&c->types_, OpVariable, (uint32_t[]){ptr, id, StorageClassUniformConstant}, 3);
           spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationDescriptorSet, 0}, 3);
-          spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationBinding, 1 + (uint32_t) idx}, 3);
+          spv_emit(&c->annot_, OpDecorate, (uint32_t[]){id, DecorationBinding, 1 + (uint32_t) si}, 3);
           spv_name(&c->debug_, id, v->name_);
           if (si < SPV_MAX_IO) {
             c->samplers_[si].v = v;
@@ -626,7 +627,6 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
             c->samplers_[si].value_type = sampled;
             si++;
           }
-          idx++;
           v = v->chain_;
           continue;
         }
@@ -663,7 +663,6 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
               n++;
               slot += aslots;
             }
-            idx++;
             v = v->chain_;
             continue;
           }
@@ -689,7 +688,6 @@ static int build_uniforms(struct spv_ctx *c, struct sl_compilation_unit *cu) {
           n++;
           slot += mslots;
         }
-        idx++;
         v = v->chain_;
       } while (v != cu->global_frame_.variables_);
     }

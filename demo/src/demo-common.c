@@ -1,8 +1,82 @@
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "demo-common.h"
+#include "aex_backend.h"
+#include "aex_metal_backend.h"
+#include "aex_vulkan_backend.h"
+
+
+static struct aex_backend   *demo_backend;
+static void                 (*demo_backend_destroy_fn)( struct aex_backend *);
+
+
+int   demo_set_backend_from_argv( int argc, char *argv[])
+{
+   const char   *name = "software";
+   int           i;
+
+   for( i = 1; i < argc; i++)
+   {
+      if( ! strcmp( argv[ i], "--backend") && i + 1 < argc)
+         name = argv[ ++i];
+   }
+
+   if( ! strcmp( name, "software"))
+   {
+      fprintf( stderr, "backend: software\n");
+      return( 0);
+   }
+   if( ! strcmp( name, "metal"))
+   {
+#if defined( __APPLE__)
+      demo_backend = aex_metal_backend_create();
+      if( ! demo_backend)
+      {
+         fprintf( stderr, "metal backend unavailable\n");
+         return( 1);
+      }
+      demo_backend_destroy_fn = aex_metal_backend_destroy;
+      aex_gl_es2_set_backend( demo_backend);
+      fprintf( stderr, "backend: metal\n");
+      return( 0);
+#else
+      fprintf( stderr, "metal backend unavailable on this platform\n");
+      return( 1);
+#endif
+   }
+   if( ! strcmp( name, "vulkan"))
+   {
+      demo_backend = aex_vulkan_backend_create();
+      if( ! demo_backend)
+      {
+         fprintf( stderr, "vulkan backend unavailable\n");
+         return( 1);
+      }
+      demo_backend_destroy_fn = aex_vulkan_backend_destroy;
+      aex_gl_es2_set_backend( demo_backend);
+      fprintf( stderr, "backend: vulkan\n");
+      return( 0);
+   }
+
+   fprintf( stderr, "unknown backend %s (use software|metal|vulkan)\n", name);
+   return( 1);
+}
+
+
+void   demo_destroy_backend( void)
+{
+   if( demo_backend)
+   {
+      aex_gl_es2_set_backend( NULL);
+      if( demo_backend_destroy_fn)
+         (*demo_backend_destroy_fn)( demo_backend);
+      demo_backend = NULL;
+      demo_backend_destroy_fn = NULL;
+   }
+}
 
 
 int   demo_check_shader( gl_es2_uint shader)
@@ -172,6 +246,68 @@ static void   draw_fps( unsigned char *pixels,
 }
 
 
+static void   write_rgba_bmp( FILE *fp,
+                              const unsigned char *rgba,
+                              int width,
+                              int height,
+                              int pitch)
+{
+   unsigned char   header[ 54];
+   unsigned char   zero[ 3] = { 0, 0, 0 };
+   uint32_t        filesize;
+   uint32_t        offset;
+   uint32_t        hdrsize;
+   int32_t         w;
+   int32_t         h;
+   uint16_t        planes;
+   uint16_t        bpp;
+   int             pad;
+   int             stride;
+   int             x;
+   int             y;
+
+   stride = (width * 3 + 3) & ~3;
+   pad = stride - width * 3;
+   filesize = (uint32_t) (54 + stride * height);
+   offset = 54;
+   hdrsize = 40;
+   w = width;
+   h = height;
+   planes = 1;
+   bpp = 24;
+
+   memset( header, 0, sizeof( header));
+   header[ 0] = 'B';
+   header[ 1] = 'M';
+   memcpy( header + 2, &filesize, 4);
+   memcpy( header + 10, &offset, 4);
+   memcpy( header + 14, &hdrsize, 4);
+   memcpy( header + 18, &w, 4);
+   memcpy( header + 22, &h, 4);
+   memcpy( header + 26, &planes, 2);
+   memcpy( header + 28, &bpp, 2);
+   fwrite( header, 1, 54, fp);
+
+   for( y = height - 1; y >= 0; y--)
+   {
+      const unsigned char   *row;
+
+      row = rgba + (size_t) y * pitch;
+      for( x = 0; x < width; x++)
+      {
+         unsigned char   bgr[ 3];
+
+         bgr[ 0] = row[ x * 4 + 2];
+         bgr[ 1] = row[ x * 4 + 1];
+         bgr[ 2] = row[ x * 4 + 0];
+         fwrite( bgr, 1, 3, fp);
+      }
+      if( pad)
+         fwrite( zero, 1, (size_t) pad, fp);
+   }
+}
+
+
 int   demo_present( SDL_Window *window, unsigned char *pixels)
 {
    static Uint64   fps_last_ticks;
@@ -203,6 +339,23 @@ int   demo_present( SDL_Window *window, unsigned char *pixels)
       return( 1);
    }
 
+   /* Pace to the display refresh instead of a fixed sleep. The window-surface
+    * path defaults to vsync disabled; enable it once. */
+   {
+      static int   vsync_configured;
+
+      if( ! vsync_configured)
+      {
+         /* AEX_NO_VSYNC=1 disables the pacing, for measuring the uncapped rate. */
+         int   enable = getenv( "AEX_NO_VSYNC") ? 0 : 1;
+
+         vsync_configured = 1;
+         if( ! SDL_SetWindowSurfaceVSync( window, enable))
+            fprintf( stderr, "notice: window-surface vsync unavailable: %s\n",
+                     SDL_GetError());
+      }
+   }
+
    SDL_GetWindowSize( window, &width, &height);
    source = SDL_CreateSurfaceFrom( width,
                                    height,
@@ -229,6 +382,19 @@ int   demo_present( SDL_Window *window, unsigned char *pixels)
       return( 1);
    }
 
+   /* The on-screen window is opaque. A shader may leave alpha 0 where it does
+    * not write (e.g. the ASCII filter's background), and the window surface is
+    * an alpha format, so force the presented frame opaque to keep anything
+    * behind the window from showing through. */
+   {
+      size_t   count;
+      size_t   i;
+
+      count = (size_t) width * (size_t) height;
+      for( i = 0; i < count; i++)
+         pixels[ i * 4 + 3] = 0xFF;
+   }
+
    draw_fps( pixels, width, height, fps_value);
 
    if( ! SDL_BlitSurface( source, NULL, destination, NULL))
@@ -236,6 +402,52 @@ int   demo_present( SDL_Window *window, unsigned char *pixels)
       fprintf( stderr, "SDL_BlitSurface failed: %s\n", SDL_GetError());
       SDL_DestroySurface( source);
       return( 1);
+   }
+
+   {
+      const char   *dump_dir;
+
+      dump_dir = getenv( "AEX_DEMO_DUMP");
+      if( dump_dir)
+      {
+         static int   dump_index;
+         char         path[ 1024];
+         FILE         *dump_fp;
+         SDL_Surface  *converted;
+
+         snprintf( path, sizeof( path), "%s/present-%d.bmp", dump_dir, dump_index);
+         dump_fp = fopen( path, "wb");
+         if( dump_fp)
+         {
+            write_rgba_bmp( dump_fp, pixels, width, height, width * 4);
+            fclose( dump_fp);
+         }
+
+         converted = SDL_ConvertSurface( destination, SDL_PIXELFORMAT_RGBA32);
+         if( converted)
+         {
+            if( getenv( "AEX_DEMO_DUMP_RAW"))
+            {
+               snprintf( path, sizeof( path), "%s/window-%d.rgba", dump_dir, dump_index);
+               dump_fp = fopen( path, "wb");
+               if( dump_fp)
+               {
+                  fwrite( converted->pixels, 1,
+                          (size_t) converted->pitch * (size_t) converted->h, dump_fp);
+                  fclose( dump_fp);
+               }
+            }
+            snprintf( path, sizeof( path), "%s/window-%d.bmp", dump_dir, dump_index);
+            dump_fp = fopen( path, "wb");
+            if( dump_fp)
+            {
+               write_rgba_bmp( dump_fp, converted->pixels, converted->w, converted->h, (int) converted->pitch);
+               fclose( dump_fp);
+            }
+            SDL_DestroySurface( converted);
+         }
+         dump_index++;
+      }
    }
 
    SDL_DestroySurface( source);

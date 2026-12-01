@@ -121,6 +121,47 @@ elseif( "${MULLE_PROJECT_TYPE}" STREQUAL "Library")
 
    include( Library)
 
+   # Apple-only Metal backend adapter. Kept out of reflected sources so the
+   # project stays pure C; the adapter is a small ObjC static library behind a
+   # C-visible interface used by src/backend/aex_metal_backend.c.
+   if( APPLE)
+      add_subdirectory( src/backend/metal)
+      if( TARGET "${LIBRARY_NAME}")
+         target_link_libraries( "${LIBRARY_NAME}" PRIVATE aex-metal-adapter)
+      endif()
+   endif()
+
+   # Vulkan is normally Linux-only (src/backend/aex_vulkan_backend.c guards on
+   # <vulkan/vulkan.h>). On macOS it can be turned on opt-in with a LunarG
+   # loader + MoltenVK:
+   #   mulle-sde -DCMAKEFLAGS='-DAEX_VULKAN=ON' craft
+   # Default OFF, so a stock macOS build keeps the Linux-only stub. The demo/
+   # project has the same option.
+   option( AEX_VULKAN "Enable the Vulkan backend via MoltenVK on macOS" OFF)
+   if( APPLE AND AEX_VULKAN)
+      find_path( AEX_VULKAN_INCLUDE_DIR vulkan/vulkan.h
+                 PATHS /usr/local/include /opt/homebrew/include)
+      find_library( AEX_VULKAN_LIBRARY vulkan
+                    PATHS /usr/local/lib /opt/homebrew/lib)
+      if( AEX_VULKAN_INCLUDE_DIR AND AEX_VULKAN_LIBRARY)
+         message( STATUS "Vulkan (MoltenVK) enabled: ${AEX_VULKAN_LIBRARY}")
+         target_include_directories( "${LIBRARY_COMPILE_TARGET}" PRIVATE
+                                     "${AEX_VULKAN_INCLUDE_DIR}")
+         if( TARGET "${LIBRARY_LINK_TARGET}")
+            get_filename_component( AEX_VULKAN_LIBRARY_DIR "${AEX_VULKAN_LIBRARY}" DIRECTORY)
+            target_link_libraries( "${LIBRARY_LINK_TARGET}" PRIVATE
+                                   "${AEX_VULKAN_LIBRARY}")
+            # libvulkan installs with an @rpath install name; an installed shared
+            # library has its build rpath stripped, so keep the loader directory
+            # in the install rpath explicitly.
+            set_target_properties( "${LIBRARY_LINK_TARGET}" PROPERTIES
+                                   INSTALL_RPATH "${AEX_VULKAN_LIBRARY_DIR}")
+         endif()
+      else()
+         message( STATUS "Vulkan not found; aex_vulkan_backend stays a stub" )
+      endif()
+   endif()
+
    # use LIBRARY_COMPILE_TARGET for compiler options
    target_compile_definitions( "${LIBRARY_COMPILE_TARGET}" PUBLIC)
    if( AEX_EGL)
@@ -167,6 +208,9 @@ elseif( "${MULLE_PROJECT_TYPE}" STREQUAL "Library")
          ${OS_SPECIFIC_FRAMEWORKS}
          ${ALL_LOAD_DEPENDENCY_LIBRARIES}
          ${ALL_LOAD_OS_SPECIFIC_LIBRARIES})
+      if( APPLE)
+         target_link_libraries( aex-egl PRIVATE aex-metal-adapter)
+      endif()
       add_dependencies( aex-egl ${LIBRARY_COMPILE_TARGET})
 
       install( TARGETS aex-egl
