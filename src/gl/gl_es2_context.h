@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling; documented and exported the context lifetime API and added a guarded <stddef.h> include; replaced the thread_mutex wrapper with mulle_thread_mutex_t directly (2026). */
+/* Modified by Nat: added linked-shader fields to programs and a linked-program counter to shaders for safe glDetachShader handling; documented and exported the context lifetime API and added a guarded <stddef.h> include; replaced the thread_mutex wrapper with mulle_thread_mutex_t directly; added a debug-only lock-owner field so gl_es2_ctx_dont_lock() can assert the lock is held by the calling thread (2026). */
 
 #ifndef GL_ES2_CONTEXT_H
 #define GL_ES2_CONTEXT_H
@@ -367,6 +367,14 @@ struct gl_es2_context {
   /* Serializes GL calls on this context: gl_es2_ctx() takes it and
    * gl_es2_ctx_release() gives it back. See the context lifetime API below. */
   mulle_thread_mutex_t lock_;
+
+  /* The thread id that last took lock_ through gl_es2_ctx(), or 0 when the
+   * lock is not held. gl_es2_ctx_dont_lock() checks it, so that a caller
+   * reaching for the context without the lock (and thereby outside the
+   * locked GL entry-point discipline) aborts instead of racing. Only
+   * maintained and checked in non-NDEBUG builds; the field itself is always
+   * present so the struct layout does not depend on the build type. */
+  mulle_thread_id_t lock_owner_;
 
   /* Optional GPU backend. NULL means the software rasterizer is used directly,
    * which is the reference path and the default. A backend that installs itself

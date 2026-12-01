@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping; exported the context lifetime functions; the context lock is a mulle_thread_mutex_t directly now that the thread_mutex wrapper is gone (2026). */
+/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping; exported the context lifetime functions; the context lock is a mulle_thread_mutex_t directly now that the thread_mutex wrapper is gone; gl_es2_ctx_dont_lock() asserts in debug builds that the calling thread owns the lock (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
@@ -48,6 +48,11 @@
 #ifndef SL_DEFS_H_INCLUDED
 #define SL_DEFS_H_INCLUDED
 #include "sl_defs.h"
+#endif
+
+#ifndef ASSERT_H_INCLUDED
+#define ASSERT_H_INCLUDED
+#include <assert.h>
 #endif
 
 void gl_es2_framebuffer_attachment_init(struct gl_es2_framebuffer *fb, struct gl_es2_framebuffer_attachment *fa) {
@@ -737,6 +742,9 @@ void gl_es2_shader_cleanup(struct gl_es2_shader *shad) {
 
 GL_ES2_DECL_SPEC void gl_es2_ctx_init(struct gl_es2_context *c) {
   mulle_thread_mutex_init(&c->lock_);
+#ifndef NDEBUG
+  c->lock_owner_ = 0; /* no thread holds lock_ yet */
+#endif
   c->backend_ = NULL; /* software rasterizer is the default; a GPU backend overrides this */
   c->is_egl_context_ = 0; /* EGL will override this if we're called from there */
   c->is_detailed_debug_frame_ = 0; /* Set to true by EGL */
@@ -1040,6 +1048,9 @@ GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx(void) {
   struct gl_es2_context *ctx = tc_get_context();
   if (ctx) {
     mulle_thread_mutex_lock(&ctx->lock_);
+#ifndef NDEBUG
+    ctx->lock_owner_ = mulle_thread_id();
+#endif
     return ctx;
   }
 
@@ -1052,6 +1063,9 @@ GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx(void) {
 
   if (ctx) {
     mulle_thread_mutex_lock(&ctx->lock_);
+#ifndef NDEBUG
+    ctx->lock_owner_ = mulle_thread_id();
+#endif
     return ctx;
   }
 
@@ -1059,16 +1073,26 @@ GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx(void) {
 }
 
 /* This is like gl_es2_ctx() but does not acquire the lock (instead assumes
- * it is already held. */
+ * it is already held by the calling thread. In debug builds that assumption
+ * is checked against the lock-owner recorded by gl_es2_ctx(), so reaching
+ * here from outside the locked entry-point discipline aborts rather than
+ * racing. */
 GL_ES2_DECL_SPEC struct gl_es2_context *gl_es2_ctx_dont_lock(void) {
   struct gl_es2_context *ctx = tc_get_context();
   ctx = ctx ? ctx : tc_get_default_context();
+
+#ifndef NDEBUG
+  assert(!ctx || ctx->lock_owner_ == mulle_thread_id());
+#endif
 
   return ctx;
 }
 
 GL_ES2_DECL_SPEC void gl_es2_ctx_release(struct gl_es2_context *c) {
   if (c) {
+#ifndef NDEBUG
+    c->lock_owner_ = 0;
+#endif
     mulle_thread_mutex_unlock(&c->lock_);
   }
 }
