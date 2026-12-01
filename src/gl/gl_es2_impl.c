@@ -2985,7 +2985,10 @@ static void perform_draw(primitive_assembly_mode_t mode,
   ss_front->mask = c->stencil_writemask_;
   ss_back->mask = c->stencil_back_writemask_;
 
-  /* XXX: Fill out ss_front and ss_back when glStencilXXX functions have been implemented. */
+  /* Every field of both settings structs is filled in here. Upstream carried an
+   * XXX here ("fill out ss_front and ss_back when glStencilXXX functions have
+   * been implemented"); those functions are implemented and the fields below
+   * are the fill-out, so the marker was stale and is gone. */
   ss_front->func = c->stencil_func_;
   ss_front->func_mask = c->stencil_func_mask_;
   ss_front->func_ref = c->stencil_func_ref_;
@@ -6218,8 +6221,10 @@ GL_ES2_DECL_SPEC void GL_ES2_DECLARATOR_ATTRIB GL_ES2_FUNCTION_ID(ReadPixels)(gl
           gl_es2_ctx_release(c);
           return;
         }
-        /* XXX: Implementing GL_OES_depth_texture would define an additional component type here...
-         *      ... for now we just accept the component we find. */
+        /* Known limitation, not a forgotten bug: GL_OES_depth_texture is not
+         * implemented (see LIMITATIONS.md). A real implementation would define
+         * an additional component type here, for the depth format; until then
+         * this just accepts the component it finds. */
         num_src_bytes = (int) gl_es2_format_bytes_for_components(s2d->mipmaps_[c->framebuffer_->depth_attachment_.level_].components_);
         break;
       }

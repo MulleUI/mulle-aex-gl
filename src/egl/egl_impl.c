@@ -22,9 +22,11 @@
  *
  * The whole point is eglGetProcAddress: piglit and deqp load almost every GL
  * entry point at startup and abort on a NULL for a core name. The table below
- * is generated from src/GLES2/gl2.h, the same list that maps gl* onto
- * aex_gl_es2_* at compile time, so the runtime table cannot drift from the
- * compile-time mapping. Adding a new entry point means editing one place.
+ * is written by hand, one row per gl* name in src/GLES2/gl2.h -- the same list
+ * that maps gl* onto aex_gl_es2_* at compile time -- so adding an entry point
+ * means editing gl2.h and this table. Nothing generates the table, so
+ * test/113-egl-proc-table reads gl2.h at run time and fails when a name in it
+ * has no row here; that test, not the compiler, is what keeps the two aligned.
  *
  * Object model in one paragraph: there is one display, one fixed config and
  * any number of contexts and pbuffer surfaces. A surface is a size; the pixels
@@ -37,7 +39,19 @@
  * EGL_KHR_client_get_all_proc_addresses before a display exists, so deqp does
  * not fall back to dlopen("libGLESv2.so"); it accepts EGL_CONTEXT_FLAGS_KHR
  * only as zero, starts the thread error state at EGL_SUCCESS, and advertises an
- * 8 bit stencil in its one config (2026). */
+ * 8 bit stencil in its one config (2026).
+ *
+ * Threading assumption, stated because it is a sharp edge rather than a
+ * feature: the binding of a context is thread-local, and one context is
+ * current on at most one thread at a time, exactly as EGL requires. The GL
+ * context lock serializes GL calls, but eglMakeCurrent releases it before
+ * calling into GL (aex_egl_size_framebuffer) because context_set_framebuffer_
+ * storage takes the lock itself; that unlock/relock window is only safe under
+ * the one-thread-per-context rule. eglTerminate and eglReleaseThread also
+ * detach only the *calling* thread's binding: a context that another thread
+ * made current stays current there. There is no cross-thread bookkeeping of
+ * current contexts, so making the same context current on two threads at once
+ * is the one thing this shim will not defend against. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -435,7 +449,12 @@ EGLAPI EGLBoolean EGLAPIENTRY eglTerminate( EGLDisplay dpy)
    if( dpy != &g_aex_egl_display_)
       return( aex_egl_fail( EGL_BAD_DISPLAY));
 
-   /* A current context of this display goes away with it. */
+   /* A current context of this display goes away with it.
+    *
+    * Only this thread's binding is dropped: contexts that other threads made
+    * current are not tracked and are left bound there. This is a known sharp
+    * edge of the shim, not EGL behaviour (see the threading note at the top of
+    * this file); the headless test harnesses this targets are single-threaded. */
    c = tc_get_context();
    if( c && c->is_egl_context_)
       tc_set_context( NULL);
@@ -710,7 +729,12 @@ EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent( EGLDisplay dpy, EGLSurface draw,
    tc_set_context( &egl_ctx->gl_es2_ctx_);
 
    /* The drawable size is what the default framebuffer must be. A surfaceless
-    * context has none of its own, so it gets the 1x1 fallback in the helper. */
+    * context has none of its own, so it gets the 1x1 fallback in the helper.
+    *
+    * aex_egl_size_framebuffer() takes the GL context lock, releases it again
+    * and then re-takes it inside the GL call it makes. That window is
+    * deliberate: only the calling thread can touch this context, which is what
+    * makes it safe. See the threading note at the top of this file. */
    width = 0;
    height = 0;
    if( draw != EGL_NO_SURFACE)
@@ -1049,7 +1073,8 @@ EGLAPI EGLBoolean EGLAPIENTRY eglWaitNative( EGLint engine)
  * exactly once, and the address is the aex_gl_es2_* function with the same
  * signature, so a suite that resolves glClear through eglGetProcAddress calls
  * the driver directly. A host that links libGLESv2.so can use the same list to
- * generate forwarders. */
+ * generate forwarders. test/113-egl-proc-table checks the "every gl* name" part
+ * against gl2.h itself. */
 static const struct aex_egl_proc   aex_egl_procs_[] =
 {
   { "glActiveTexture", (aex_egl_proc_t) aex_gl_es2_ActiveTexture },
