@@ -37,16 +37,17 @@
  * what we hit when first crafting the demo for Windows; it looked like a wine
  * problem but it is a compile-time include failure that happens before any
  * code runs, so wine never got involved on the compiler side.) To make the
- * header self-sufficient we vendor the Khronos headers under 3rdparty/khronos
- * and #include that copy by relative path when no system header exists.
- * __has_include_next tells us which case we are in: it is true when a header
- * further down the include path is visible.
+ * header self-sufficient we fetch the Khronos headers into 3rdparty/khronos
+ * (3rdparty/fetch-khronos-headers.sh, pinned by revision and SHA-256; the copy
+ * is not stored in the repository) and #include it by relative path when no
+ * system header exists. __has_include_next tells us which case we are in: it
+ * is true when a header further down the include path is visible.
  *
  * Note: if __has_include_next itself is unavailable (an old compiler) we take
- * the vendored-copy branch, which is the portable choice (it needs no system
- * header). The vendored gl2.h does #include <GLES2/gl2platform.h> and
+ * the fetched-copy branch, which is the portable choice (it needs no system
+ * header). The fetched gl2.h does #include <GLES2/gl2platform.h> and
  * <KHR/khrplatform.h>, so 3rdparty/khronos must be on the include path for
- * this branch; the demo's CMakeLists.txt adds it in-tree.
+ * this branch; the demo's CMakeLists.txt adds it when it is present.
  *
  * include_next deliberately sits outside the include guard: generated
  * dependency trees contain more than one copy of this header on the include

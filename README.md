@@ -182,6 +182,22 @@ cmake --install build --config Release
 
 ## Third-party notices
 
+Generated or published upstream code is fetched at a pinned revision, never
+committed. See [3rdparty/README.md](3rdparty/README.md) for the full list.
+
+* **Khronos GLES2 headers** — the Windows fallback of `src/GLES2/gl2.h` is
+  fetched by [3rdparty/fetch-khronos-headers.sh](3rdparty/fetch-khronos-headers.sh)
+  from the Khronos OpenGL/EGL registries at pinned revisions (MIT/Apache-2.0).
+  The copy is not stored in this repository.
+* **dEQP / VK-GL-CTS** — the GLES2 conformance suite is cloned at a pinned
+  revision by [test/deqp/build-deqp.sh](test/deqp/build-deqp.sh); no dEQP code
+  is committed.
+* **NanoVG** — the benchmark sources under
+  [demo/bench/nanovg/](demo/bench/nanovg/README.md) are vendored (NanoVG and
+  FontStash zlib, stb public domain).
+* **Natural Earth** — the `world` demo's coastline data
+  ([3rdparty/world/](3rdparty/README.md)) is public domain.
+
 The PixiJS filter shaders adapted in `demo/src/main-pixi-filters.c` come from
 [pixi-filters](https://github.com/pixijs/filters) and are MIT-licensed; see
 [demo/LICENSES/PixiJS-Filters.txt](demo/LICENSES/PixiJS-Filters.txt). The
