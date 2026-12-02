@@ -135,13 +135,13 @@ endif()
 
 
 #
-# Generated from sourcetree: 7EC9BB05-80EF-41C0-B8FE-BC8062E2402E;m;no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update;
+# Generated from sourcetree: 7EC9BB05-80EF-41C0-B8FE-BC8062E2402E;m;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update;
 # Disable with : `mulle-sourcetree mark m `
 # Disable for this platform: `mulle-sourcetree mark m no-cmake-platform-${MULLE_UNAME}`
 # Disable for a sdk: `mulle-sourcetree mark m no-cmake-sdk-<name>`
 #
-if( COLLECT_ALL_LOAD_OS_SPECIFIC_LIBRARIES_AS_NAMES)
-   list( APPEND ALL_LOAD_OS_SPECIFIC_LIBRARIES "m")
+if( COLLECT_OS_SPECIFIC_LIBRARIES_AS_NAMES)
+   list( APPEND OS_SPECIFIC_LIBRARIES "m")
 else()
    if( NOT M_LIBRARY)
       foreach( _TMP_M_LIBRARY_TARGET m)
@@ -159,11 +159,11 @@ else()
    endif()
    if( M_LIBRARY)
          #
-         # Add M_LIBRARY to ALL_LOAD_OS_SPECIFIC_LIBRARIES list.
+         # Add M_LIBRARY to OS_SPECIFIC_LIBRARIES list.
          # Disable with: `mulle-sourcetree mark m no-cmake-add`
          #
-         if( NOT ${M_LIBRARY} IN_LIST ALL_LOAD_OS_SPECIFIC_LIBRARIES)
-            list( APPEND ALL_LOAD_OS_SPECIFIC_LIBRARIES ${M_LIBRARY})
+         if( NOT ${M_LIBRARY} IN_LIST OS_SPECIFIC_LIBRARIES)
+            list( APPEND OS_SPECIFIC_LIBRARIES ${M_LIBRARY})
          endif()
          # intentionally left blank
    else()

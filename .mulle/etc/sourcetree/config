@@ -2,4 +2,4 @@ mulle-cpp-engine;${MULLE__CPP__ENGINE_NODETYPE:-tar};no-all-load,no-cmake-loader
 d3d11;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;925DAF83-6C2D-48FD-94F9-3E46815D1F0D;;;;;
 d3dcompiler;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-windows;C52282C9-59C3-4DD7-9F8C-2D95BD763930;;;;;
 vulkan;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update,only-platform-linux;648674B8-F050-4A84-AEAD-B36C68A8522A;;;;;
-m;none;no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update;7EC9BB05-80EF-41C0-B8FE-BC8062E2402E;;;;;
+m;none;no-all-load,no-build,no-cmake-inherit,no-delete,no-dependency,no-fs,no-header,no-import,no-share,no-update;7EC9BB05-80EF-41C0-B8FE-BC8062E2402E;;;;;
