@@ -6,5 +6,10 @@ The purpose of the fork is to provide MulleUI with a self-contained GLES2
 backend for headless rendering with minimal external dependencies and
 hassle. And also with a different parser and a lot of bug fixes.
 
+Rendering is done in software by default and needs nothing but a C compiler.
+Where a GPU and its headers are present, draws can be handed to an optional
+[Vulkan, D3D11 or Metal backend](#backends) instead, and any draw a backend cannot
+render falls back to the software rasterizer.
+
 - upstream: `kingletbv/aex-gl`, Apache-2.0
 - fork base: see [UPSTREAM.md](UPSTREAM.md)

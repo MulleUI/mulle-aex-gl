@@ -12,6 +12,11 @@ The purpose of the fork is to provide MulleUI with a self-contained GLES2
 backend for headless rendering with minimal external dependencies and
 hassle. And also with a different parser and a lot of bug fixes.
 
+Rendering is done in software by default and needs nothing but a C compiler.
+Where a GPU and its headers are present, draws can be handed to an optional
+[Vulkan, D3D11 or Metal backend](#backends) instead, and any draw a backend cannot
+render falls back to the software rasterizer.
+
 - upstream: `kingletbv/aex-gl`, Apache-2.0
 - fork base: see [UPSTREAM.md](UPSTREAM.md)
 
@@ -57,6 +62,63 @@ mulle-aex-gl has been verified against dEQP-GLES2: the complete GLES2 mustpass l
 (16668 pass, 494 NotSupported for capabilities the shim does not claim, 3
 CompatibilityWarning). See [test/deqp/README.md](test/deqp/README.md) for how to
 reproduce it.
+
+
+## Backends
+
+The software rasterizer is the default and the reference path: no GPU, no
+driver, no extra dependency, and it is what the dEQP suite exercises. A GPU
+backend is optional, sits behind one seam, and is chosen per context.
+
+| Backend  | Available where                                  | Shaders
+|----------|--------------------------------------------------|-----------------------
+| software | everywhere                                       | none (default path)
+| Vulkan   | Linux, where the Vulkan loader and headers exist | GLSL ES 1.00 to SPIR-V
+| D3D11    | Windows (mingw or Cygwin), also under Wine       | GLSL ES 1.00 to HLSL
+| Metal    | reserved seam, no device yet                     | none yet
+
+No build switch selects a backend. The Vulkan backend compiles when
+`<vulkan/vulkan.h>` is present and the D3D11 backend on Windows; everywhere
+else each one stubs itself out, so its `*_create()` returns NULL. Metal is
+reserved rather than absent: `src/backend/aex_metal_backend.h` fixes the same
+interface, and `aex_metal_backend_create()` returns NULL today, so macOS runs
+the software rasterizer until an Objective-C device path fills that seam.
+
+A backend is a `struct aex_backend` (`src/backend/aex_backend.h`) installed on
+the current context with `aex_gl_es2_set_backend()`. Because `create` returns
+NULL on a machine that cannot run the backend, "use the GPU when there is one,
+otherwise software" needs no conditional compilation:
+
+``` c
+#include <mulle-aex-gl/gl_es2_impl.h>
+#include <mulle-aex-gl/aex_backend.h>
+#include <mulle-aex-gl/aex_vulkan_backend.h>
+
+aex_gl_es2_context_init( 32, 16, 0, 640, 480);
+
+aex_gl_es2_set_backend( aex_vulkan_backend_create()); /* NULL: pure software */
+```
+
+A backend is not all or nothing. It declines (returns 0) any draw it cannot
+render and the software rasterizer renders that draw instead, so the picture
+stays correct either way. `aex_gl_es2_set_backend( NULL)` returns to the pure
+software path; `aex_vulkan_backend_destroy()`, `aex_d3d11_backend_destroy()`
+and `aex_metal_backend_destroy()` release the device, which the context does
+not own.
+
+The quickest way to see the paths is the `nanovg` demo, which takes the backend
+on the command line and prints timing and a pixel checksum for each run:
+
+``` sh
+mulle-sde -d demo craft
+mulle-sde -d demo run nanovg --backend software
+mulle-sde -d demo run nanovg --backend vulkan
+mulle-sde -d demo run nanovg --backend d3d11
+```
+
+The `d3d11-*` and `vulkan-*` suites in `test/` are the reference usage and the
+per-feature tests; `29-metal-probe` is the placeholder probe for the Metal
+seam. See [test/README.md](test/README.md).
 
 
 ### You are here
