@@ -23,7 +23,8 @@
  * major axis; flip gl_FragCoord.y to count from the window bottom; set
  * gl_FrontFacing from the winding; take the fragment colour from
  * gl_FragData[0] when the shader writes gl_FragData; and pass max_z through for
- * the polygon offset clamp (2026). */
+ * the polygon offset clamp; added `default: break;` to the early-z compare
+ * switch so -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

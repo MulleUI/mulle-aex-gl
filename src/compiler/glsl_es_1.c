@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: rewrote the GLSL ES 1.00 parser as a hand-written recursive-descent parser ported from grammar/glsl_es_1.cbrt, removing the Carburetta runtime dependency (2026). */
+/* Modified by Nat: rewrote the GLSL ES 1.00 parser as a hand-written recursive-descent parser ported from grammar/glsl_es_1.cbrt, removing the Carburetta runtime dependency; added `default: break;` to the token switches so -Wswitch does not fire (2026). */
 
 /*
  * Recursive descent parser for GLSL ES 1.00.

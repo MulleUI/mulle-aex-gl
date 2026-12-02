@@ -42,7 +42,12 @@
  * attribute and uniform numbers; reused a renderbuffer or texture name that is
  * bound again, kept an attached renderbuffer or texture alive when its name is
  * deleted, implemented ValidateProgram and GL_VALIDATE_STATUS, and flushed a
- * texture's framebuffer before its storage is re-specified (2026). */
+ * texture's framebuffer before its storage is re-specified; gated the GPU clear
+ * on the depth and stencil write masks being full and passed the
+ * cleared-attachment mask, the depth and stencil clear values and the
+ * framebuffer generation to the backend's discard_, bumping the generation
+ * before the backend runs so a deferred clear can be tagged, and skipped a
+ * zero-element draw so it does not force a flush (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

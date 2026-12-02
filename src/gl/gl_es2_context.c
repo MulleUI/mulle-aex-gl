@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping; exported the context lifetime functions; the context lock is a mulle_thread_mutex_t directly now that the thread_mutex wrapper is gone; gl_es2_ctx_dont_lock() asserts in debug builds that the calling thread owns the lock (2026). */
+/* Modified by Nat: detached shaders from the backend program on glDetachShader and initialized the new linked-shader bookkeeping; exported the context lifetime functions; the context lock is a mulle_thread_mutex_t directly now that the thread_mutex wrapper is gone; gl_es2_ctx_dont_lock() asserts in debug builds that the calling thread owns the lock; added `default: break;` to the storage-size switch so -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

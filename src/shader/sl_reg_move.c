@@ -19,7 +19,9 @@
  * width-specific helper from sl_reg_move_simd.h instead of walking one row at a
  * time (the offset paths also collapse a run of equal offsets); indexed the
  * destination of the indirect-component moves by component rather than always
- * register 0; and made a copy of a register onto itself a no-op (2026). */
+ * register 0; made a copy of a register onto itself a no-op; added
+ * `default: break;` to the switches that lacked one so -Wswitch does not fire
+ * (2026). */
 
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED

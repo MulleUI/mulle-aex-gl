@@ -21,7 +21,8 @@
  * multiply and divide, cached sl_expr_type(), maintained depth_ and the
  * variable's static-use flag, and retarget an assignment or compound assignment
  * to the left hand side's registers while keeping a selection over an indirect
- * child indirect (2026). */
+ * child indirect; added `default: break;` to the switches that lacked one
+ * so -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

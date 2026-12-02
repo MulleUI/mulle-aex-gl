@@ -26,7 +26,8 @@
  * variable from its compile-time value; copied the indirect components of a
  * component selection into its destination registers; and made an empty
  * statement body and a bare "return;" in a void function execute rather than
- * crash the interpreter (2026). */
+ * crash the interpreter; added `default: break;` to the switches that
+ * lacked one so -Wswitch does not fire (2026). */
 
 #ifndef STDIO_H_INCLUDED
 #define STDIO_H_INCLUDED

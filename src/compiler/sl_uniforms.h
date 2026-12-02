@@ -13,9 +13,10 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added a forward declaration for struct sl_execution, and
+/* Modified by Nat: added a forward declaration for struct sl_execution,
  * declared sl_uniform_get_active_info() and
- * sl_uniform_table_num_active_uniforms() for glGetActiveUniform() (2026). */
+ * sl_uniform_table_num_active_uniforms() for glGetActiveUniform(), and added
+ * the cached GPU uniform-block plan fields (2026). */
 
 #ifndef SL_UNIFORMS_H
 #define SL_UNIFORMS_H

@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added a guarded <limits.h> include for the mulle-sde build (2026). */
+/* Modified by Nat: added a guarded <limits.h> include for the mulle-sde build;
+ * added `default: break;` to the switches that lacked one so -Wswitch does
+ * not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

@@ -19,7 +19,10 @@
  * field_index increment and the struct/array kind in the name length), added
  * the active-uniform enumeration for glGetActiveUniform (an array of a simple
  * type counts once, built-in gl_ uniforms never), and aligned the slab load on
- * the padded field offset and a 32 bit sampler index (2026). */
+ * the padded field offset and a 32 bit sampler index; cached the GPU
+ * uniform-block plan on the table (built lazily on first pack, freed in
+ * cleanup); added `default: break;` to the switches that lacked one so
+ * -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

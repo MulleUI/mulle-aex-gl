@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: fixed integer inc/dec IR emission and added struct-constructor field moves (2026). */
+/* Modified by Nat: fixed integer inc/dec IR emission, added struct-constructor
+ * field moves; added `default: break;` to the switches that lacked one so
+ * -Wswitch does not fire (2026). */
 
 #ifndef STDINT_H_INCLUDED
 #define STDINT_H_INCLUDED

@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-/* Modified by Nat: added <limits.h>, made unqualified-type results const-correct, and removed an unused local (2026). */
+/* Modified by Nat: added <limits.h>, made unqualified-type results
+ * const-correct, removed an unused local; added `default: break;` to the
+ * switches that lacked one so -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

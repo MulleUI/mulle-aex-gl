@@ -19,7 +19,8 @@
  * the link-derived uniform, attribute-routing and attribute-binding state on a
  * relink; rejected a fragment varying that is statically used but not declared
  * in the vertex shader; compared uniform precision between the two shaders; and
- * added sl_program_set_builtin_depth_range() (2026). */
+ * added sl_program_set_builtin_depth_range(); added `default: break;` to
+ * the attribute-binding switches so -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED

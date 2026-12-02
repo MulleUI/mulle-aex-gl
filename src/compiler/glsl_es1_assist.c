@@ -20,7 +20,8 @@
  * declaration from overwriting a pre-existing symbol, freed an invalid
  * initializer's statement and lvalue, gave a function definition a parameter
  * scope around its body, rejected redeclaring a builtin, and kept the prototype
- * in a definition's overload chain (2026). */
+ * in a definition's overload chain; added a `default: break;` to the
+ * type-component switches so -Wswitch does not fire (2026). */
 
 #ifndef STDLIB_H_INCLUDED
 #define STDLIB_H_INCLUDED
