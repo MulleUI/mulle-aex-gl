@@ -79,6 +79,10 @@ static void sl_uniform_free(struct sl_uniform *u) {
 
 void sl_uniform_table_init(struct sl_uniform_table *ut) {
   ut->uniforms_ = NULL;
+  ut->block_plan_ = NULL;
+  ut->block_plan_num_ = 0;
+  ut->block_bytes_ = 0;
+  ut->block_plan_built_ = 0;
 }
 
 void sl_uniform_table_cleanup(struct sl_uniform_table *ut) {
@@ -95,6 +99,12 @@ void sl_uniform_table_cleanup(struct sl_uniform_table *ut) {
     } while (u != ut->uniforms_);
     ut->uniforms_ = NULL;
   }
+  /* Release the cached GPU uniform-block plan (owned, see sl_uniforms.h). */
+  free(ut->block_plan_);
+  ut->block_plan_ = NULL;
+  ut->block_plan_num_ = 0;
+  ut->block_bytes_ = 0;
+  ut->block_plan_built_ = 0;
 }
 
 static int sl_uniform_get_reg_alloc_num_indices(struct sl_reg_alloc *ra, size_t *pnum_locations) {

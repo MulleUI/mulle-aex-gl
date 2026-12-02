@@ -52,6 +52,16 @@ struct sl_uniform {
 
 struct sl_uniform_table {
   struct sl_uniform *uniforms_;
+
+  /* GPU uniform-block layout, built lazily on first pack by
+   * aex_pack_uniform_block() and reused by every draw (the D3D11, Vulkan and
+   * Metal backends). block_plan_ is a flat malloc'd array owned by this table
+   * and released in sl_uniform_table_cleanup(). Empty until a GPU backend first
+   * packs a draw with this program. */
+  void   *block_plan_;
+  size_t  block_plan_num_;
+  size_t  block_bytes_;
+  int     block_plan_built_;
 };
 
 void sl_uniform_table_init(struct sl_uniform_table *ut);

@@ -45,12 +45,14 @@ extern "C" {
 /* D3D11 GPU backend.
  *
  * This is the Windows-side accelerator behind the seam in aex_backend.h. It owns
- * one ID3D11Device and one immediate context for its lifetime. At this stage it
- * is a skeleton: it can be created and destroyed, it can clear a render target
- * and read the result back (the device probe that proves mingw + Wine + readback
- * before any shader work), and its draw_() declines every draw so the software
- * rasterizer keeps rendering. Later steps fill in the shader emitter, pipeline
- * state caches and the real draw path without changing this interface.
+ * one ID3D11Device and one immediate context for its lifetime, and it renders
+ * draws itself: the context's GLSL ES 1.00 shaders are translated to HLSL
+ * (aex_hlsl_emitter.h) and compiled with D3DCompile, with the pipeline state,
+ * shaders and buffers cached per program. A draw it cannot render correctly --
+ * unsupported program, out-of-subset state, resource failure -- declines (draw_
+ * returns 0) and the software rasterizer renders that draw instead. Output is
+ * read back lazily: the render target stays on the GPU until a flush_ or a
+ * CPU-side read needs it.
  *
  * Only compiled and usable on Windows (mingw target, or Cygwin). On other
  * platforms aex_d3d11_backend_create() returns NULL.
