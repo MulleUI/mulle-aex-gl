@@ -87,6 +87,25 @@ mulle-sde -DCMAKEFLAGS='-DAEX_EGL=ON' test craft
 mulle-sde test run 113-egl-proc-table/egl-proc-table.c
 ```
 
+## GPU backend suites
+
+The optional Vulkan and D3D11 backends behind `src/backend/aex_backend.h` are
+tested by the directories named `d3d11-*` and `vulkan-*` under `test/`. `probe`
+and `seam` are the smoke tests (device creation, then one triangle through the
+whole pipeline); `uniform`, `sampler`, `blend`, `depth`, `strip`, `cull`,
+`parity`, `bench` and the rest cover one feature each. The shader emitters have
+device-free tests of their own: `32-hlsl-emit` (skipped on Windows),
+`33-hlsl-d3dcompile` (Windows only) and `49-spirv-emit`, which dumps the
+emitted `vs.spv`/`fs.spv` and goldens their word counts. `29-metal-probe` is the
+counterpart for the reserved Metal seam (`src/backend/aex_metal_backend.h`); it
+succeeds by absence until a device path exists.
+
+A backend the machine cannot provide makes its test succeed quietly instead of
+failing, so the suite is green on every platform: a `d3d11-*` test returns
+success where there is no D3D11 device, and a `vulkan-*` test is skipped on
+Windows by its `*.skip.windows`. The main `README.md` shows how to choose a
+backend and how to watch one work through the `nanovg` demo.
+
 ## Running dEQP-GLES2 against the shim
 
 `test/deqp/` builds Khronos's `deqp-gles2` from VK-GL-CTS and runs it against

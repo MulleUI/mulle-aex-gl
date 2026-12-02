@@ -1,0 +1,59 @@
+=== vertex ===
+#include <metal_stdlib>
+using namespace metal;
+struct AexUniforms {
+  float2 uScale;
+  packed_float2 _p_uScale;
+};
+struct AexGlobals {
+  float2 vTex;
+  float4 gl_Position;
+  float gl_PointSize;
+};
+struct AexVSIn {
+  float2 aPos [[attribute(0)]];
+  float2 aTex [[attribute(1)]];
+};
+struct AexVaryings {
+  float4 aex_position [[position]];
+  float2 vTex [[user(loc0)]];
+};
+vertex AexVaryings aex_vertex_main(AexVSIn in [[stage_in]], constant AexUniforms& u [[buffer(0)]]) {
+  AexGlobals g;
+  AexVaryings out;
+  (g.vTex = in.aTex);
+  (g.gl_Position = float4((in.aPos * u.uScale), 0.0, 1.0));
+  g.gl_Position.z = (g.gl_Position.z + g.gl_Position.w) * 0.5;
+  out.aex_position = g.gl_Position;
+  out.vTex = g.vTex;
+  return out;
+}
+=== fragment ===
+#include <metal_stdlib>
+using namespace metal;
+struct AexUniforms {
+  float4 uColor;
+};
+struct AexGlobals {
+  float2 vTex;
+  float4 gl_FragCoord;
+  bool gl_FrontFacing;
+  float4 gl_FragColor;
+  float4 gl_FragData;
+  float2 gl_PointCoord;
+};
+struct AexVSIn {
+};
+struct AexVaryings {
+  float4 aex_position [[position]];
+  float2 vTex [[user(loc0)]];
+};
+fragment float4 aex_fragment_main(AexVaryings in [[stage_in]], constant AexUniforms& u [[buffer(0)]], texture2d<float> uTex [[texture(0)]], sampler uTex_sampler [[sampler(0)]]) {
+  AexGlobals g;
+  g.gl_FragCoord = in.aex_position;
+  g.vTex = in.vTex;
+  float4 c;
+  (c = uTex.sample(uTex_sampler, g.vTex));
+  (g.gl_FragColor = (c * u.uColor));
+  return g.gl_FragColor;
+}
