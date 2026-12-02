@@ -8,6 +8,8 @@
 
 #include "demo-common.h"
 #include "gl_es2_impl.h"
+#include "aex_backend.h"
+#include "aex_metal_backend.h"
 
 
 #define WINDOW_WIDTH  800
@@ -166,13 +168,37 @@ int   main( int argc, char *argv[])
    gl_es2_int       aspect_location;
    Uint64      started;
    int         running;
+   int         i;
+   const char *backend_name;
+   struct aex_backend *backend;
 
-   (void) argc;
-   (void) argv;
+   backend_name = "software";
+   backend      = NULL;
+   for( i = 1; i < argc; i++)
+   {
+      if( ! strcmp( argv[ i], "--backend") && i + 1 < argc)
+         backend_name = argv[ ++i];
+   }
+
+   if( ! strcmp( backend_name, "metal"))
+   {
+      backend = aex_metal_backend_create();
+      if( ! backend)
+      {
+         fprintf( stderr, "metal backend unavailable\n");
+         return( 1);
+      }
+   }
+   else if( strcmp( backend_name, "software"))
+   {
+      fprintf( stderr, "unknown backend %s (use software|metal)\n", backend_name);
+      return( 1);
+   }
 
    if( ! SDL_Init( SDL_INIT_VIDEO))
    {
       fprintf( stderr, "SDL_Init failed: %s\n", SDL_GetError());
+      if( backend) aex_metal_backend_destroy( backend);
       return( 1);
    }
 
@@ -183,19 +209,26 @@ int   main( int argc, char *argv[])
    if( window == NULL)
    {
       fprintf( stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+      if( backend) aex_metal_backend_destroy( backend);
       SDL_Quit();
       return( 1);
    }
 
    if( init_aex())
    {
+      if( backend) aex_metal_backend_destroy( backend);
       SDL_DestroyWindow( window);
       SDL_Quit();
       return( 1);
    }
 
+   /* Hand every draw to the chosen backend (NULL = software rasterizer). */
+   aex_gl_es2_set_backend( backend);
+
    if( init_gl( &program, &buffer, &angle_location, &aspect_location))
    {
+      aex_gl_es2_set_backend( NULL);
+      if( backend) aex_metal_backend_destroy( backend);
       SDL_DestroyWindow( window);
       SDL_Quit();
       return( 1);
@@ -247,12 +280,13 @@ int   main( int argc, char *argv[])
       if( demo_present( window, pixels))
          running = 0;
 
-      SDL_Delay( 16);
    }
 
    free( pixels);
    aex_gl_es2_DeleteBuffers( 1, &buffer);
    aex_gl_es2_DeleteProgram( program);
+   aex_gl_es2_set_backend( NULL);
+   if( backend) aex_metal_backend_destroy( backend);
    SDL_DestroyWindow( window);
    SDL_Quit();
    return( 0);

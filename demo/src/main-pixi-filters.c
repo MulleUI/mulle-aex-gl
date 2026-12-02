@@ -924,6 +924,8 @@ int   main( int argc, char *argv[])
       }
       else if( ! strcmp( argv[ i], "--dump-scene") && i + 1 < argc)
          dump_scene_path = argv[ ++i];
+      else if( ! strcmp( argv[ i], "--backend") && i + 1 < argc)
+         ++i; /* validated and applied by demo_set_backend_from_argv below */
       else
       {
          usage( argv[ 0]);
@@ -958,6 +960,13 @@ int   main( int argc, char *argv[])
    }
 
    if( init_aex())
+   {
+      SDL_DestroyWindow( window);
+      SDL_Quit();
+      return( 1);
+   }
+
+   if( demo_set_backend_from_argv( argc, argv))
    {
       SDL_DestroyWindow( window);
       SDL_Quit();
@@ -1049,7 +1058,6 @@ int   main( int argc, char *argv[])
       if( demo_present( window, pixels))
          running = 0;
 
-      SDL_Delay( 16);
    }
 
    free( pixels);

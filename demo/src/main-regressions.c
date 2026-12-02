@@ -325,7 +325,6 @@ int   main( int argc, char *argv[])
                   event.key.key == SDLK_ESCAPE)
             wait_for_user = 0;
       }
-      SDL_Delay( 16);
    }
 
    for( i = 0; i < NUM_REGRESSION_CHECKS; i++)

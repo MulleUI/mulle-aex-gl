@@ -171,8 +171,6 @@ int   main( int argc, char *argv[])
    SDL_Window   *window;
    unsigned char   *pixels;
 
-   (void) argc;
-   (void) argv;
 
    if( ! SDL_Init( SDL_INIT_VIDEO))
    {
@@ -192,6 +190,13 @@ int   main( int argc, char *argv[])
    }
 
    if( init_aex())
+   {
+      SDL_DestroyWindow( window);
+      SDL_Quit();
+      return( 1);
+   }
+
+   if( demo_set_backend_from_argv( argc, argv))
    {
       SDL_DestroyWindow( window);
       SDL_Quit();
@@ -244,7 +249,6 @@ int   main( int argc, char *argv[])
       if( demo_present( window, pixels))
          running = 0;
 
-      SDL_Delay( 16);
    }
 
    free( pixels);
