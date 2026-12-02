@@ -1028,6 +1028,7 @@ int sl_uniform_load_ra_for_execution(struct sl_execution *exec, void *base_mem, 
           case slrak_mat2:  num_components = 4; break;
           case slrak_mat3:  num_components = 9; break;
           case slrak_mat4:  num_components = 16; break;
+          default: break;
         }
         for (n = 0; n < num_components; ++n) {
           sl_uniform_load_f(exec->max_num_rows_, exec->float_regs_[ ra->v_.regs_[n] + reg_offset ], ((float *)(((char *)base_mem) + offset))[n]);
@@ -1043,6 +1044,7 @@ int sl_uniform_load_ra_for_execution(struct sl_execution *exec, void *base_mem, 
           case slrak_bvec2: num_components = 2; break;
           case slrak_bvec3: num_components = 3; break;
           case slrak_bvec4: num_components = 4; break;
+          default: break;
         }
         for (n = 0; n < num_components; ++n) {
           sl_uniform_load_b(exec->max_num_rows_, exec->bool_regs_[ra->v_.regs_[n] + reg_offset ], ((uint8_t *)(((char *)base_mem) + offset))[n]);
@@ -1060,6 +1062,7 @@ int sl_uniform_load_ra_for_execution(struct sl_execution *exec, void *base_mem, 
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (n = 0; n < num_components; ++n) {
           sl_uniform_load_i(exec->max_num_rows_, exec->int_regs_[ra->v_.regs_[n] + reg_offset ], ((int64_t *)(((char *)base_mem) + offset))[n]);

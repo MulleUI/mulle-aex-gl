@@ -1106,6 +1106,7 @@ static void sl_exec_init_literal(struct sl_execution *exec, uint8_t row, struct 
         case slrak_mat3:  num_components = 9; break;
         case slrak_mat4:  num_components = 16; break;
           break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_f_init(row, exec->exec_chain_reg_, exec->float_regs_[FLOAT_REG_INDEX_NRV(dst, n) + offset], src->v_.v_[n]);
@@ -1124,6 +1125,7 @@ static void sl_exec_init_literal(struct sl_execution *exec, uint8_t row, struct 
         case slrak_mat3:  num_components = 9; break;
         case slrak_mat4:  num_components = 16; break;
           break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_f_init(row, exec->exec_chain_reg_, exec->float_regs_[FLOAT_REG_INDEX_NRV(dst, n) + offset], src->v_.m_[n]);
@@ -1140,6 +1142,7 @@ static void sl_exec_init_literal(struct sl_execution *exec, uint8_t row, struct 
         case slrak_ivec2: num_components = 2; break;
         case slrak_ivec3: num_components = 3; break;
         case slrak_ivec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_i_init(row, exec->exec_chain_reg_, exec->int_regs_[INT_REG_INDEX_NRV(dst, n) + offset], src->v_.iv_[n]);
@@ -1156,12 +1159,14 @@ static void sl_exec_init_literal(struct sl_execution *exec, uint8_t row, struct 
         case slrak_bvec2: num_components = 2; break;
         case slrak_bvec3: num_components = 3; break;
         case slrak_bvec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_b_init(row, exec->exec_chain_reg_, exec->bool_regs_[BOOL_REG_INDEX_NRV(dst, n) + offset], src->v_.bv_[n]);
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -1363,6 +1368,7 @@ static void sl_exec_offset_load_strided(struct sl_execution *exec, uint8_t row,
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_f_offset_load_strided(exec->exec_chain_reg_, row,
@@ -1385,6 +1391,7 @@ static void sl_exec_offset_load_strided(struct sl_execution *exec, uint8_t row,
         case slrak_ivec2: num_components = 2; break;
         case slrak_ivec3: num_components = 3; break;
         case slrak_ivec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_i_offset_load_strided(exec->exec_chain_reg_, row,
@@ -1406,6 +1413,7 @@ static void sl_exec_offset_load_strided(struct sl_execution *exec, uint8_t row,
         case slrak_bvec2: num_components = 2; break;
         case slrak_bvec3: num_components = 3; break;
         case slrak_bvec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_b_offset_load_strided(exec->exec_chain_reg_, row,
@@ -1438,6 +1446,7 @@ static void sl_exec_offset_load_strided(struct sl_execution *exec, uint8_t row,
                                     array_offset);
       break;
     }
+    default: break;
   }
 }
 
@@ -1480,6 +1489,7 @@ static void sl_exec_offset_load(struct sl_execution *exec, uint8_t row,
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_f_offset_load(exec->exec_chain_reg_, row,
@@ -1500,6 +1510,7 @@ static void sl_exec_offset_load(struct sl_execution *exec, uint8_t row,
         case slrak_ivec2: num_components = 2; break;
         case slrak_ivec3: num_components = 3; break;
         case slrak_ivec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_i_offset_load(exec->exec_chain_reg_, row,
@@ -1519,6 +1530,7 @@ static void sl_exec_offset_load(struct sl_execution *exec, uint8_t row,
         case slrak_bvec2: num_components = 2; break;
         case slrak_bvec3: num_components = 3; break;
         case slrak_bvec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_b_offset_load(exec->exec_chain_reg_, row,
@@ -1545,6 +1557,7 @@ static void sl_exec_offset_load(struct sl_execution *exec, uint8_t row,
                             INT_REG_PTR_NRV(index, 0));
       break;
     }
+    default: break;
   }
 }
 
@@ -1859,6 +1872,7 @@ static void sl_exec_offset_store_strided(struct sl_execution *exec, uint8_t row,
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_f_offset_store_strided(exec->exec_chain_reg_, row,
@@ -1880,6 +1894,7 @@ static void sl_exec_offset_store_strided(struct sl_execution *exec, uint8_t row,
         case slrak_ivec2: num_components = 2; break;
         case slrak_ivec3: num_components = 3; break;
         case slrak_ivec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_i_offset_store_strided(exec->exec_chain_reg_, row,
@@ -1900,6 +1915,7 @@ static void sl_exec_offset_store_strided(struct sl_execution *exec, uint8_t row,
         case slrak_bvec2: num_components = 2; break;
         case slrak_bvec3: num_components = 3; break;
         case slrak_bvec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_b_offset_store_strided(exec->exec_chain_reg_, row,
@@ -1930,6 +1946,7 @@ static void sl_exec_offset_store_strided(struct sl_execution *exec, uint8_t row,
       break;
     }
 
+    default: break;
   }
 }
 
@@ -1972,6 +1989,7 @@ static void sl_exec_offset_store(struct sl_execution *exec, uint8_t row,
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_f_offset_store(exec->exec_chain_reg_, row,
@@ -1992,6 +2010,7 @@ static void sl_exec_offset_store(struct sl_execution *exec, uint8_t row,
         case slrak_ivec2: num_components = 2; break;
         case slrak_ivec3: num_components = 3; break;
         case slrak_ivec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_i_offset_store(exec->exec_chain_reg_, row,
@@ -2011,6 +2030,7 @@ static void sl_exec_offset_store(struct sl_execution *exec, uint8_t row,
         case slrak_bvec2: num_components = 2; break;
         case slrak_bvec3: num_components = 3; break;
         case slrak_bvec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_exec_b_offset_store(exec->exec_chain_reg_, row,
@@ -2037,6 +2057,7 @@ static void sl_exec_offset_store(struct sl_execution *exec, uint8_t row,
                              SAMPLER_CUBE_REG_PTR_NRV(src, 0));
       break;
     }
+    default: break;
   }
 }
 
@@ -2111,6 +2132,7 @@ size_t sl_exec_offset_dump_strided(struct sl_execution *exec,
         case slrak_mat2:  num_components = 4; sltype = "mat2"; break;
         case slrak_mat3:  num_components = 9; sltype = "mat3"; break;
         case slrak_mat4:  num_components = 16; sltype = "mat4"; break;
+        default: break;
       }
       str_size = sl_exec_str_dump(sltype, output_str, str_size);
       if (arr->kind_ != slrak_float) str_size = sl_exec_str_dump("(", output_str, str_size);
@@ -2141,6 +2163,7 @@ size_t sl_exec_offset_dump_strided(struct sl_execution *exec,
         case slrak_ivec2:  num_components = 2; sltype = "ivec2"; break;
         case slrak_ivec3:  num_components = 3; sltype = "ivec3"; break;
         case slrak_ivec4:  num_components = 4; sltype = "ivec4"; break;
+        default: break;
       }
       str_size = sl_exec_str_dump(sltype, output_str, str_size);
       if (arr->kind_ != slrak_int) str_size = sl_exec_str_dump("(", output_str, str_size);
@@ -2170,6 +2193,7 @@ size_t sl_exec_offset_dump_strided(struct sl_execution *exec,
         case slrak_bvec2:  num_components = 2; sltype = "bvec2"; break;
         case slrak_bvec3:  num_components = 3; sltype = "bvec3"; break;
         case slrak_bvec4:  num_components = 4; sltype = "bvec4"; break;
+        default: break;
       }
       str_size = sl_exec_str_dump(sltype, output_str, str_size);
       if (arr->kind_ != slrak_bool) str_size = sl_exec_str_dump("(", output_str, str_size);
@@ -2190,6 +2214,7 @@ size_t sl_exec_offset_dump_strided(struct sl_execution *exec,
       if (arr->kind_ != slrak_bool) str_size = sl_exec_str_dump(")", output_str, str_size);
       break;
     }
+    default: break;
   }
   return str_size;
 }
@@ -2238,6 +2263,7 @@ static void sl_exec_decrement(struct sl_execution *exec, uint8_t row, struct sl_
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2255,6 +2281,7 @@ static void sl_exec_decrement(struct sl_execution *exec, uint8_t row, struct sl_
         case slrak_ivec2:num_components = 2; break;
         case slrak_ivec3:num_components = 3; break;
         case slrak_ivec4:num_components = 4; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2262,6 +2289,7 @@ static void sl_exec_decrement(struct sl_execution *exec, uint8_t row, struct sl_
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -2284,6 +2312,7 @@ static void sl_exec_increment(struct sl_execution *exec, uint8_t row, struct sl_
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2301,6 +2330,7 @@ static void sl_exec_increment(struct sl_execution *exec, uint8_t row, struct sl_
         case slrak_ivec2:num_components = 2; break;
         case slrak_ivec3:num_components = 3; break;
         case slrak_ivec4:num_components = 4; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2308,6 +2338,7 @@ static void sl_exec_increment(struct sl_execution *exec, uint8_t row, struct sl_
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -2330,6 +2361,7 @@ static void sl_exec_negate(struct sl_execution *exec, uint8_t row, struct sl_exp
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2347,6 +2379,7 @@ static void sl_exec_negate(struct sl_execution *exec, uint8_t row, struct sl_exp
         case slrak_ivec2:num_components = 2; break;
         case slrak_ivec3:num_components = 3; break;
         case slrak_ivec4:num_components = 4; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2354,6 +2387,7 @@ static void sl_exec_negate(struct sl_execution *exec, uint8_t row, struct sl_exp
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -2364,6 +2398,7 @@ static void sl_exec_logical_not(struct sl_execution *exec, uint8_t row, struct s
     case slrak_bvec2: num_components = 2; break;
     case slrak_bvec3: num_components = 3; break;
     case slrak_bvec4: num_components = 4; break;
+    default: break;
   }
   size_t n;
   for (n = 0; n < num_components; ++n) {
@@ -2515,6 +2550,7 @@ static void sl_exec_mul(struct sl_execution *exec, uint8_t row, struct sl_expr *
           }
         }
         break;
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2526,6 +2562,7 @@ static void sl_exec_mul(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_coords = 4; break;
       case slrak_mat3: num_coords = 9; break;
       case slrak_mat4: num_coords = 16; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
       sl_exec_f_mul(row, exec->exec_chain_reg_,
@@ -2543,6 +2580,7 @@ static void sl_exec_mul(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_coords = 4; break;
       case slrak_mat3: num_coords = 9; break;
       case slrak_mat4: num_coords = 16; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
       sl_exec_f_mul(row, exec->exec_chain_reg_,
@@ -2557,6 +2595,7 @@ static void sl_exec_mul(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_coords = 2; break;
       case slrak_ivec3: num_coords = 3; break;
       case slrak_ivec4: num_coords = 4; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
       sl_exec_i_mul(row, exec->exec_chain_reg_,
@@ -2571,6 +2610,7 @@ static void sl_exec_mul(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_coords = 2; break;
       case slrak_ivec3: num_coords = 3; break;
       case slrak_ivec4: num_coords = 4; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
       sl_exec_i_mul(row, exec->exec_chain_reg_,
@@ -2679,6 +2719,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
           case slrak_mat2: num_components = 4; break;
           case slrak_mat3: num_components = 9; break;
           case slrak_mat4: num_components = 16; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_f_div(row, exec->exec_chain_reg_, 
@@ -2698,6 +2739,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_i_div(row, exec->exec_chain_reg_, 
@@ -2707,6 +2749,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
         }
         break;
       }
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2718,6 +2761,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_components = 4; break;
       case slrak_mat3: num_components = 9; break;
       case slrak_mat4: num_components = 16; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_div(row, exec->exec_chain_reg_, 
@@ -2735,6 +2779,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_components = 4; break;
       case slrak_mat3: num_components = 9; break;
       case slrak_mat4: num_components = 16; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_div(row, exec->exec_chain_reg_, 
@@ -2749,6 +2794,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_i_div(row, exec->exec_chain_reg_,
@@ -2763,6 +2809,7 @@ static void sl_exec_div(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_i_div(row, exec->exec_chain_reg_,
@@ -2798,6 +2845,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
           case slrak_mat2: num_components = 4; break;
           case slrak_mat3: num_components = 9; break;
           case slrak_mat4: num_components = 16; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_f_add(row, exec->exec_chain_reg_, 
@@ -2817,6 +2865,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_i_add(row, exec->exec_chain_reg_, 
@@ -2826,6 +2875,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
         }
         break;
       }
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2837,6 +2887,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_components = 4; break;
       case slrak_mat3: num_components = 9; break;
       case slrak_mat4: num_components = 16; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_add(row, exec->exec_chain_reg_, 
@@ -2854,6 +2905,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_components = 4; break;
       case slrak_mat3: num_components = 9; break;
       case slrak_mat4: num_components = 16; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_add(row, exec->exec_chain_reg_, 
@@ -2868,6 +2920,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_i_add(row, exec->exec_chain_reg_,
@@ -2882,6 +2935,7 @@ static void sl_exec_add(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_i_add(row, exec->exec_chain_reg_,
@@ -2917,6 +2971,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
           case slrak_mat2: num_components = 4; break;
           case slrak_mat3: num_components = 9; break;
           case slrak_mat4: num_components = 16; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_f_sub(row, exec->exec_chain_reg_, 
@@ -2936,6 +2991,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_exec_i_sub(row, exec->exec_chain_reg_, 
@@ -2945,6 +3001,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
         }
         break;
       }
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2956,6 +3013,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_components = 4; break;
       case slrak_mat3: num_components = 9; break;
       case slrak_mat4: num_components = 16; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_sub(row, exec->exec_chain_reg_, 
@@ -2973,6 +3031,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_mat2: num_components = 4; break;
       case slrak_mat3: num_components = 9; break;
       case slrak_mat4: num_components = 16; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_f_sub(row, exec->exec_chain_reg_, 
@@ -2987,6 +3046,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_i_sub(row, exec->exec_chain_reg_,
@@ -3001,6 +3061,7 @@ static void sl_exec_sub(struct sl_execution *exec, uint8_t row, struct sl_expr *
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_exec_i_sub(row, exec->exec_chain_reg_,
@@ -3037,6 +3098,7 @@ static void sl_exec_load_effective_reg_index(struct sl_execution *exec, uint8_t 
     case slrak_mat4:
       column_size = 4;
       break;
+    default: break;
   }
 
   if (!src_ra->is_indirect_) {
@@ -3070,6 +3132,7 @@ static void sl_exec_load_effective_reg_index(struct sl_execution *exec, uint8_t 
         case slrak_samplerCube:
           global_offset = exec->execution_frames_[exec->num_execution_frames_ - 1].local_samplerCube_offset_;
           break;
+        default: break;
       }
       if (!column_size) {
         int64_t *restrict result_column = INT_REG_PTR_NRV(dst_ra, 0);
@@ -4011,6 +4074,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             eps[epi].enter_chain_ = SL_EXEC_NO_CHAIN;
             break;
           }
+          default: break;
         }
         if (r) return r;
       }
@@ -4148,6 +4212,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             eps[epi].revisit_chain_ = SL_EXEC_NO_CHAIN;
             break;
           }
+          default: break;
         }
       }
       else if (eps[epi].alt_chain_ != SL_EXEC_NO_CHAIN) {
@@ -4211,6 +4276,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             eps[epi].alt_chain_ = SL_EXEC_NO_CHAIN;
             break;
           }
+          default: break;
         }
       }
       else if (eps[epi].post_chain_ != SL_EXEC_NO_CHAIN) {
@@ -4986,6 +5052,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                                        BOOL_REG_PTR_NRV(&eps[epi].v_.expr_->base_regs_, ci),
                                        0);
                         break;
+                      default: break;
                     }
                     break;
                   case 1:
@@ -5011,6 +5078,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
                                        BOOL_REG_PTR_NRV(&eps[epi].v_.expr_->base_regs_, ci),
                                        1);
                         break;
+                      default: break;
                     }
                     break;
                 }
@@ -5064,6 +5132,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             }
             break;
           }
+          default: break;
         }
 
         if (!dont_pop) {
@@ -5090,6 +5159,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
             sl_reg_move(exec, eps[epi].post_chain_, EXPR_RVALUE(eps[epi].v_.expr_->children_[1]), NULL, &eps[epi].v_.expr_->base_regs_, NULL);
             break;
           }
+          default: break;
         }
         uint32_t *continuation_ep = (uint32_t *)(((char *)exec->execution_points_) + eps[epi].continue_chain_ptr_);
         *continuation_ep = sl_exec_join_chains(exec, *continuation_ep, eps[epi].post_chain_);
@@ -5133,6 +5203,7 @@ int sl_exec_run(struct sl_execution *exec, struct sl_function *f, int exec_chain
 
             break;
           }
+          default: break;
         }
         uint32_t *continuation_ep = (uint32_t *)(((char *)exec->execution_points_) + eps[epi].continue_chain_ptr_);
         *continuation_ep = sl_exec_join_chains(exec, *continuation_ep, eps[epi].alt_chain_);

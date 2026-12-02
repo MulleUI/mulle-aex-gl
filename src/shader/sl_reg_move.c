@@ -4767,6 +4767,7 @@ void sl_reg_move_crossframe(struct sl_execution *exec,
     case slrak_bvec2: num_components = 2; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec3: num_components = 3; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec4: num_components = 4; scalar_to_scalar_conversion = 0x30; break;
+    default: break;
   }
   switch (to_ra->kind_) {
     case slrak_float: if (num_components != 1) return; scalar_to_scalar_conversion += 0x1; break;
@@ -7506,6 +7507,7 @@ else {
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -7549,6 +7551,7 @@ void sl_reg_move_crossframe_c2c(struct sl_execution *exec,
     case slrak_bvec2: if (from_component >= 2) return; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec3: if (from_component >= 3) return; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec4: if (from_component >= 4) return; scalar_to_scalar_conversion = 0x30; break;
+    default: break;
   }
   switch (to_ra->kind_) {
     case slrak_float: if (to_component >= 1) return; scalar_to_scalar_conversion += 0x1; break;
@@ -9535,6 +9538,7 @@ void sl_reg_emit_move_crossframe(struct ir_block *blk,
     case slrak_bvec2: num_components = 2; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec3: num_components = 3; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec4: num_components = 4; scalar_to_scalar_conversion = 0x30; break;
+    default: break;
   }
   switch (to_ra->kind_) {
     case slrak_float: if (num_components != 1) return; scalar_to_scalar_conversion += 0x1; break;
@@ -12274,6 +12278,7 @@ void sl_reg_emit_move_crossframe(struct ir_block *blk,
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -12305,6 +12310,7 @@ void sl_reg_emit_move_crossframe_c2c(struct ir_block *blk,
     case slrak_bvec2: if (from_component >= 2) return; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec3: if (from_component >= 3) return; scalar_to_scalar_conversion = 0x30; break;
     case slrak_bvec4: if (from_component >= 4) return; scalar_to_scalar_conversion = 0x30; break;
+    default: break;
   }
   switch (to_ra->kind_) {
     case slrak_float: if (to_component >= 1) return; scalar_to_scalar_conversion += 0x1; break;

@@ -99,6 +99,7 @@ static sl_reg_category_t sl_reg_alloc_get_category(const struct sl_reg_alloc *ra
     case slrak_array:
     case slrak_struct:
       return slrc_invalid;
+    default: break;
   }
   if (ra->is_indirect_) return slrc_int;
   switch (ra->kind_) {
@@ -136,6 +137,7 @@ static sl_reg_category_t sl_reg_alloc_get_category(const struct sl_reg_alloc *ra
       return slrc_sampler2D;
     case slrak_samplerCube:
       return slrc_samplerCube;
+    default: break;
   }
   return slrc_invalid;
 }
@@ -222,6 +224,7 @@ int sl_reg_alloc_set_type(struct sl_reg_alloc *ra, const struct sl_type *t, int 
     case sltk_samplerCube:
       ra_kind = slrak_samplerCube;
       break;
+    default: break;
   }
   size_t n;
   if (ra_kind == slrak_array) {
@@ -460,6 +463,7 @@ int sl_reg_allocator_lock_reg_range(struct sl_reg_allocator *ract, sl_reg_catego
     case slrc_samplerCube:
       rra = &ract->rra_samplerCube_;
       break;
+    default: break;
   }
   if (!rra) {
     /* Invalid category */
@@ -497,6 +501,7 @@ int sl_reg_allocator_unlock_reg_range(struct sl_reg_allocator *ract, sl_reg_cate
     case slrc_samplerCube:
       rra = &ract->rra_samplerCube_;
       break;
+    default: break;
   }
   if (!rra) {
     /* Invalid category */
@@ -534,6 +539,7 @@ int sl_reg_allocator_alloc_reg_range(struct sl_reg_allocator *ract, sl_reg_categ
     case slrc_samplerCube:
       rra = &ract->rra_samplerCube_;
       break;
+    default: break;
   }
   if (!rra) {
     /* Invalid category */

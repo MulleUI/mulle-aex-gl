@@ -2389,6 +2389,7 @@ int primitive_assembly_process_primitives(struct primitive_assembly *pa,
                     case PAZF_LEQUAL:
                       early_z_zbuf_func = REZF_LEQUAL;
                       break;
+                    default: break;
                   }
                 }
 

@@ -2186,6 +2186,7 @@ static void sl_ir_negate(struct ir_block *blk, struct ir_temp *chain_reg, struct
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2208,6 +2209,7 @@ static void sl_ir_negate(struct ir_block *blk, struct ir_temp *chain_reg, struct
         case slrak_ivec2:num_components = 2; break;
         case slrak_ivec3:num_components = 3; break;
         case slrak_ivec4:num_components = 4; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -2220,6 +2222,7 @@ static void sl_ir_negate(struct ir_block *blk, struct ir_temp *chain_reg, struct
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -2230,6 +2233,7 @@ static void sl_ir_not(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
     case slrak_bvec2: num_components = 2; break;
     case slrak_bvec3: num_components = 3; break;
     case slrak_bvec4: num_components = 4; break;
+    default: break;
   }
   size_t n;
   for (n = 0; n < num_components; ++n) {
@@ -2438,6 +2442,7 @@ static void sl_ir_mul(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           }
         }
         break;
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2449,6 +2454,7 @@ static void sl_ir_mul(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_coords = 4; break;
       case slrak_mat3: num_coords = 9; break;
       case slrak_mat4: num_coords = 16; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
       sl_ir_f_mul(blk, chain_reg,  
@@ -2466,6 +2472,7 @@ static void sl_ir_mul(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_coords = 4; break;
       case slrak_mat3: num_coords = 9; break;
       case slrak_mat4: num_coords = 16; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
       sl_ir_f_mul(blk, chain_reg,  
@@ -2480,6 +2487,7 @@ static void sl_ir_mul(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_coords = 2; break;
       case slrak_ivec3: num_coords = 3; break;
       case slrak_ivec4: num_coords = 4; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
         sl_ir_i_mul(blk, chain_reg,  
@@ -2494,6 +2502,7 @@ static void sl_ir_mul(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_coords = 2; break;
       case slrak_ivec3: num_coords = 3; break;
       case slrak_ivec4: num_coords = 4; break;
+      default: break;
     }
     for (r = 0; r < num_coords; ++r) {
         sl_ir_i_mul(blk, chain_reg,  
@@ -2616,6 +2625,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           case slrak_mat2: num_components = 2; break;
           case slrak_mat3: num_components = 3; break;
           case slrak_mat4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_ir_f_div(blk, chain_reg, 
@@ -2635,6 +2645,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_ir_i_div(blk, chain_reg, 
@@ -2644,6 +2655,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         }
         break;
       }
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2655,6 +2667,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_components = 2; break;
       case slrak_mat3: num_components = 3; break;
       case slrak_mat4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_f_div(blk, chain_reg, 
@@ -2672,6 +2685,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_components = 2; break;
       case slrak_mat3: num_components = 3; break;
       case slrak_mat4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_f_div(blk, chain_reg, 
@@ -2686,6 +2700,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_i_div(blk, chain_reg, 
@@ -2700,6 +2715,7 @@ static void sl_ir_div(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_i_div(blk, chain_reg, 
@@ -2749,6 +2765,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           case slrak_mat2: num_components = 2; break;
           case slrak_mat3: num_components = 3; break;
           case slrak_mat4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_ir_f_add(blk, chain_reg, 
@@ -2768,6 +2785,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_ir_i_add(blk, chain_reg, 
@@ -2777,6 +2795,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         }
         break;
       }
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2788,6 +2807,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_components = 2; break;
       case slrak_mat3: num_components = 3; break;
       case slrak_mat4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_f_add(blk, chain_reg, 
@@ -2805,6 +2825,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_components = 2; break;
       case slrak_mat3: num_components = 3; break;
       case slrak_mat4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_f_add(blk, chain_reg, 
@@ -2819,6 +2840,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_i_add(blk, chain_reg, 
@@ -2833,6 +2855,7 @@ static void sl_ir_add(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_i_add(blk, chain_reg, 
@@ -2882,6 +2905,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           case slrak_mat2: num_components = 2; break;
           case slrak_mat3: num_components = 3; break;
           case slrak_mat4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_ir_f_sub(blk, chain_reg, 
@@ -2901,6 +2925,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
           case slrak_ivec2: num_components = 2; break;
           case slrak_ivec3: num_components = 3; break;
           case slrak_ivec4: num_components = 4; break;
+          default: break;
         }
         for (r = 0; r < num_components; ++r) {
           sl_ir_i_sub(blk, chain_reg, 
@@ -2910,6 +2935,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         }
         break;
       }
+      default: break;
     }
   }
   else if (left_kind == slrak_float) {
@@ -2921,6 +2947,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_components = 2; break;
       case slrak_mat3: num_components = 3; break;
       case slrak_mat4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_f_sub(blk, chain_reg, 
@@ -2938,6 +2965,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_mat2: num_components = 2; break;
       case slrak_mat3: num_components = 3; break;
       case slrak_mat4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_f_sub(blk, chain_reg, 
@@ -2952,6 +2980,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_i_sub(blk, chain_reg, 
@@ -2966,6 +2995,7 @@ static void sl_ir_sub(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       case slrak_ivec2: num_components = 2; break;
       case slrak_ivec3: num_components = 3; break;
       case slrak_ivec4: num_components = 4; break;
+      default: break;
     }
     for (r = 0; r < num_components; ++r) {
       sl_ir_i_sub(blk, chain_reg, 
@@ -3149,6 +3179,7 @@ static void sl_ir_inc(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -3168,6 +3199,7 @@ static void sl_ir_inc(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         case slrak_ivec2:num_components = 2; break;
         case slrak_ivec3:num_components = 3; break;
         case slrak_ivec4:num_components = 4; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -3177,6 +3209,7 @@ static void sl_ir_inc(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -3213,6 +3246,7 @@ static void sl_ir_dec(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         case slrak_mat2: num_components = 4; break;
         case slrak_mat3: num_components = 9; break;
         case slrak_mat4: num_components = 16; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -3232,6 +3266,7 @@ static void sl_ir_dec(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
         case slrak_ivec2:num_components = 2; break;
         case slrak_ivec3:num_components = 3; break;
         case slrak_ivec4:num_components = 4; break;
+        default: break;
       }
       size_t n;
       for (n = 0; n < num_components; ++n) {
@@ -3241,6 +3276,7 @@ static void sl_ir_dec(struct ir_block *blk, struct ir_temp *chain_reg, struct sl
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -3302,6 +3338,7 @@ static void sl_ir_init_lit(struct ir_block *blk, struct ir_temp *chain_reg, stru
         case slrak_mat3:  num_components = 9; break;
         case slrak_mat4:  num_components = 16; break;
           break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_ir_f_init_lit(blk, chain_reg, dst->local_frame_ ? frame->local_float_offset_ + dst->v_.regs_[n] + offset : dst->v_.regs_[n] + offset, src->v_.v_[n]);
@@ -3320,6 +3357,7 @@ static void sl_ir_init_lit(struct ir_block *blk, struct ir_temp *chain_reg, stru
         case slrak_mat3:  num_components = 9; break;
         case slrak_mat4:  num_components = 16; break;
           break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_ir_f_init_lit(blk, chain_reg, dst->local_frame_ ? frame->local_float_offset_ + dst->v_.regs_[n] + offset : dst->v_.regs_[n] + offset, src->v_.m_[n]);
@@ -3336,6 +3374,7 @@ static void sl_ir_init_lit(struct ir_block *blk, struct ir_temp *chain_reg, stru
         case slrak_ivec2: num_components = 2; break;
         case slrak_ivec3: num_components = 3; break;
         case slrak_ivec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_ir_i_init_lit(blk, chain_reg, dst->local_frame_ ? frame->local_int_offset_ + dst->v_.regs_[n] + offset : dst->v_.regs_[n] + offset, src->v_.iv_[n]);
@@ -3352,12 +3391,14 @@ static void sl_ir_init_lit(struct ir_block *blk, struct ir_temp *chain_reg, stru
         case slrak_bvec2: num_components = 2; break;
         case slrak_bvec3: num_components = 3; break;
         case slrak_bvec4: num_components = 4; break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         sl_ir_b_init_lit(blk, chain_reg, dst->local_frame_ ? frame->local_bool_offset_ + dst->v_.regs_[n] + offset : dst->v_.regs_[n] + offset, src->v_.bv_[n]);
       }
       break;
     }
+    default: break;
   }
 }
 
@@ -3495,6 +3536,7 @@ static void sl_ir_component_subscript(struct ir_block *blk, struct ir_temp *chai
       ir_instr_append_use(instr, ir_body_alloc_temp_banked_int(blk->body_, array_ra->v_.regs_[9]));
       ir_instr_append_use(instr, ir_body_alloc_temp_banked_int(blk->body_, array_ra->v_.regs_[15]));
     }
+    default: break;
   }
 }
 
@@ -3807,6 +3849,7 @@ struct ir_block *sl_ir_stmt(struct ir_block *blk, struct ir_temp *chain_reg, str
           case slsk_break:    join_chain = frame->break_chain_; break;
           case slsk_return:   join_chain = frame->return_chain_; break;
           case slsk_discard:  join_chain = frame->discard_chain_; break;
+          default: break;
         }
         struct ir_instr *rejoin = ir_block_append_instr(blk, SLIR_JOIN_EXEC_CHAINS);
         ir_instr_append_def(rejoin, join_chain);
@@ -3821,6 +3864,7 @@ struct ir_block *sl_ir_stmt(struct ir_block *blk, struct ir_temp *chain_reg, str
       case slsk_compound:
         blk = sl_ir_stmt(blk, chain_reg, frame, stmt->true_branch_);
         break;
+      default: break;
     }
 
     stmt = sl_stmt_next_execution_sibling(stmt);
@@ -3971,6 +4015,7 @@ struct ir_block *sl_ir_expr(struct ir_block *blk, struct ir_temp *chain_reg, str
         case exop_gt: sl_ir_gt(blk, chain_reg, frame, x, x->children_[0], x->children_[1]); break;
         case exop_eq: sl_ir_eq(blk, chain_reg, frame, x, x->children_[0], x->children_[1]); break;
         case exop_ne: sl_ir_ne(blk, chain_reg, frame, x, x->children_[0], x->children_[1]); break;
+        default: break;
       }
       break;
 
@@ -4147,6 +4192,7 @@ struct ir_block *sl_ir_expr(struct ir_block *blk, struct ir_temp *chain_reg, str
         case exop_div_assign: sl_ir_div(blk, chain_reg, frame, x, x->children_[0], x->children_[1]); break;
         case exop_add_assign: sl_ir_add(blk, chain_reg, frame, x, x->children_[0], x->children_[1]); break;
         case exop_sub_assign: sl_ir_sub(blk, chain_reg, frame, x, x->children_[0], x->children_[1]); break;
+        default: break;
       }
       sl_reg_emit_move(blk, chain_reg, frame, 
                        &x->base_regs_, &x->offset_reg_,
@@ -4213,6 +4259,7 @@ struct ir_block *sl_ir_expr(struct ir_block *blk, struct ir_temp *chain_reg, str
 
       return after_false_branch;
     }
+    default: break;
   }
 
   return blk;

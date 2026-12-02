@@ -238,6 +238,7 @@ int dd_write_bmp(const char *filename, struct sampler_2d *texture) {
       dd_write_rgba_bmp(fp, texture->mipmaps_[0].bitmap_, texture->mipmaps_[0].width_, texture->mipmaps_[0].height_, 
                         texture->mipmaps_[0].num_bytes_per_bitmap_row_);
       break;
+    default: break;
   }
 
   fclose(fp);

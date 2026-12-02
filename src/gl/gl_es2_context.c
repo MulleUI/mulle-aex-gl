@@ -511,6 +511,7 @@ int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_rend
     case gl_es2_renderbuffer_format_stencil16:
       num_bytes_per_pixel = 2;
       break;
+    default: break;
   }
 
   /* align to 16 bytes */

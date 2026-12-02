@@ -390,6 +390,7 @@ static int   token_starts_type( struct glsl_es1_stack *p)
       case PPTK_INVARIANT:
          next = peek_token( p, 1);
          return( next && next->tok_ == PPTK_VARYING);
+      default: break;
    }
 
    if( is_builtin_type( tk->tok_))
@@ -447,6 +448,7 @@ static int   parse_type_qualifier( struct glsl_es1_stack *p, int *qual)
             return( 1);
          }
          return( 0);
+      default: break;
    }
    return( 0);
 }
@@ -474,6 +476,7 @@ static int   parse_precision_qualifier( struct glsl_es1_stack *p, int *qual)
          *qual = SL_TYPE_QUALIFIER_LOW_PRECISION;
          ++p->pos_;
          return( 1);
+      default: break;
    }
    return( 0);
 }
@@ -883,6 +886,7 @@ static int   parse_parameter_declaration( struct glsl_es1_stack *p)
             parameter_qualifier = SL_PARAMETER_QUALIFIER_INOUT;
             ++p->pos_;
             break;
+         default: break;
       }
    }
 
@@ -1009,6 +1013,7 @@ static int   parse_primary_expression( struct glsl_es1_stack *p,
          }
          *out = expr;
          return( 0);
+      default: break;
    }
 
    /* Constructor for a built-in type. */
@@ -1397,6 +1402,7 @@ static int   parse_unary_expression( struct glsl_es1_stack *p,
                        "bitwise-not is reserved in GLSL 1");
          ++p->pos_;
          return( parse_unary_expression( p, out));
+      default: break;
    }
 
    return( parse_postfix_expression( p, out));
@@ -1680,6 +1686,7 @@ static int   parse_assignment_expression_inner( struct glsl_es1_stack *p,
             dx_error_loc( p->cc_->dx_, &op->situs_,
                           "bitwise-or-assignment is reserved in GLSL 1");
             break;
+         default: break;
       }
       sl_expr_free( rhs);
       *out = lhs;
@@ -2575,6 +2582,7 @@ static int   parse_statement_no_new_scope( struct glsl_es1_stack *p,
       case PPTK_CONTINUE:
       case PPTK_RETURN:
       case PPTK_DISCARD:  return( parse_jump_statement( p, out));
+      default: break;
    }
 
    return( parse_expression_statement( p, out));

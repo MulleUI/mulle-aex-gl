@@ -641,6 +641,7 @@ int sl_program_link(struct sl_program *prog) {
                 num_attribs = 4;
                 num_components = 4;
                 break;
+              default: break;
             }
             size_t attrib_index;
             for (attrib_index = 0; attrib_index < num_attribs; ++attrib_index) {
@@ -668,6 +669,7 @@ int sl_program_link(struct sl_program *prog) {
           case slrak_bvec4:
             dx_error(&prog->log_.dx_, "Boolean types in primitive assembly for attribute binding not supported");
             break;
+          default: break;
         }
       }
 

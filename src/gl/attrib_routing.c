@@ -98,6 +98,7 @@ static int attrib_routing_pair_up(struct attrib_routing *ar, struct sl_reg_alloc
         case slrak_mat3:  num_components = 9; break;
         case slrak_mat4:  num_components = 16; break;
           break;
+        default: break;
       }
       for (n = 0; n < num_components; ++n) {
         if (tgt->local_frame_ || src->local_frame_) {
@@ -129,6 +130,7 @@ static int attrib_routing_pair_up(struct attrib_routing *ar, struct sl_reg_alloc
       /* Nothing we can do for booleans .. Ignore */
       return SL_ERR_INTERNAL;
     }
+    default: break;
   }
 
   return SL_ERR_OK;

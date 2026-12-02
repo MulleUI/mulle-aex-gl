@@ -386,6 +386,7 @@ int sl_expr_temp_init(struct sl_expr_temp *slet, struct sl_type *t) {
        * initialized a global sampler uniform. */
       slet->kind_ = sletk_void;
       break;
+    default: break;
   }
   return 0;
 }
@@ -403,6 +404,7 @@ void sl_expr_temp_cleanup(struct sl_expr_temp *slet) {
       }
       break;
     }
+    default: break;
   }
 }
 

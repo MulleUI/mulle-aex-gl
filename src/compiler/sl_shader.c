@@ -488,6 +488,7 @@ int sl_shader_compile(struct sl_shader *sh) {
       debug_file_extension = ".debug";
       debug_file_prefix = "d";
       break;
+    default: break;
   };
   cr = glsl_es1_compiler_compile_mem(&cc, filename, sh->source_, sh->source_length_);
   const char *compilation_suffix = "";

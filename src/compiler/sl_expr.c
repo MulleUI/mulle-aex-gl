@@ -666,6 +666,7 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
         case sltk_bvec4:
           typematch = 1;
           break;
+        default: break;
       }
       if (!typematch) {
         dx_error_loc(dx, &x->op_loc_, "Array subscript on non-indexable type");
@@ -720,6 +721,7 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
           case sltk_mat4:
             num_components = 4;
             break;
+          default: break;
         }
         if (num_components) {
           if (((uint64_t)index_value.v_.i_) >= num_components) {
@@ -1145,6 +1147,7 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
              * would be a vec, and not a mat. */
             if (right_kind == sltk_float) typematch = 1;
             break;
+          default: break;
         }
       }
 
@@ -1196,6 +1199,7 @@ int sl_expr_validate(struct diags *dx, struct sl_type_base *tb, const struct sl_
              * would be a vec, and not a mat. */
             if (right_kind == sltk_float) typematch = 1;
             break;
+          default: break;
         }
       }
       if (!typematch) {
@@ -1280,6 +1284,7 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
           case sletk_bvec2: max_component = 2; break;
           case sletk_bvec3: max_component = 3; break;
           case sletk_bvec4: max_component = 4; break;
+          default: break;
         }
         if ((index_value.v_.i_ < 0) || (index_value.v_.i_ >= max_component)) {
           /* Index out of range on vec or mat value, should already have been reported by sl_expr_validate() */
@@ -1331,6 +1336,7 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
             r->kind_ = sletk_bool;
             r->v_.b_ = array_value.v_.bv_[index_value.v_.i_];
             break;
+          default: break;
         }
       }
       sl_expr_temp_cleanup(&array_value);
@@ -1472,6 +1478,7 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
           }
           break;
         }
+        default: break;
       }
 
       if (sl_expr_temp_copy(r, &result_value)) {
@@ -1636,6 +1643,7 @@ int sl_expr_eval(struct sl_type_base *tb, const struct sl_expr *x, struct sl_exp
           res = 0;
           sl_expr_temp_copy(r, &ropd);
           break;
+        default: break;
       }
       sl_expr_temp_cleanup(&lopd);
       sl_expr_temp_cleanup(&ropd);
@@ -2059,6 +2067,7 @@ static struct sl_type *sl_expr_type_uncached(struct sl_type_base *tb,
         case sltk_bvec2:
         case sltk_bvec3:
         case sltk_bvec4: return &tb->bool_;
+        default: break;
       }
       return NULL; /* should not have passed validation */
     }
@@ -2988,6 +2997,7 @@ static int sl_expr_alloc_register_main_pass(struct sl_type_base *tb, struct sl_r
         case slrak_bvec4:
           sl_reg_alloc_set_type(&x->base_regs_, &tb->bool_, ract->local_frame_);
           break;
+        default: break;
       }
       x->base_regs_.is_indirect_ = 1;
       r = r ? r : sl_reg_allocator_alloc(ract, &x->base_regs_);

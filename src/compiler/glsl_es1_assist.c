@@ -179,6 +179,7 @@ static int glsl_es1_sl_type_num_components(struct sl_type *t) {
       return 9;
     case sltk_mat4:
       return 16;
+    default: break;
   }
   return 0;
 }
@@ -203,6 +204,7 @@ static sl_type_kind_t glsl_es1_sl_type_scalar_kind(struct sl_type *t) {
     case sltk_bvec3:
     case sltk_bvec4:
       return sltk_bool;
+    default: break;
   }
   return sltk_invalid;
 }
@@ -219,6 +221,7 @@ static sl_component_conversion_t glsl_es1_sl_type_component_conversion(struct sl
           return slcc_float_to_int;
         case sltk_bool:
           return slcc_float_to_bool;
+        default: break;
       }
       break;
     case sltk_int:
@@ -229,6 +232,7 @@ static sl_component_conversion_t glsl_es1_sl_type_component_conversion(struct sl
           return slcc_int_to_int;
         case sltk_bool:
           return slcc_int_to_bool;
+        default: break;
       }
       break;
     case sltk_bool:
@@ -239,8 +243,10 @@ static sl_component_conversion_t glsl_es1_sl_type_component_conversion(struct sl
           return slcc_bool_to_int;
         case sltk_bool:
           return slcc_bool_to_bool;
+        default: break;
       }
       break;
+    default: break;
   }
   return slcc_invalid;
 }
@@ -309,6 +315,7 @@ struct sl_expr *glsl_es1_field_or_swizzle_selection(struct diags *dx, struct sl_
       case sltk_bool:
         component_noconv = slcc_bool_to_bool;
         break;
+      default: break;
     }
 
     for (n = 0; n < num_tgt_components; ++n) {
@@ -475,6 +482,7 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
       case sltk_bool:
         constant_conv = slcc_bool_to_bool;
         break;
+      default: break;
     }
 
     /* Set swizzle to known value (the constant (param=-1) 0 (component=0)) */
@@ -544,6 +552,7 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
                 }
               }
               break;
+            default: break;
           }
           break;
         }
@@ -574,6 +583,7 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
                 }
               }
               break;
+            default: break;
           }
           break;
         case sltk_mat4:
@@ -603,8 +613,10 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
                 }
               }
               break;
+            default: break;
           }
           break;
+        default: break;
       }
     }
     else {
@@ -695,6 +707,7 @@ struct sl_expr *glsl_es1_function_call_realize(struct diags *dx, struct sym_tabl
             swizzle[15].parameter_index_ = 0;
             swizzle[15].component_index_ = 0;
             break;
+          default: break;
         }
         // DONE
       }
