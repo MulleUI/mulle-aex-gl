@@ -23,6 +23,23 @@
 #include <stdio.h>
 #endif
 
+/* Export spec: same static/dynamic rules as MULLE__AEX__GL_GLOBAL.
+ * building the library -> dllexport, consuming the DLL -> dllimport,
+ * otherwise plain extern. */
+#if defined( _WIN32) || defined( __CYGWIN__)
+# if defined( MULLE__AEX__GL_BUILD)
+#  define SOURCE_GEN_DECL_SPEC extern __declspec( dllexport)
+# else
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define SOURCE_GEN_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define SOURCE_GEN_DECL_SPEC extern
+#  endif
+# endif
+#else
+# define SOURCE_GEN_DECL_SPEC
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -50,11 +67,11 @@ struct source_gen {
   int error_;
 };
 
-void sg_init(struct source_gen *sg);
-void sg_cleanup(struct source_gen *sg);
+SOURCE_GEN_DECL_SPEC void sg_init(struct source_gen *sg);
+SOURCE_GEN_DECL_SPEC void sg_cleanup(struct source_gen *sg);
 
-void sg_printf(struct source_gen *sg, const char *fmt, ...);
-void sg_finish(struct source_gen *sg);
+SOURCE_GEN_DECL_SPEC void sg_printf(struct source_gen *sg, const char *fmt, ...);
+SOURCE_GEN_DECL_SPEC void sg_finish(struct source_gen *sg);
 
 #ifdef __cplusplus
 } /* extern "C" */

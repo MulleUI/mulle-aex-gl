@@ -20,6 +20,23 @@
 #include "diags.h"
 #endif
 
+/* Export spec: same static/dynamic rules as MULLE__AEX__GL_GLOBAL.
+ * building the library -> dllexport, consuming the DLL -> dllimport,
+ * otherwise plain extern. */
+#if defined( _WIN32) || defined( __CYGWIN__)
+# if defined( MULLE__AEX__GL_BUILD)
+#  define SL_INFO_LOG_DECL_SPEC extern __declspec( dllexport)
+# else
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define SL_INFO_LOG_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define SL_INFO_LOG_DECL_SPEC extern
+#  endif
+# endif
+#else
+# define SL_INFO_LOG_DECL_SPEC
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -32,10 +49,10 @@ struct sl_info_log {
   char *gl_info_log_;
 };
 
-void sl_info_log_init(struct sl_info_log *log);
-void sl_info_log_cleanup(struct sl_info_log *log);
-void sl_info_log_get_log(struct sl_info_log *log, size_t bufsize, size_t *length_used, char *buf);
-void sl_info_log_clear(struct sl_info_log *log);
+SL_INFO_LOG_DECL_SPEC void sl_info_log_init(struct sl_info_log *log);
+SL_INFO_LOG_DECL_SPEC void sl_info_log_cleanup(struct sl_info_log *log);
+SL_INFO_LOG_DECL_SPEC void sl_info_log_get_log(struct sl_info_log *log, size_t bufsize, size_t *length_used, char *buf);
+SL_INFO_LOG_DECL_SPEC void sl_info_log_clear(struct sl_info_log *log);
 
 #ifdef __cplusplus
 } /* extern "C" */

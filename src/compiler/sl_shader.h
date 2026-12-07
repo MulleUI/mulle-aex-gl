@@ -43,6 +43,23 @@
 #include "sl_info_log.h"
 #endif
 
+/* Export spec: same static/dynamic rules as MULLE__AEX__GL_GLOBAL.
+ * building the library -> dllexport, consuming the DLL -> dllimport,
+ * otherwise plain extern. */
+#if defined( _WIN32) || defined( __CYGWIN__)
+# if defined( MULLE__AEX__GL_BUILD)
+#  define SL_SHADER_DECL_SPEC extern __declspec( dllexport)
+# else
+#  if defined( MULLE__AEX__GL_INCLUDE_DYNAMIC) || (defined( MULLE_INCLUDE_DYNAMIC) && ! defined( MULLE__AEX__GL_INCLUDE_STATIC))
+#   define SL_SHADER_DECL_SPEC extern __declspec( dllimport)
+#  else
+#   define SL_SHADER_DECL_SPEC extern
+#  endif
+# endif
+#else
+# define SL_SHADER_DECL_SPEC
+#endif
+
 enum sl_shader_type {
   SLST_INVALID_SHADER,
   SLST_VERTEX_SHADER,
@@ -110,16 +127,16 @@ struct sl_shader {
 
 };
 
-void sl_shader_init(struct sl_shader *sh);
-void sl_shader_cleanup(struct sl_shader *sh);
+SL_SHADER_DECL_SPEC void sl_shader_init(struct sl_shader *sh);
+SL_SHADER_DECL_SPEC void sl_shader_cleanup(struct sl_shader *sh);
 
-void sl_shader_set_type(struct sl_shader *sh, enum sl_shader_type typ);
+SL_SHADER_DECL_SPEC void sl_shader_set_type(struct sl_shader *sh, enum sl_shader_type typ);
 
 /* Set the sourcecode for the shader, consisting of zero or more fragments; each fragment's length
  * is either explicitly set using the lengths array, or implicitly derived from a null terminator if lengths is NULL. */
-int sl_shader_set_source(struct sl_shader *sh, size_t num_strings, const char *const *string_ptrs, const int *lengths);
+SL_SHADER_DECL_SPEC int sl_shader_set_source(struct sl_shader *sh, size_t num_strings, const char *const *string_ptrs, const int *lengths);
 
-int sl_shader_compile(struct sl_shader *sh);
+SL_SHADER_DECL_SPEC int sl_shader_compile(struct sl_shader *sh);
 
 #ifdef __cplusplus
 } /* extern "C" */

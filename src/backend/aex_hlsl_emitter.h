@@ -68,7 +68,7 @@ typedef enum aex_hlsl_stage {
 /* Emit HLSL for the shader into sg. Returns 0 on success, -1 if the shader uses
  * something the emitter cannot express (sg->error_ is also set). The caller must
  * have already compiled the shader (sl_shader::cu_ populated). */
-int aex_hlsl_emit_shader(struct source_gen *sg,
+AEX_HLSL_DECL_SPEC int aex_hlsl_emit_shader(struct source_gen *sg,
                          struct sl_shader *shader,
                          aex_hlsl_stage_t stage);
 
@@ -78,7 +78,7 @@ struct sl_uniform_table;
  * glUniform* and the CPU constant-buffer packing). Pass NULL for uniform_table to
  * get the plain per-shader declaration-order cbuffer. Returns 0 on success, -1 if
  * a uniform kind cannot yet be placed in a cbuffer. */
-int aex_hlsl_emit_program_shader(struct source_gen *sg,
+AEX_HLSL_DECL_SPEC int aex_hlsl_emit_program_shader(struct source_gen *sg,
                                  struct sl_shader *shader,
                                  aex_hlsl_stage_t stage,
                                  struct sl_uniform_table *uniform_table);

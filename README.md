@@ -2,7 +2,7 @@
 
 Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
 
-#### A software implementation of OpenGL ES 2.0
+#### Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
 
 `mulle-aex-gl` is a [mulle-sde](//github.com/mulle-sde) C library fork of
 [Aex-GL](https://github.com/kingletbv/aex-gl), a software implementation
@@ -75,14 +75,15 @@ backend is optional, sits behind one seam, and is chosen per context.
 | software | everywhere                                       | none (default path)
 | Vulkan   | Linux, where the Vulkan loader and headers exist | GLSL ES 1.00 to SPIR-V
 | D3D11    | Windows (mingw or Cygwin), also under Wine       | GLSL ES 1.00 to HLSL
-| Metal    | reserved seam, no device yet                     | none yet
+| Metal    | macOS, where the Metal framework exists          | GLSL ES 1.00 to MSL
 
 No build switch selects a backend. The Vulkan backend compiles when
-`<vulkan/vulkan.h>` is present and the D3D11 backend on Windows; everywhere
-else each one stubs itself out, so its `*_create()` returns NULL. Metal is
-reserved rather than absent: `src/backend/aex_metal_backend.h` fixes the same
-interface, and `aex_metal_backend_create()` returns NULL today, so macOS runs
-the software rasterizer until an Objective-C device path fills that seam.
+`<vulkan/vulkan.h>` is present, the D3D11 backend on Windows and the Metal
+backend on macOS; everywhere else each one stubs itself out, so its
+`*_create()` returns NULL. The Metal device, command queue and draw code is an
+Apple-only Objective-C adapter (`src/backend/metal/aex_metal_adapter.m`) behind
+the same pure-C seam (`src/backend/aex_metal_backend.h`), so nothing above
+`aex_backend.h` knows what language the backend is written in.
 
 A backend is a `struct aex_backend` (`src/backend/aex_backend.h`) installed on
 the current context with `aex_gl_es2_set_backend()`. Because `create` returns
@@ -114,11 +115,12 @@ mulle-sde -d demo craft
 mulle-sde -d demo run nanovg --backend software
 mulle-sde -d demo run nanovg --backend vulkan
 mulle-sde -d demo run nanovg --backend d3d11
+mulle-sde -d demo run nanovg --backend metal
 ```
 
-The `d3d11-*` and `vulkan-*` suites in `test/` are the reference usage and the
-per-feature tests; `29-metal-probe` is the placeholder probe for the Metal
-seam. See [test/README.md](test/README.md).
+The `d3d11-*`, `vulkan-*` and `metal-*` suites in `test/` are the reference
+usage and the per-feature tests; `29-metal-probe` is the Metal device probe.
+See [test/README.md](test/README.md).
 
 
 ### You are here
@@ -163,7 +165,7 @@ Install the requirements:
 
 | Requirements                                 | Description
 |----------------------------------------------|-----------------------
-| [mulle-cpp-engine](https://github.com/mulle-cc/mulle-cpp-engine)             | Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
+| [mulle-cpp-engine](https://github.com/mulle-cc/mulle-cpp-engine)             | A pure-C C preprocessor engine for `mulle-cc`, `mulle-cpp` and the GLSL ES
 
 Download the latest [tar](https://github.com/MulleUI/mulle-aex-gl/archive/refs/tags/latest.tar.gz) or [zip](https://github.com/MulleUI/mulle-aex-gl/archive/refs/tags/latest.zip) archive and unpack it.
 
@@ -181,22 +183,6 @@ cmake --install build --config Release
 ```
 
 ## Third-party notices
-
-Generated or published upstream code is fetched at a pinned revision, never
-committed. See [3rdparty/README.md](3rdparty/README.md) for the full list.
-
-* **Khronos GLES2 headers** — the Windows fallback of `src/GLES2/gl2.h` is
-  fetched by [3rdparty/fetch-khronos-headers.sh](3rdparty/fetch-khronos-headers.sh)
-  from the Khronos OpenGL/EGL registries at pinned revisions (MIT/Apache-2.0).
-  The copy is not stored in this repository.
-* **dEQP / VK-GL-CTS** — the GLES2 conformance suite is cloned at a pinned
-  revision by [test/deqp/build-deqp.sh](test/deqp/build-deqp.sh); no dEQP code
-  is committed.
-* **NanoVG** — the benchmark sources under
-  [demo/bench/nanovg/](demo/bench/nanovg/README.md) are vendored (NanoVG and
-  FontStash zlib, stb public domain).
-* **Natural Earth** — the `world` demo's coastline data
-  ([3rdparty/world/](3rdparty/README.md)) is public domain.
 
 The PixiJS filter shaders adapted in `demo/src/main-pixi-filters.c` come from
 [pixi-filters](https://github.com/pixijs/filters) and are MIT-licensed; see

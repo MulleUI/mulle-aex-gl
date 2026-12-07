@@ -47,3 +47,36 @@ export MULLE_SDE_CRAFT_TARGET="craftorder"
 export VALGRIND_OPTIONS="-q --error-exitcode=77 --leak-check=full --num-callers=500 --track-origins=yes --suppressions=../valgrind.suppressions"
 
 
+#
+#
+#
+
+
+#
+#
+#
+
+
+#
+#
+#
+
+
+#
+#
+#
+export TEST_PROJECT_URL="https://github.com/MulleUI/mulle-aex-gl/archive/latest.tar.gz"
+
+
+#
+#
+#
+export TEST_PROJECT_NODETYPE="tar"
+
+
+#
+#
+#
+export TEST_PROJECT_TAG="latest"
+
+
