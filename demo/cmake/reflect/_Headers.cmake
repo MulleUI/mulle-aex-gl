@@ -15,6 +15,7 @@ src/reflect
 src/generic
 src
 ../src/reflect
+../src/generic
 ../src/GLES2
 ../src/backend
 ../src/backend/metal
@@ -40,6 +41,7 @@ src/reflect/_demo-include-private.h
 # contents selected with patternfile ??-header--private-generic-headers
 #
 set( PRIVATE_GENERIC_HEADERS
+../src/generic/include-private.h
 src/generic/include-private.h
 )
 
@@ -64,6 +66,7 @@ src/reflect/_demo-provide.h
 # contents selected with patternfile ??-header--public-generic-headers
 #
 set( PUBLIC_GENERIC_HEADERS
+../src/generic/include.h
 src/generic/include.h
 )
 

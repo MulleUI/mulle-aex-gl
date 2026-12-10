@@ -1,7 +1,5 @@
 # mulle-aex-gl
 
-Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
-
 #### Part of [MulleUI](https://github.com/MulleUI) — UIKit-shaped modular GUI libraries for mulle-objc.
 
 `mulle-aex-gl` is a [mulle-sde](//github.com/mulle-sde) C library fork of
@@ -133,22 +131,76 @@ See [test/README.md](test/README.md).
 
 ## Add
 
-Use [mulle-sde](https://mulle-sde.github.io/) to add mulle-aex-gl to your project:
+
+
+
+
+### Add mulle-aex-gl as a cmake subproject
+
+In your code include its header:
+
+``` c
+#include <mulle-aex-gl/mulle-aex-gl.h>
+```
+
+Add mulle-aex-gl and its dependencies to your `CMakeLists.txt` with
+[FetchContent](https://cmake.org/cmake/help/latest/module/FetchContent.html):
+
+``` cmake
+include( FetchContent)
+
+include_directories( SYSTEM "${CMAKE_BINARY_DIR}/include")
+
+set( STDTHREADS_TAG "master" CACHE STRING "branch or tag to fetch stdthreads from")
+
+FetchContent_Declare( STDTHREADS
+   GIT_REPOSITORY 
+   GIT_TAG        "${STDTHREADS_TAG}")
+FetchContent_MakeAvailable( STDTHREADS)
+
+set( PTHREAD_TAG "master" CACHE STRING "branch or tag to fetch pthread from")
+
+FetchContent_Declare( PTHREAD
+   GIT_REPOSITORY 
+   GIT_TAG        "${PTHREAD_TAG}")
+FetchContent_MakeAvailable( PTHREAD)
+
+set( MULLE__CORE_TAG "master" CACHE STRING "branch or tag to fetch mulle-core from")
+
+FetchContent_Declare( MULLE__CORE
+   GIT_REPOSITORY https://github.com/mulle-core/mulle-core.git
+   GIT_TAG        "${MULLE__CORE_TAG}")
+FetchContent_MakeAvailable( MULLE__CORE)
+
+set( MULLE__CPP__LEXER_TAG "master" CACHE STRING "branch or tag to fetch mulle-cpp-lexer from")
+
+FetchContent_Declare( MULLE__CPP__LEXER
+   GIT_REPOSITORY https://github.com/mulle-cc/mulle-cpp-lexer.git
+   GIT_TAG        "${MULLE__CPP__LEXER_TAG}")
+FetchContent_MakeAvailable( MULLE__CPP__LEXER)
+
+set( MULLE__CPP__ENGINE_TAG "master" CACHE STRING "branch or tag to fetch mulle-cpp-engine from")
+
+FetchContent_Declare( MULLE__CPP__ENGINE
+   GIT_REPOSITORY https://github.com/mulle-cc/mulle-cpp-engine.git
+   GIT_TAG        "${MULLE__CPP__ENGINE_TAG}")
+FetchContent_MakeAvailable( MULLE__CPP__ENGINE)
+
+set( MULLE__AEX__GL_TAG "master" CACHE STRING "branch or tag to fetch mulle-aex-gl from")
+
+FetchContent_Declare( MULLE__AEX__GL
+   GIT_REPOSITORY https://github.com/MulleUI/mulle-aex-gl.git
+   GIT_TAG        "${MULLE__AEX__GL_TAG}")
+FetchContent_MakeAvailable( MULLE__AEX__GL)
+
+target_link_libraries( ${PROJECT_NAME} PUBLIC mulle-aex-gl)
+```
+
+Or add to your mulle-sde project with:
 
 ``` sh
 mulle-sde add github:MulleUI/mulle-aex-gl
 ```
-
-To only add the sources of mulle-aex-gl with dependency
-sources use [clib](https://github.com/clibs/clib):
-
-
-``` sh
-clib install --out src/MulleUI MulleUI/mulle-aex-gl
-```
-
-Add `-isystem src/MulleUI` to your `CFLAGS` and compile all the sources that were downloaded with your project.
-
 
 ## Install
 

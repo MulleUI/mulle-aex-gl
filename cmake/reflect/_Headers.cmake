@@ -20,10 +20,10 @@ src/compiler
 src/compiler/pp
 src/egl
 src/gl
+src
 src/raster
 src/shader
 src/util
-src
 )
 
 #
@@ -41,9 +41,24 @@ src/generic/include-private.h
 )
 
 #
-# contents selected with patternfile ??-header--private-headers
+# contents selected with patternfile ??-header--public-generated-headers
 #
-set( PRIVATE_HEADERS
+set( PUBLIC_GENERATED_HEADERS
+src/reflect/_mulle-aex-gl-include.h
+src/reflect/_mulle-aex-gl-provide.h
+)
+
+#
+# contents selected with patternfile ??-header--public-generic-headers
+#
+set( PUBLIC_GENERIC_HEADERS
+src/generic/include.h
+)
+
+#
+# contents selected with patternfile ??-header--public-headers
+#
+set( PUBLIC_HEADERS
 src/GLES2/gl2ext.h
 src/GLES2/gl2.h
 src/backend/aex_attrib_fetch.h
@@ -96,6 +111,7 @@ src/gl/gl_es2_impl_types.h
 src/gl/gl_es2_log.h
 src/gl/sampler_2d.h
 src/gl/thread_context.h
+src/mulle-aex-gl.h
 src/raster/blend.h
 src/raster/blitter.h
 src/raster/clipping_stage.h
@@ -122,27 +138,5 @@ src/util/perspective_division.h
 src/util/ref_range_allocator.h
 src/util/sha1.h
 src/util/source_gen.h
-)
-
-#
-# contents selected with patternfile ??-header--public-generated-headers
-#
-set( PUBLIC_GENERATED_HEADERS
-src/reflect/_mulle-aex-gl-include.h
-src/reflect/_mulle-aex-gl-provide.h
-)
-
-#
-# contents selected with patternfile ??-header--public-generic-headers
-#
-set( PUBLIC_GENERIC_HEADERS
-src/generic/include.h
-)
-
-#
-# contents selected with patternfile ??-header--public-headers
-#
-set( PUBLIC_HEADERS
-src/mulle-aex-gl.h
 )
 
