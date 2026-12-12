@@ -1,0 +1,11 @@
+# Headers listed here are installed but never appear in the envelope header.
+# The *_inc.h files are code fragments, not standalone headers: including
+# them from the provide header splices a bare `for(;;)` into the translation
+# unit. Everything else under src/ is a public header (see 48598b0).
+*[_-]private.h
+private.h
+*_inc.h
+# The GLES2 compatibility shim is included as <GLES2/gl2.h> and installed
+# separately into include/GLES2. Pulling it into the envelope would redefine
+# every gl* name for consumers that just want the aex_gl_es2_* API.
+src/GLES2/*.h

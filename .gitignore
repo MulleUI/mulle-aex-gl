@@ -32,8 +32,10 @@ test*/**/*.tmp.*
 
 # upstream aex-gl artifact ignores
 
-# Prerequisites
-*.d
+# No `*.d` rule here on purpose: it was meant for make dependency files, but
+# this fork builds with CMake/Ninja (nothing writes *.d any more) and the glob
+# also hides the mulle-sde `match.d` / `ignore.d` configuration directories,
+# whose files are tracked.
 
 # Compiled Object files
 *.slo

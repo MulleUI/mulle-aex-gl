@@ -1,0 +1,5 @@
+extras/egl_impl/**
+extras/AexGL-DLL
+extras/AexGL-DLL/**
+extras/tester
+extras/tester/**
