@@ -18,13 +18,23 @@
 
 /* Helper functions for parsing GLSL ES 1. */
 
+#include <stddef.h>
+
+#include "situs.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+struct diags;
+struct glsl_es1_compiler;
 struct sl_expr;
-struct situs;
+struct sl_function;
 struct sl_stmt;
+struct sl_type;
+struct sl_type_base;
+struct sl_variable;
+struct sym_table;
 
 struct glsl_es1_function_call_parameter {
   struct sl_expr *expr_;
