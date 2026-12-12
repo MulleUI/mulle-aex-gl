@@ -14,6 +14,8 @@ set( INCLUDE_DIRS
 src/reflect
 src/generic
 src/GLES2
+src/raster
+src/shader
 src/backend
 src/backend/metal
 src/compiler
@@ -21,8 +23,6 @@ src/compiler/pp
 src/egl
 src/gl
 src
-src/raster
-src/shader
 src/util
 )
 
@@ -38,6 +38,22 @@ src/reflect/_mulle-aex-gl-include-private.h
 #
 set( PRIVATE_GENERIC_HEADERS
 src/generic/include-private.h
+)
+
+#
+# contents selected with patternfile ??-header--private-headers
+#
+set( PRIVATE_HEADERS
+src/GLES2/gl2ext.h
+src/GLES2/gl2.h
+src/raster/rasterizer_core_inc.h
+src/shader/builtins_binding_inc.h
+src/shader/sl_binop_snippet_inc.h
+src/shader/sl_octonop_snippet_inc.h
+src/shader/sl_quadop_snippet_inc.h
+src/shader/sl_senop_snippet_inc.h
+src/shader/sl_ternop_snippet_inc.h
+src/shader/sl_unop_snippet_inc.h
 )
 
 #
@@ -59,8 +75,6 @@ src/generic/include.h
 # contents selected with patternfile ??-header--public-headers
 #
 set( PUBLIC_HEADERS
-src/GLES2/gl2ext.h
-src/GLES2/gl2.h
 src/backend/aex_attrib_fetch.h
 src/backend/aex_backend.h
 src/backend/aex_d3d11_backend.h
@@ -117,20 +131,12 @@ src/raster/blitter.h
 src/raster/clipping_stage.h
 src/raster/fragment_buffer.h
 src/raster/primitive_assembly.h
-src/raster/rasterizer_core_inc.h
 src/raster/rasterizer.h
 src/raster/viewport_transformation.h
-src/shader/builtins_binding_inc.h
 src/shader/builtins.h
-src/shader/sl_binop_snippet_inc.h
 src/shader/sl_execution.h
-src/shader/sl_octonop_snippet_inc.h
-src/shader/sl_quadop_snippet_inc.h
 src/shader/sl_reg_move.h
 src/shader/sl_reg_move_simd.h
-src/shader/sl_senop_snippet_inc.h
-src/shader/sl_ternop_snippet_inc.h
-src/shader/sl_unop_snippet_inc.h
 src/util/data_buffer.h
 src/util/debug_dump.h
 src/util/named_object_table.h

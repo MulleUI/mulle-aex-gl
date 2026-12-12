@@ -13,8 +13,6 @@
 #define _mulle__aex__gl__provide_h__
 
 
-#include "gl2.h"
-#include "gl2ext.h"
 #include "aex_attrib_fetch.h"
 #include "aex_backend.h"
 #include "aex_d3d11_backend.h"
@@ -71,19 +69,11 @@
 #include "fragment_buffer.h"
 #include "primitive_assembly.h"
 #include "rasterizer.h"
-#include "rasterizer_core_inc.h"
 #include "viewport_transformation.h"
 #include "builtins.h"
-#include "builtins_binding_inc.h"
-#include "sl_binop_snippet_inc.h"
 #include "sl_execution.h"
-#include "sl_octonop_snippet_inc.h"
-#include "sl_quadop_snippet_inc.h"
 #include "sl_reg_move.h"
 #include "sl_reg_move_simd.h"
-#include "sl_senop_snippet_inc.h"
-#include "sl_ternop_snippet_inc.h"
-#include "sl_unop_snippet_inc.h"
 #include "data_buffer.h"
 #include "debug_dump.h"
 #include "named_object_table.h"
