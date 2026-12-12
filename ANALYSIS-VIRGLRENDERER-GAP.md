@@ -489,7 +489,7 @@ The claims that matter most, and the command that checked each one.
 
 | Claim | Check |
 |---|---|
-| 142/142 GLES2 core entry points | `grep -c GL_APICALL 3rdparty/khronos/GLES2/gl2.h` = 142; `grep -c 'GL_ES2_FUNCTION_ID(' src/gl/gl_es2_impl.c` = 144 (142 GL + `run_debug_shader`, `get_shader_debug_string`); `grep -cE '^#define gl[A-Z]' src/GLES2/gl2.h` = 142 |
+| 142/142 GLES2 core entry points | 142 `#define glX aex_gl_es2_X` lines in `src/GLES2/gl2.h`, every one of which `test/113-egl-proc-table` resolves through `eglGetProcAddress`; `grep -c 'GL_ES2_FUNCTION_ID(' src/gl/gl_es2_impl.c` = 144 (142 GL + `run_debug_shader`, `get_shader_debug_string`) |
 | total ~101.6k LOC | `find src -name '*.[ch]' \| xargs wc -l` = 101,598 |
 | the 9 module sizes quoted | `wc -l` on each file |
 | **multiple contexts, TLS current, default fallback** | `src/thread_context.{c,h}`; `gl_es2_ctx()` at `gl_es2_context.c:826`; comment at `:833-837`; `is_egl_context_` comment at `:562` |

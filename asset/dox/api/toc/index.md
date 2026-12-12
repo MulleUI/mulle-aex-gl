@@ -56,13 +56,15 @@ through macros in `src/gl/gl_es2_impl_types.h`:
 - `GL_ES2_DECLARATOR_ATTRIB` is empty.
 
 You can call the `aex_gl_es2_*` names directly (that is what the tests do) or
-include `src/GLES2/gl2.h`, which pulls in the real Khronos types/constants and
-`#define`s every standard `gl*` name onto its `aex_gl_es2_*` entry point.
+include `src/GLES2/gl2.h`, which defines the standard GLES2 types and constants
+itself and `#define`s every standard `gl*` name onto its `aex_gl_es2_*` entry
+point.
 
 **GLSL constants are `GL_ES2_`-prefixed.** The library defines its own constant
 set (`GL_ES2_COLOR_BUFFER_BIT`, `GL_ES2_TRIANGLE_STRIP`, `GL_ES2_TEXTURE_2D`,
-…) in `src/gl/gl_es2_impl.h`. Note these are **not** the Khronos `GL_` names; when
-you include `src/GLES2/gl2.h` you get the Khronos `GL_` names and should use those.
+…) in `src/gl/gl_es2_impl.h`. Note these are **not** the standard `GL_` names;
+when you include `src/GLES2/gl2.h` you get the standard `GL_` names, each one a
+`#define` onto its `GL_ES2_` counterpart, and should use those.
 
 **Objects are reference-counted through attachments.** Shaders survive
 `glDetachShader` while a linked program still references them; textures and
@@ -432,11 +434,13 @@ since the feature set never changes). The advertised extension set is
 
 ### 3.8. `GLES2/gl2.h` — standard-name compatibility header
 
-Pulls in the real Khronos GLES2 types/constants (via `#include_next`, or the
-fetched `3rdparty/khronos` copy on Windows) and `#define`s each standard `gl*`
-name onto its `aex_gl_es2_*` entry point, e.g. `#define glClear aex_gl_es2_Clear`.
-The header itself is the source of truth for the proc table (test
-`113-egl-proc-table` reads these `#define`s).
+Self-contained: defines the GLES2 types (`GLenum`, `GLuint`, …) and all 302
+core `GL_` constants, each constant a `#define` onto its `GL_ES2_*` counterpart
+in `src/gl/gl_es2_impl.h`. No Khronos header is involved. It then `#define`s
+each standard `gl*` name onto its `aex_gl_es2_*` entry point, e.g.
+`#define glClear aex_gl_es2_Clear`. The header itself is the source of truth for
+the proc table (test `113-egl-proc-table` reads these `#define`s).
+`GLES2/gl2ext.h` adds the tokens of the six supported `GL_OES_*` extensions.
 
 ### 3.9. `glsl_es1_compiler.h`, `gl_es_1.h`, `sl_defs.h` — GLSL front end
 
@@ -521,7 +525,7 @@ the GLES2 entry points above.
 
 - `aex_gl_es2_context_init`'s first argument is the RGBA bit count and **must be
   32**; the parameter order is `(rgba, stencil, depth, width, height)`.
-- The `GL_ES2_*` constants are **not** the Khronos `GL_*` constants; e.g. clear
+- The `GL_ES2_*` constants are **not** the standard `GL_*` constants; e.g. clear
   with `GL_ES2_COLOR_BUFFER_BIT`, not `GL_COLOR_BUFFER_BIT`, when not including
   `gl2.h`.
 - `gl_es2_ctx()` returns a **locked** context; always pair it with

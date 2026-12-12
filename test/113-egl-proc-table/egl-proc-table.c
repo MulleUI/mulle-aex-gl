@@ -128,8 +128,8 @@ static int   check_gl2_h( FILE *f, const char *path)
       if( sscanf( line, "#define %127s %127s", name, symbol) != 2)
          continue;
 
-      /* The include guard and GL_GLES_PROTOTYPES do not map a gl* name onto an
-       * aex_gl_es2_* entry point, so they are not entry points. */
+      /* A `#define gl*` whose right-hand side is not an aex_gl_es2_* name is
+       * not an entry point mapping. */
       if( strncmp( symbol, "aex_gl_es2_", 11))
          continue;
 

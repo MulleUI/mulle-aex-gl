@@ -16,16 +16,6 @@ include( Environment)
 
 include( Files)
 
-# The demo compiles the library sources and, on platforms without a system
-# <GLES2/gl2.h> (e.g. mingw), the GLES2 wrapper falls back to the Khronos
-# headers fetched into ../3rdparty/khronos by 3rdparty/fetch-khronos-headers.sh
-# (not stored in the repository). Those headers use
-# #include <GLES2/...> / <KHR/...>, so their parent directory must be on the
-# include path. Only add it when the fetched tree is present (in-tree build).
-if( EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/khronos")
-   include_directories( "${CMAKE_CURRENT_SOURCE_DIR}/../3rdparty/khronos")
-endif()
-
 include( IDESupport OPTIONAL)
 
 include( Dependencies OPTIONAL)
