@@ -25,8 +25,15 @@ unverified. Before any three-platform claim, someone needs `mulle-sde craft`,
 
 ## dEQP-GLES2: 0 failures across ~18,300 executed cases
 
-Run 2026-12-12 against the opt-in EGL shim (`-DAEX_EGL=ON`), dEQP
-`vulkan-cts-1.4.7.1-377-g05ca62d`, config `rgba8888d32s8ms0`, pbuffer 256x256.
+Two different runs, both green. Do not "correct" one against the other:
+
+* **The public conformance claim** lives in `cola/info.md.bud` and renders into
+  `README.md`: the GLES2 mustpass list (`aosp_mustpass/main/gles2-main.txt`,
+  17,165 cases) runs with 0 failures (16,668 pass, 494 NotSupported,
+  3 CompatibilityWarning). The mustpass list is what conformance means.
+* **The full tree** (`dEQP-GLES2.*`, 19,825 cases, superset of mustpass) was
+  run on 2026-12-12 against the opt-in EGL shim: 18,327 cases executed, zero
+  failures. Numbers below.
 
 | group | executed | pass | not supported | **fail** |
 |---|---|---|---|---|
@@ -38,12 +45,12 @@ Run 2026-12-12 against the opt-in EGL shim (`-DAEX_EGL=ON`), dEQP
 | stress (own run) | 267 | 182 | 85 | **0** |
 | performance | 286 seen of 1,783 | — | — | — |
 
-`dEQP-GLES2.*` is 19,825 cases in total. 18,061 were started inside a 3600 s
-window and 18,060 of them finished (the last one was cut off): 17,473 pass,
-584 not-supported, 3 compatibility warnings, **0 fail**. The 584
-`NotSupported` are capability-gated (no vertex texture units, no float render
-targets, OOM tests disabled). Adding the separate stress run gives **18,327
-executed cases with zero failures**.
+Run details: dEQP `vulkan-cts-1.4.7.1-377-g05ca62d`, config
+`rgba8888d32s8ms0`, pbuffer 256x256, `-DAEX_EGL=ON`. 18,061 cases were started
+inside a 3600 s window and 18,060 finished (the last one was cut off); the
+separate stress run adds 267. The 584 `NotSupported` are capability-gated (no
+vertex texture units, no float render targets, OOM tests disabled), not
+failures.
 
 **Never completed: `dEQP-GLES2.performance.*`** — 1,783 timing-measurement
 cases, inherently slow, and not a pass/fail conformance signal. Do not spend an

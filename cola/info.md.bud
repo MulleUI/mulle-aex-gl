@@ -31,6 +31,22 @@ mulle-aex-gl has been verified against dEQP-GLES2: the complete GLES2 mustpass l
 CompatibilityWarning). See [test/deqp/README.md](test/deqp/README.md) for how to
 reproduce it.
 
+### Platform verification
+
+| Platform | Status |
+|---|---|
+| Linux   | build, test suite 109/109, full dEQP-GLES2 green |
+| Windows | build with mingw-clang, test suite 109/109 (18 skipped), run under Wine |
+| macOS   | not verified |
+
+macOS has no CI job and has never been built or tested in this tree, so the
+Metal backend and the SDL3 demo are unverified there. Do not read the
+platform table as a three-platform guarantee.
+
+Verification details — which suite covers what, the numbers behind each row,
+and the traps that make a red run look real when it is not — are in
+[VERIFICATION.md](VERIFICATION.md).
+
 
 ## Backends
 
