@@ -14,7 +14,9 @@
  * Every case below is here because one of these paths was broken at some point;
  * the expected pixel is the value the shader must produce.
  *
- * Output policy: nothing on stdout (no golden), diagnostics on stderr.
+ * Output policy: one line on stdout on success, so the golden catches a
+ * silent no-op; diagnostics and the per-case failures go to stderr. A failure
+ * also prints to stdout, which mismatches the golden, and exits nonzero.
  */
 
 #include <mulle-aex-gl/gl_es2_impl.h>
@@ -382,7 +384,10 @@ int   main( int argc, char *argv[])
    if( failures)
    {
       fprintf( stderr, "%zu cases failed\n", failures);
+      printf( "matrix-ops: FAILED\n");
       return( 1);
    }
+
+   printf( "headless GLES2 matrix component access OK\n");
    return( 0);
 }
