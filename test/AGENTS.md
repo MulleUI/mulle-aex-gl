@@ -111,6 +111,18 @@ A clean build is not a verification. Before you say a task is done:
 5. If you could not verify something, say so explicitly. Never claim success
    from a compile alone.
 
+### BEFORE RE-RUNNING A SUITE: read `../VERIFICATION.md`
+
+It records the real dEQP-GLES2 results and the suite numbers for Linux and
+Windows. dEQP-GLES2 is **0 failures across ~18,300 executed cases**; only the
+`performance.*` timing suite is un-run, and it is not a conformance signal.
+Re-run one group (`test/deqp/run-deqp.sh '<pattern>'`), not the whole suite.
+
+Windows caveat: the harness drives tests through `winedbg`, which sometimes
+hangs at exit and reports `TEST CRASHED (124)`. The Windows leg is serial, so
+one hang aborts the rest of the run. Confirm with `wine <exe>` directly before
+believing a red result.
+
 🚨 **YOU MUST HAVE RUN THIS COMMAND WHEN WORKING WITH MULTIPLE PROJECTS** 🚨
 
 ```bash

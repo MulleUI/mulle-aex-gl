@@ -111,6 +111,24 @@ A clean build is not a verification. Before you say a task is done:
 5. If you could not verify something, say so explicitly. Never claim success
    from a compile alone.
 
+### BEFORE RE-RUNNING A SUITE: read `VERIFICATION.md`
+
+`VERIFICATION.md` records what has actually been run, with real numbers, and
+which platforms are still unverified. **Check it before launching dEQP or a
+full test run.** Re-confirming a recorded green result wastes hours; re-run
+only the group your change touches.
+
+Current headlines (2026-12-13), so you do not have to open the file to avoid
+the two classic mistakes:
+
+* dEQP-GLES2 is **0 failures across ~18,300 executed cases** (functional,
+  accuracy, capability, info, stress). Only `performance.*` is un-run, and
+  that is a timing suite, not conformance — do not burn an hour "finishing"
+  it.
+* Linux and Windows suites are 109/109. **macOS has never been built or
+  tested here** — never call this a three-platform release without a real
+  macOS run.
+
 🚨 **YOU MUST HAVE RUN THIS COMMAND WHEN WORKING WITH MULTIPLE PROJECTS** 🚨
 
 ```bash
