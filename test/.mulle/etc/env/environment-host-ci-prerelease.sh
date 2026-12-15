@@ -17,24 +17,6 @@ export MULLE__AEX__GL_BRANCH="prerelease"
 
 
 #
-# mulle-core nodetype: ${MULLE__CORE_NODETYPE:-tar}
-#
-export MULLE__CORE_NODETYPE="git"
-
-
-#
-# mulle-core url: ${MULLE__CORE_URL:-https://github.com/mulle-core/mulle-core/archive/${MULLE_TAG}.tar.gz}
-#
-export MULLE__CORE_URL="https://github.com/mulle-core/mulle-core.git"
-
-
-#
-# mulle-core branch: ${MULLE__CORE_BRANCH}
-#
-export MULLE__CORE_BRANCH="prerelease"
-
-
-#
 # mulle-cpp-engine nodetype: ${MULLE__CPP__ENGINE_NODETYPE:-tar}
 #
 export MULLE__CPP__ENGINE_NODETYPE="git"

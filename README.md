@@ -27,6 +27,10 @@ render falls back to the software rasterizer.
 
 
 
+## Documentation & Guides
+
+* [API Summary](asset/dox/api/toc)
+
 
 ## Status
 
