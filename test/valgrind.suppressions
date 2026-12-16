@@ -27,10 +27,12 @@
 #
 # The Vulkan tests do hit third-party leaks. Creating a VkInstance loads the
 # driver (Mesa/lavapipe) and, through it, dbus; those libraries keep a few
-# allocations alive at exit. The three records below are all inside
-# libvulkan/libdbus/libc, reached from vkCreateInstance -- nothing in
-# mulle-aex-gl owns them. They are suppressed so the Vulkan tests can run under
-# valgrind with --error-exitcode=77 like the rest of the suite.
+# allocations alive at exit. The records below are all inside
+# libvulkan/libdbus/libc, reached from the Vulkan loader calls that
+# aex_vulkan_backend_create makes (vkCreateInstance and
+# vkEnumerateInstanceExtensionProperties) -- nothing in mulle-aex-gl owns them.
+# They are suppressed so the Vulkan tests can run under valgrind with
+# --error-exitcode=77 like the rest of the suite.
 
 {
    vulkan-instance-dbus
@@ -39,7 +41,6 @@
    ...
    fun:dbus_bus_register
    ...
-   fun:vkCreateInstance
    fun:aex_vulkan_backend_create
    ...
 }
@@ -63,6 +64,86 @@
    ...
    fun:vkCreateInstance
    fun:aex_vulkan_backend_create
+   ...
+}
+
+# The NVIDIA Vulkan shader compiler reads its own uninitialised stack while
+# translating SPIR-V (the "Uninitialised value was created by a stack
+# allocation" origin points inside libnvidia-glvkspirv.so, reached from
+# vk_draw -> _nv002nvvm). It is closed-source driver internals, not a value
+# mulle-aex-gl hands to the driver: the same test is clean when the software
+# rasterizer is used. These records match only a report whose top frame is in
+# the driver, so an uninitialised read that starts in mulle-aex-gl still fails
+# the suite. Recorded 2026-12-16 against NVIDIA 580.196.07.
+
+{
+   nvidia-vulkan-spirv-cond
+   Memcheck:Cond
+   obj:*/libnvidia-glvkspirv.so*
+   ...
+}
+
+{
+   nvidia-vulkan-spirv-value8
+   Memcheck:Value8
+   obj:*/libnvidia-glvkspirv.so*
+   ...
+}
+
+{
+   nvidia-vulkan-eglcore-cond
+   Memcheck:Cond
+   obj:*/libnvidia-eglcore.so*
+   ...
+}
+
+{
+   nvidia-vulkan-eglcore-value8
+   Memcheck:Value8
+   obj:*/libnvidia-eglcore.so*
+   ...
+}
+
+# glibc's get_nprocs() copies overlapping ranges with memcpy; valgrind reports
+# "Source and destination overlap in memcpy_chk". glibc's next_line() does the
+# overlapping copy while reading /proc/stat, and it is reached through sysconf()
+# in whichever Vulkan driver the loader happens to be probing (NVIDIA on this
+# machine, but also Mesa lavapipe earlier in enumeration). The overlap is in
+# glibc, not the driver and not mulle-aex-gl. This first record matches the
+# glibc frames directly, so a genuine overlap in our code is still reported;
+# the three vendor-object records below cover the loader stacks that do not
+# retain the glibc symbol names.
+
+{
+   glibc-getnprocs-overlap
+   Memcheck:Overlap
+   fun:__memcpy_chk
+   ...
+   fun:next_line
+   ...
+}
+
+{
+   nvidia-getnprocs-overlap-glcore
+   Memcheck:Overlap
+   ...
+   obj:*/libnvidia-glcore.so*
+   ...
+}
+
+{
+   nvidia-getnprocs-overlap-glx
+   Memcheck:Overlap
+   ...
+   obj:*/libGLX_nvidia.so*
+   ...
+}
+
+{
+   nvidia-getnprocs-overlap-eglcore
+   Memcheck:Overlap
+   ...
+   obj:*/libnvidia-eglcore.so*
    ...
 }
 #

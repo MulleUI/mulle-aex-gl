@@ -67,7 +67,7 @@ int   main( int argc, char *argv[])
    gl_es2_uint   vertex;
    gl_es2_uint   other;
    gl_es2_uint   program;
-   gl_es2_int    status;
+   gl_es2_int    status = 0;
 
    if( aex_gl_es2_context_init( 32, 0, 0, 16, 16))
    {
