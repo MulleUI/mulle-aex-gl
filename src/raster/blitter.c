@@ -1305,7 +1305,7 @@ void blitter_blit_apply_mask4x8(void *bitmap, size_t stride,
   if ((((uintptr_t)bitmap) | (uintptr_t)stride) & 0x7) {
     size_t row, col;
     uint8_t * restrict prow, * restrict p;
-    prow = ((uint8_t * restrict)bitmap) + stride * y + x * 3;
+    prow = ((uint8_t * restrict)bitmap) + stride * y + x * 4;
     v0 &= mask0;
     v1 &= mask1;
     v2 &= mask2;
