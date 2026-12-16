@@ -52,15 +52,26 @@ int clipping_stage_alloc_varyings(struct clipping_stage *cs, size_t num_extra_va
   if (cs->input_varyings_) free(cs->input_varyings_);
   cs->input_varyings_ = (float *)malloc(triangle_size);
   if (!cs->input_varyings_) return -1;
+  /* The vertex and fragment stages fill these scratch buffers per triangle and
+   * the clipper only writes the slots of the varyings that the program actually
+   * uses. A triangle that is clipped or that uses fewer varyings than the
+   * buffer was sized for leaves the remaining slots untouched, and those slots
+   * are still read back by the rasterizer's interpolation. Zero the scratch so
+   * an unused slot is a defined 0 instead of an uninitialised heap value (the
+   * same reason sampler_2d_set_storage and gl_es2_renderbuffer_storage zero
+   * their storage). */
+  memset(cs->input_varyings_, 0, triangle_size);
 
   size_t buf_size = triangle_size * CLIPPING_STAGE_MAX_NUM_TRIANGLES;
   if (cs->triangle_varyings_a_) free(cs->triangle_varyings_a_);
   cs->triangle_varyings_a_ = (float *)malloc(buf_size);
   if (!cs->triangle_varyings_a_) return -1;
+  memset(cs->triangle_varyings_a_, 0, buf_size);
 
   if (cs->triangle_varyings_b_) free(cs->triangle_varyings_b_);
   cs->triangle_varyings_b_ = (float *)malloc(buf_size);
   if (!cs->triangle_varyings_b_) return -1;
+  memset(cs->triangle_varyings_b_, 0, buf_size);
 
   return 0;
 }
