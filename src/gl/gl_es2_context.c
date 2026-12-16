@@ -55,6 +55,11 @@
 #include <assert.h>
 #endif
 
+#ifndef STRING_H_INCLUDED
+#define STRING_H_INCLUDED
+#include <string.h>
+#endif
+
 void gl_es2_framebuffer_attachment_init(struct gl_es2_framebuffer *fb, struct gl_es2_framebuffer_attachment *fa) {
   fa->kind_ = gl_es2_faot_none;
   fa->v_.rb_ = NULL;
@@ -538,6 +543,14 @@ int gl_es2_renderbuffer_storage(struct gl_es2_renderbuffer *rb, enum gl_es2_rend
   if (!bmp) {
     return SL_ERR_NO_MEM;
   }
+  /* Zero the whole allocation. The blitter only writes the pixels a draw or a
+   * clear touches, and it does not necessarily define every byte of the edge
+   * words it merges into. A freshly allocated renderbuffer is read by
+   * ReadPixels and by framebuffer blits before anything has drawn into it, so
+   * leaving it uninitialised trips valgrind and leaks heap contents. This
+   * mirrors sampler_2d_set_storage, which zeroes texture storage for the same
+   * reason. */
+  memset(bmp, 0, num_bytes_per_row * alloc_height);
 
   if (rb->bitmap_) free(rb->bitmap_);
   rb->format_ = format;
