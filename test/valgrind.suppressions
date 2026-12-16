@@ -67,6 +67,22 @@
    ...
 }
 
+# The loader's instance extension enumeration. The allocation is made inside
+# the loader/driver (unnamed frames under libvulkan, seen 2026-12-16 in the
+# release gate log l-run_tests_one_mo-661lohqxc2-2026-12-16T02-12-44.log) while
+# aex_vulkan_backend_create enumerates extensions, and the loader does not hand
+# it back before exit. Matched only through the two named frames, so a leak
+# that starts in mulle-aex-gl or in another loader call is still reported.
+{
+   vulkan-instance-enumerate
+   Memcheck:Leak
+   match-leak-kinds: definite,possible
+   ...
+   fun:vkEnumerateInstanceExtensionProperties
+   fun:aex_vulkan_backend_create
+   ...
+}
+
 # The NVIDIA Vulkan shader compiler reads its own uninitialised stack while
 # translating SPIR-V (the "Uninitialised value was created by a stack
 # allocation" origin points inside libnvidia-glvkspirv.so, reached from
