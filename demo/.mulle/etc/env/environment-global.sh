@@ -25,7 +25,6 @@ export MULLE__CPP__ENGINE_NODETYPE="git"
 #
 #
 #
-export MULLE__CPP__ENGINE_URL="/home/src/release/mulle-objc-0.40/mulle-cc/mulle-cpp-engine"
 
 
 #
@@ -43,7 +42,6 @@ export MULLE__CPP__LEXER_NODETYPE="git"
 #
 #
 #
-export MULLE__CPP__LEXER_URL="/home/src/release/mulle-objc-0.40/mulle-cc/mulle-cpp-lexer"
 
 
 #

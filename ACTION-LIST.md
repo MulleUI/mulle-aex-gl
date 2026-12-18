@@ -513,7 +513,7 @@ is ordinary implementation.
 ## §8 Verification log
 
 The claims that matter, and the command that checked each one. Paths are relative
-to `/home/src/srcO/MulleUI/mulle-aex-gl` unless prefixed with `../` or `~/`.
+to `~/MulleUI/mulle-aex-gl` unless prefixed with `../` or `~/`.
 
 **virglrenderer** (clone at `/tmp/opencode/virglrenderer`)
 
