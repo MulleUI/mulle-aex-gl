@@ -19,7 +19,6 @@ export MULLE_MATCH_PATH="${MULLE_MATCH_PATH}:../src"
 #
 #
 #
-export MULLE__CPP__ENGINE_NODETYPE="git"
 
 
 #
@@ -30,13 +29,6 @@ export MULLE__CPP__ENGINE_NODETYPE="git"
 #
 #
 #
-export MULLE__CPP__ENGINE_BRANCH="c-port"
-
-
-#
-#
-#
-export MULLE__CPP__LEXER_NODETYPE="git"
 
 
 #
@@ -47,6 +39,10 @@ export MULLE__CPP__LEXER_NODETYPE="git"
 #
 #
 #
-export MULLE__CPP__LEXER_BRANCH="master"
+
+
+#
+#
+#
 
 
